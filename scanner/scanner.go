@@ -1,1 +1,1 @@
-package lexer
+package scanner
