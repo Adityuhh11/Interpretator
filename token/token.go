@@ -21,7 +21,6 @@ const (
 	Slash      Type = "SLASH"
 	Star       Type = "STAR"
 
-	// One- or two-character tokens.
 	Bang         Type = "BANG"
 	BangEqual    Type = "BANG_EQUAL"
 	Equal        Type = "EQUAL"
