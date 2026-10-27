@@ -11,7 +11,7 @@ Scaffolding only — no lexer/parser/eval yet.
 ## Layout
 
 - `token/` — token types
-- `lexer/` — source → tokens
+- `scanner/` — source → tokens
 - `ast/` — AST node definitions
 - `parser/` — tokens → AST
 - `eval/` — AST → evaluation (interpreter)
