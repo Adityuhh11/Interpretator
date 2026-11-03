@@ -120,3 +120,23 @@
 - Re-introducing the old `peekNext` bounds check makes the seed `"12."` panic.
 - Commit: 62ee327.
 - Concept: SE_10 — fuzzing finds boundary bugs that example tests miss.
+
+## 2026-11-03 · [decision] run takes its I/O as parameters (4.11)
+- `run(args, stdin, stdout, stderr) int` is the whole program; `main` only
+  passes `os.Args[1:]`, `os.Stdin`, `os.Stdout`, `os.Stderr` to `os.Exit`.
+- Tests use a `strings.Reader` as a fake stdin and `bytes.Buffer` spies for
+  stdout and stderr. The file case uses a real file in `t.TempDir()`.
+- Exit codes: 64 usage, 65 source errors (no tokens printed), 66 unreadable
+  file, 0 success. A missing file is neither a usage error nor bad source.
+- Alternative not taken: a REPL loop (YAGNI for now).
+- Commits: the feat commit for `cmd/interpretator`, plus a lint config change
+  allowing unchecked `fmt.Fprintln`.
+- Concept: SE_10 — testability through dependency injection. SE_08 — `main`
+  stays trivial, `readSource` keeps `run` at one level of abstraction.
+
+## 2026-11-03 · [session] Chapter 4, exercises 4.10–4.12
+- Done: multiple-error tests (87ebbfd), fuzz test (62ee327), command line.
+- Coverage: cmd/interpretator 95.2%, scanner 100.0%, token 100.0%. `go test
+  -race`, `go vet` and `golangci-lint` (0 issues) pass.
+- Chapter 4 exercises are complete. Open: simplify `isAlpha` and
+  `isAlphaNumeric` (refactor commit), then the PR.
