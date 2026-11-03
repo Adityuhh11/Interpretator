@@ -148,3 +148,14 @@
 - Why: Beck's rule 4, fewest elements; the function now states the rule only.
 - Protected by: TestScanIdentifiers, TestScanNumbers.
 - Concept: SE_08 — small step, tests green before and after, no behaviour change.
+
+## 2026-11-03 · [test] Review comment: duplicate case in TestScanOperators
+- Review of PR #3 by a human reviewer: the case "'<' as the last character"
+  uses the same source and expected tokens as "given '<', returns LESS", so it
+  adds nothing. Options offered: delete it, or rename the other so its name
+  covers the end-of-input case.
+- Change: deleted the duplicate and renamed the remaining case to "given '<' as
+  the last character, returns LESS without reading past the end". Commit: b5a4954.
+- Checked: removing the end-of-input check in match still fails the test.
+- Concept: SE_10 — redundant tests fail for the same reason and add upkeep, not
+  protection; the mutation check shows nothing was lost.
