@@ -1,3 +1,63 @@
 package main
 
-func main() {}
+import (
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/Adityuhh11/Interpretator/scanner"
+)
+
+// Exit codes follow the BSD sysexits convention used by the book.
+const (
+	exitOK        = 0
+	exitUsage     = 64 // wrong command line
+	exitDataError = 65 // the source program has errors
+	exitNoInput   = 66 // the script file cannot be read
+)
+
+// main only wires the real process to run, so run can be tested with fakes.
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
+
+// run is the whole program as a function: it gets its input and output as
+// parameters instead of using os.Stdin/os.Stdout, so a test can pass in-memory
+// fakes. It returns the exit code and never calls os.Exit itself.
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) > 1 {
+		fmt.Fprintln(stderr, "Usage: interpretator [script]")
+		return exitUsage
+	}
+
+	source, err := readSource(args, stdin)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitNoInput
+	}
+
+	tokens, err := scanner.Scan(source)
+	if err != nil {
+		// Tokens are not printed: after errors they cannot be trusted.
+		fmt.Fprintln(stderr, err)
+		return exitDataError
+	}
+
+	for _, token := range tokens {
+		fmt.Fprintln(stdout, token)
+	}
+	return exitOK
+}
+
+// readSource reads the script named by the single argument, or all of stdin
+// when there is no argument.
+func readSource(args []string, stdin io.Reader) (string, error) {
+	var data []byte
+	var err error
+	if len(args) == 1 {
+		data, err = os.ReadFile(args[0])
+	} else {
+		data, err = io.ReadAll(stdin)
+	}
+	return string(data), err
+}
