@@ -501,3 +501,20 @@ func TestScanMultipleErrors(t *testing.T) {
 		},
 	})
 }
+
+// Exercise 4.12
+func FuzzScan(f *testing.F) {
+	seeds := []string{"", "(){}", "!=", `"abc`, "12.5", "12.", "// comment", "var x = 1;", "@", "\"a\nb\"", "\r\n"}
+	for _, seed := range seeds {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, source string) {
+		tokens, _ := scanner.Scan(source)
+
+		last := tokens[len(tokens)-1]
+		if last.Type != token.EOF {
+			t.Errorf("last token = %v, want EOF", last)
+		}
+	})
+}
