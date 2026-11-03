@@ -449,3 +449,55 @@ func TestScanIdentifiers(t *testing.T) {
 		},
 	})
 }
+
+// Exercise 4.10
+func TestScanMultipleErrors(t *testing.T) {
+	runScanCases(t, []scanCase{
+		{
+			name:    "given two unknown characters on one line, reports both in source order",
+			source:  "@#",
+			want:    []token.Token{tok(token.EOF, "", 1, 3)},
+			wantErr: "1:1 Error: Unexpected character.\n1:2 Error: Unexpected character.",
+		},
+		{
+			name:    "given an unknown character on each of two lines, each error carries its own line",
+			source:  "@\n#",
+			want:    []token.Token{tok(token.EOF, "", 2, 2)},
+			wantErr: "1:1 Error: Unexpected character.\n2:1 Error: Unexpected character.",
+		},
+		{
+			name:   "given an error between two valid tokens, both tokens keep their columns",
+			source: "(@)",
+			want: []token.Token{
+				tok(token.LeftParen, "(", 1, 1),
+				tok(token.RightParen, ")", 1, 3),
+				tok(token.EOF, "", 1, 4),
+			},
+			wantErr: "1:2 Error: Unexpected character.",
+		},
+		{
+			name:    "given an error on line 2, the column counts from the start of that line",
+			source:  "(\n@",
+			want:    []token.Token{tok(token.LeftParen, "(", 1, 1), tok(token.EOF, "", 2, 2)},
+			wantErr: "2:1 Error: Unexpected character.",
+		},
+		{
+			name:    "given an unknown character then an unterminated string, reports both and points the second at the opening quote",
+			source:  `@ "abc`,
+			want:    []token.Token{tok(token.EOF, "", 1, 7)},
+			wantErr: "1:1 Error: Unexpected character.\n1:3 Error: Unterminated string.",
+		},
+		{
+			name:    "given an unterminated string spanning lines, reports where it opened and ends on the last line",
+			source:  "\"a\nb",
+			want:    []token.Token{tok(token.EOF, "", 2, 2)},
+			wantErr: "1:1 Error: Unterminated string.",
+		},
+		{
+			name:    "given an invalid number followed by an unknown character, reports both",
+			source:  strings.Repeat("9", 400) + "@",
+			want:    []token.Token{tok(token.EOF, "", 1, 402)},
+			wantErr: "1:1 Error: Invalid number.\n1:401 Error: Unexpected character.",
+		},
+	})
+}
