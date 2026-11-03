@@ -5,3 +5,9 @@ linters:
     - govet
     - staticcheck
     - unused
+  settings:
+    errcheck:
+      # A failed write to stdout or stderr has nowhere left to be reported; the
+      # exit code is the signal.
+      exclude-functions:
+        - fmt.Fprintln

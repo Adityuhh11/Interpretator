@@ -133,7 +133,7 @@ func TestScanOperators(t *testing.T) {
 		{"given '!=', returns BANG_EQUAL", "!=", []token.Token{tok(token.BangEqual, "!=", 1, 1), tok(token.EOF, "", 1, 3)}, ""},
 		{"given '=', returns EQUAL", "=", []token.Token{tok(token.Equal, "=", 1, 1), tok(token.EOF, "", 1, 2)}, ""},
 		{"given '==', returns EQUAL_EQUAL", "==", []token.Token{tok(token.EqualEqual, "==", 1, 1), tok(token.EOF, "", 1, 3)}, ""},
-		{"given '<', returns LESS", "<", []token.Token{tok(token.Less, "<", 1, 1), tok(token.EOF, "", 1, 2)}, ""},
+		{"given '<' as the last character, returns LESS without reading past the end", "<", []token.Token{tok(token.Less, "<", 1, 1), tok(token.EOF, "", 1, 2)}, ""},
 		{"given '<=', returns LESS_EQUAL", "<=", []token.Token{tok(token.LessEqual, "<=", 1, 1), tok(token.EOF, "", 1, 3)}, ""},
 		{"given '>', returns GREATER", ">", []token.Token{tok(token.Greater, ">", 1, 1), tok(token.EOF, "", 1, 2)}, ""},
 		{"given '>=', returns GREATER_EQUAL", ">=", []token.Token{tok(token.GreaterEqual, ">=", 1, 1), tok(token.EOF, "", 1, 3)}, ""},
@@ -145,11 +145,6 @@ func TestScanOperators(t *testing.T) {
 				tok(token.Equal, "=", 1, 3),
 				tok(token.EOF, "", 1, 4),
 			},
-		},
-		{
-			name:   "given '<' as the last character, does not read past the end",
-			source: "<",
-			want:   []token.Token{tok(token.Less, "<", 1, 1), tok(token.EOF, "", 1, 2)},
 		},
 	})
 }
@@ -372,5 +367,149 @@ func TestScanNumbers(t *testing.T) {
 			want:    []token.Token{tok(token.EOF, "", 1, 401)},
 			wantErr: "1:1 Error: Invalid number.",
 		},
+	})
+}
+
+// Exercise 4.9
+func TestScanIdentifiers(t *testing.T) {
+	runScanCases(t, []scanCase{
+		{
+			name:   "given a name, returns IDENTIFIER with no literal",
+			source: "total",
+			want: []token.Token{
+				tok(token.Identifier, "total", 1, 1),
+				tok(token.EOF, "", 1, 6),
+			},
+		},
+		{
+			name:   "given underscores and digits after the first character, they are part of the name",
+			source: "_a1_b2",
+			want: []token.Token{
+				tok(token.Identifier, "_a1_b2", 1, 1),
+				tok(token.EOF, "", 1, 7),
+			},
+		},
+		{
+			name:   "given a reserved word, returns its keyword token",
+			source: "while",
+			want: []token.Token{
+				tok(token.While, "while", 1, 1),
+				tok(token.EOF, "", 1, 6),
+			},
+		},
+		{
+			name:   "given a name that starts with a keyword, the longest match wins",
+			source: "orchid",
+			want: []token.Token{
+				tok(token.Identifier, "orchid", 1, 1),
+				tok(token.EOF, "", 1, 7),
+			},
+		},
+		{
+			name:   "given a keyword with a different case, it is an identifier",
+			source: "Print",
+			want: []token.Token{
+				tok(token.Identifier, "Print", 1, 1),
+				tok(token.EOF, "", 1, 6),
+			},
+		},
+		{
+			name:   "given a declaration, keyword and name get separate tokens with their own columns",
+			source: "var x;",
+			want: []token.Token{
+				tok(token.Var, "var", 1, 1),
+				tok(token.Identifier, "x", 1, 5),
+				tok(token.Semicolon, ";", 1, 6),
+				tok(token.EOF, "", 1, 7),
+			},
+		},
+		{
+			name:   "given a dot between names, the dot is its own token",
+			source: "a.b",
+			want: []token.Token{
+				tok(token.Identifier, "a", 1, 1),
+				tok(token.Dot, ".", 1, 2),
+				tok(token.Identifier, "b", 1, 3),
+				tok(token.EOF, "", 1, 4),
+			},
+		},
+		{
+			name:   "given a digit before letters, the number ends where the name begins",
+			source: "1abc",
+			want: []token.Token{
+				tokWithLiteral(token.Number, "1", 1.0, 1, 1),
+				tok(token.Identifier, "abc", 1, 2),
+				tok(token.EOF, "", 1, 5),
+			},
+		},
+	})
+}
+
+// Exercise 4.10
+func TestScanMultipleErrors(t *testing.T) {
+	runScanCases(t, []scanCase{
+		{
+			name:    "given two unknown characters on one line, reports both in source order",
+			source:  "@#",
+			want:    []token.Token{tok(token.EOF, "", 1, 3)},
+			wantErr: "1:1 Error: Unexpected character.\n1:2 Error: Unexpected character.",
+		},
+		{
+			name:    "given an unknown character on each of two lines, each error carries its own line",
+			source:  "@\n#",
+			want:    []token.Token{tok(token.EOF, "", 2, 2)},
+			wantErr: "1:1 Error: Unexpected character.\n2:1 Error: Unexpected character.",
+		},
+		{
+			name:   "given an error between two valid tokens, both tokens keep their columns",
+			source: "(@)",
+			want: []token.Token{
+				tok(token.LeftParen, "(", 1, 1),
+				tok(token.RightParen, ")", 1, 3),
+				tok(token.EOF, "", 1, 4),
+			},
+			wantErr: "1:2 Error: Unexpected character.",
+		},
+		{
+			name:    "given an error on line 2, the column counts from the start of that line",
+			source:  "(\n@",
+			want:    []token.Token{tok(token.LeftParen, "(", 1, 1), tok(token.EOF, "", 2, 2)},
+			wantErr: "2:1 Error: Unexpected character.",
+		},
+		{
+			name:    "given an unknown character then an unterminated string, reports both and points the second at the opening quote",
+			source:  `@ "abc`,
+			want:    []token.Token{tok(token.EOF, "", 1, 7)},
+			wantErr: "1:1 Error: Unexpected character.\n1:3 Error: Unterminated string.",
+		},
+		{
+			name:    "given an unterminated string spanning lines, reports where it opened and ends on the last line",
+			source:  "\"a\nb",
+			want:    []token.Token{tok(token.EOF, "", 2, 2)},
+			wantErr: "1:1 Error: Unterminated string.",
+		},
+		{
+			name:    "given an invalid number followed by an unknown character, reports both",
+			source:  strings.Repeat("9", 400) + "@",
+			want:    []token.Token{tok(token.EOF, "", 1, 402)},
+			wantErr: "1:1 Error: Invalid number.\n1:401 Error: Unexpected character.",
+		},
+	})
+}
+
+// Exercise 4.12
+func FuzzScan(f *testing.F) {
+	seeds := []string{"", "(){}", "!=", `"abc`, "12.5", "12.", "// comment", "var x = 1;", "@", "\"a\nb\"", "\r\n"}
+	for _, seed := range seeds {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, source string) {
+		tokens, _ := scanner.Scan(source)
+
+		last := tokens[len(tokens)-1]
+		if last.Type != token.EOF {
+			t.Errorf("last token = %v, want EOF", last)
+		}
 	})
 }
