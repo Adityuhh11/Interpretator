@@ -140,3 +140,11 @@
   -race`, `go vet` and `golangci-lint` (0 issues) pass.
 - Chapter 4 exercises are complete. Open: simplify `isAlpha` and
   `isAlphaNumeric` (refactor commit), then the PR.
+
+## 2026-11-03 · [refactor] Simplify isAlpha and isAlphaNumeric
+- Smell: Complicated boolean returns (`if cond { return true }; return false`)
+  → Refactoring: Simplify Conditional Expression (return the condition).
+- Commits: 3b4c1f9 (before) → e82df90 (after)
+- Why: Beck's rule 4, fewest elements; the function now states the rule only.
+- Protected by: TestScanIdentifiers, TestScanNumbers.
+- Concept: SE_08 — small step, tests green before and after, no behaviour change.
