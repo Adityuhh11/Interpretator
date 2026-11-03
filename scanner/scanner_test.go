@@ -3,6 +3,7 @@ package scanner_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Adityuhh11/Interpretator/scanner"
@@ -287,6 +288,89 @@ func TestScanStrings(t *testing.T) {
 			source:  `"abc`,
 			want:    []token.Token{tok(token.EOF, "", 1, 5)},
 			wantErr: "1:1 Error: Unterminated string.",
+		},
+	})
+}
+
+// Exercise 4.8
+func TestScanNumbers(t *testing.T) {
+	runScanCases(t, []scanCase{
+		{
+			name:   "given an integer, literal is its float64 value",
+			source: "123",
+			want: []token.Token{
+				tokWithLiteral(token.Number, "123", 123.0, 1, 1),
+				tok(token.EOF, "", 1, 4),
+			},
+		},
+		{
+			name:   "given a decimal, the dot belongs to the number",
+			source: "12.5",
+			want: []token.Token{
+				tokWithLiteral(token.Number, "12.5", 12.5, 1, 1),
+				tok(token.EOF, "", 1, 5),
+			},
+		},
+		{
+			name:   "given a trailing dot, the number ends before it and the dot is its own token",
+			source: "12.",
+			want: []token.Token{
+				tokWithLiteral(token.Number, "12", 12.0, 1, 1),
+				tok(token.Dot, ".", 1, 3),
+				tok(token.EOF, "", 1, 4),
+			},
+		},
+		{
+			name:   "given a leading dot, it is a DOT followed by a number",
+			source: ".5",
+			want: []token.Token{
+				tok(token.Dot, ".", 1, 1),
+				tokWithLiteral(token.Number, "5", 5.0, 1, 2),
+				tok(token.EOF, "", 1, 3),
+			},
+		},
+		{
+			name:   "given two dots, the second one starts a new token",
+			source: "1.2.3",
+			want: []token.Token{
+				tokWithLiteral(token.Number, "1.2", 1.2, 1, 1),
+				tok(token.Dot, ".", 1, 4),
+				tokWithLiteral(token.Number, "3", 3.0, 1, 5),
+				tok(token.EOF, "", 1, 6),
+			},
+		},
+		{
+			name:   "given leading zeros, they are part of the lexeme and ignored by the value",
+			source: "007",
+			want: []token.Token{
+				tokWithLiteral(token.Number, "007", 7.0, 1, 1),
+				tok(token.EOF, "", 1, 4),
+			},
+		},
+		{
+			name:   "given a minus before a number, they are separate tokens",
+			source: "-3",
+			want: []token.Token{
+				tok(token.Minus, "-", 1, 1),
+				tokWithLiteral(token.Number, "3", 3.0, 1, 2),
+				tok(token.EOF, "", 1, 3),
+			},
+		},
+		{
+			name:   "given numbers around an operator, columns follow the lexeme lengths",
+			source: "12.5+3",
+			want: []token.Token{
+				tokWithLiteral(token.Number, "12.5", 12.5, 1, 1),
+				tok(token.Plus, "+", 1, 5),
+				tokWithLiteral(token.Number, "3", 3.0, 1, 6),
+				tok(token.EOF, "", 1, 7),
+			},
+		},
+		{
+			name:    "given a number too large for a float64, reports it and returns EOF",
+			source:  strings.Repeat("9", 400),
+			want:    []token.Token{tok(token.EOF, "", 1, 401)},
+			wantErr: "1:1 Error: Invalid number.",
 		},
 	})
 }

@@ -4,6 +4,7 @@ package scanner
 import (
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/Adityuhh11/Interpretator/token"
 )
@@ -154,7 +155,11 @@ func (s *Scanner) scanToken() {
 	case '"':
 		s.scanString()
 	default:
-		s.reportError("Unexpected character.")
+		if isDigit(c) {
+			s.scanNumber()
+		} else {
+			s.reportError("Unexpected character.")
+		}
 	}
 }
 
@@ -213,4 +218,44 @@ func (s *Scanner) scanString() {
 	// The lexeme keeps the quotes; the literal drops them. For "" the slice is
 	// an empty string, which is "" and not nil.
 	s.addToken(token.String, s.source[s.start+1:s.current-1])
+}
+
+func isDigit(c byte) bool {
+	return c >= '0' && c <= '9'
+}
+
+// peekNext looks two characters ahead of the one just consumed, without moving.
+// It checks current+1 itself: isAtEnd only guards current, and current can be
+// the last valid index while current+1 is already out of range.
+func (s *Scanner) peekNext() byte {
+	if s.current+1 >= len(s.source) {
+		return 0
+	}
+	return s.source[s.current+1]
+}
+
+func (s *Scanner) consumeDigits() {
+	for isDigit(s.peek()) {
+		s.advance()
+	}
+}
+
+// scanNumber runs after the first digit has been consumed.
+func (s *Scanner) scanNumber() {
+	s.consumeDigits()
+
+	// The dot belongs to the number only if a digit follows it, so "12." is
+	// NUMBER then DOT, and "1.2.3" is NUMBER(1.2), DOT, NUMBER(3).
+	if s.peek() == '.' && isDigit(s.peekNext()) {
+		s.advance()
+		s.consumeDigits()
+	}
+
+	// Digits-only text can still fail: 400 nines overflows float64.
+	value, err := strconv.ParseFloat(s.source[s.start:s.current], 64)
+	if err != nil {
+		s.reportError("Invalid number.")
+		return
+	}
+	s.addToken(token.Number, value)
 }
