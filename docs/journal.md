@@ -101,3 +101,22 @@
 - Known smell for review: `isAlpha` and `isAlphaNumeric` use
   `if ... { return true }; return false` (Simplify Conditional Expression).
 - Next: 4.10 multiple errors, 4.11 main, 4.12 fuzz.
+
+## 2026-11-03 · [test] Multiple collected errors (4.10)
+- `TestScanMultipleErrors`, 7 cases: two errors on one line, errors on separate
+  lines, an error between valid tokens, an error on line 2, an unknown character
+  before an unterminated string, an unterminated multi-line string (error at
+  1:1, EOF at 2:2), and an invalid number followed by another error.
+- Closed the gap noted in the 4.7 session entry.
+- Checked the tests by breaking the scanner on purpose: keeping only the last
+  error fails 4 cases, stopping after the first error fails 5. Both reverted.
+- Commit: 87ebbfd.
+- Concept: SE_10 — a green test proves little until it has been seen to fail.
+
+## 2026-11-03 · [test] Fuzz test for Scan (4.12)
+- `FuzzScan` runs with 11 seeds (trailing dot, unterminated string, CRLF, ...)
+  and checks that `Scan` never panics and the last token is always EOF.
+- 20 s of fuzzing (about 4 million inputs) found nothing.
+- Re-introducing the old `peekNext` bounds check makes the seed `"12."` panic.
+- Commit: 62ee327.
+- Concept: SE_10 — fuzzing finds boundary bugs that example tests miss.
