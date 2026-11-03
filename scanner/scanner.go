@@ -157,6 +157,8 @@ func (s *Scanner) scanToken() {
 	default:
 		if isDigit(c) {
 			s.scanNumber()
+		} else if isAlpha(c) {
+			s.scanIdentifier()
 		} else {
 			s.reportError("Unexpected character.")
 		}
@@ -258,4 +260,32 @@ func (s *Scanner) scanNumber() {
 		return
 	}
 	s.addToken(token.Number, value)
+}
+
+func isAlpha(c byte) bool {
+	if c >= 'a' && c <= 'z' {
+		return true
+	}
+	if c >= 'A' && c <= 'Z' {
+		return true
+	}
+	if c == '_' {
+		return true
+	}
+	return false
+}
+
+func isAlphaNumeric(c byte) bool {
+	if isAlpha(c) || isDigit(c) {
+		return true
+	}
+	return false
+}
+
+func (s *Scanner) scanIdentifier() {
+	for isAlphaNumeric(s.peek()) {
+		s.advance()
+	}
+	text := s.source[s.start:s.current]
+	s.addToken(token.LookupIdentifier(text), nil)
 }

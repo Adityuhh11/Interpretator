@@ -374,3 +374,78 @@ func TestScanNumbers(t *testing.T) {
 		},
 	})
 }
+
+// Exercise 4.9
+func TestScanIdentifiers(t *testing.T) {
+	runScanCases(t, []scanCase{
+		{
+			name:   "given a name, returns IDENTIFIER with no literal",
+			source: "total",
+			want: []token.Token{
+				tok(token.Identifier, "total", 1, 1),
+				tok(token.EOF, "", 1, 6),
+			},
+		},
+		{
+			name:   "given underscores and digits after the first character, they are part of the name",
+			source: "_a1_b2",
+			want: []token.Token{
+				tok(token.Identifier, "_a1_b2", 1, 1),
+				tok(token.EOF, "", 1, 7),
+			},
+		},
+		{
+			name:   "given a reserved word, returns its keyword token",
+			source: "while",
+			want: []token.Token{
+				tok(token.While, "while", 1, 1),
+				tok(token.EOF, "", 1, 6),
+			},
+		},
+		{
+			name:   "given a name that starts with a keyword, the longest match wins",
+			source: "orchid",
+			want: []token.Token{
+				tok(token.Identifier, "orchid", 1, 1),
+				tok(token.EOF, "", 1, 7),
+			},
+		},
+		{
+			name:   "given a keyword with a different case, it is an identifier",
+			source: "Print",
+			want: []token.Token{
+				tok(token.Identifier, "Print", 1, 1),
+				tok(token.EOF, "", 1, 6),
+			},
+		},
+		{
+			name:   "given a declaration, keyword and name get separate tokens with their own columns",
+			source: "var x;",
+			want: []token.Token{
+				tok(token.Var, "var", 1, 1),
+				tok(token.Identifier, "x", 1, 5),
+				tok(token.Semicolon, ";", 1, 6),
+				tok(token.EOF, "", 1, 7),
+			},
+		},
+		{
+			name:   "given a dot between names, the dot is its own token",
+			source: "a.b",
+			want: []token.Token{
+				tok(token.Identifier, "a", 1, 1),
+				tok(token.Dot, ".", 1, 2),
+				tok(token.Identifier, "b", 1, 3),
+				tok(token.EOF, "", 1, 4),
+			},
+		},
+		{
+			name:   "given a digit before letters, the number ends where the name begins",
+			source: "1abc",
+			want: []token.Token{
+				tokWithLiteral(token.Number, "1", 1.0, 1, 1),
+				tok(token.Identifier, "abc", 1, 2),
+				tok(token.EOF, "", 1, 5),
+			},
+		},
+	})
+}

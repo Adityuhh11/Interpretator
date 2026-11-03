@@ -73,3 +73,34 @@ func (t Token) String() string {
 	}
 	return formatted
 }
+
+// keywords is written once and only read afterwards. It is unexported so other
+// packages go through LookupIdentifier and cannot add or change a keyword.
+var keywords = map[string]Type{
+	"and":    And,
+	"class":  Class,
+	"else":   Else,
+	"false":  False,
+	"fun":    Fun,
+	"for":    For,
+	"if":     If,
+	"nil":    Nil,
+	"or":     Or,
+	"print":  Print,
+	"return": Return,
+	"super":  Super,
+	"this":   This,
+	"true":   True,
+	"var":    Var,
+	"while":  While,
+}
+
+// LookupIdentifier returns the keyword Type for text, or Identifier when text
+// is not a reserved word.
+func LookupIdentifier(text string) Type {
+	wordType, found := keywords[text]
+	if !found {
+		return Identifier
+	}
+	return wordType
+}
