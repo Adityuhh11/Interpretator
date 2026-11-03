@@ -133,7 +133,7 @@ func TestScanOperators(t *testing.T) {
 		{"given '!=', returns BANG_EQUAL", "!=", []token.Token{tok(token.BangEqual, "!=", 1, 1), tok(token.EOF, "", 1, 3)}, ""},
 		{"given '=', returns EQUAL", "=", []token.Token{tok(token.Equal, "=", 1, 1), tok(token.EOF, "", 1, 2)}, ""},
 		{"given '==', returns EQUAL_EQUAL", "==", []token.Token{tok(token.EqualEqual, "==", 1, 1), tok(token.EOF, "", 1, 3)}, ""},
-		{"given '<', returns LESS", "<", []token.Token{tok(token.Less, "<", 1, 1), tok(token.EOF, "", 1, 2)}, ""},
+		{"given '<' as the last character, returns LESS without reading past the end", "<", []token.Token{tok(token.Less, "<", 1, 1), tok(token.EOF, "", 1, 2)}, ""},
 		{"given '<=', returns LESS_EQUAL", "<=", []token.Token{tok(token.LessEqual, "<=", 1, 1), tok(token.EOF, "", 1, 3)}, ""},
 		{"given '>', returns GREATER", ">", []token.Token{tok(token.Greater, ">", 1, 1), tok(token.EOF, "", 1, 2)}, ""},
 		{"given '>=', returns GREATER_EQUAL", ">=", []token.Token{tok(token.GreaterEqual, ">=", 1, 1), tok(token.EOF, "", 1, 3)}, ""},
@@ -145,11 +145,6 @@ func TestScanOperators(t *testing.T) {
 				tok(token.Equal, "=", 1, 3),
 				tok(token.EOF, "", 1, 4),
 			},
-		},
-		{
-			name:   "given '<' as the last character, does not read past the end",
-			source: "<",
-			want:   []token.Token{tok(token.Less, "<", 1, 1), tok(token.EOF, "", 1, 2)},
 		},
 	})
 }
