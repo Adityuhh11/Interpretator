@@ -159,3 +159,12 @@
 - Checked: removing the end-of-input check in match still fails the test.
 - Concept: SE_10 — redundant tests fail for the same reason and add upkeep, not
   protection; the mutation check shows nothing was lost.
+
+## 2026-11-06 · [decision] AST shape and printer (chapter 5)
+- ADR-004: `ast.Expr` is an interface with an unexported method; nodes are
+  pointer structs with exported fields; operations are type switches, not a
+  Visitor; `Literal.Value` is `any`.
+- ADR-005: `ast.Print` is a pure function used by parser tests; an unknown node
+  panics because it can only be a bug in our code.
+- Concept: SE_03 — expression problem, errors as language design.
+  SE_08 — YAGNI, fewest elements.
