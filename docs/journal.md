@@ -159,3 +159,38 @@
 - Checked: removing the end-of-input check in match still fails the test.
 - Concept: SE_10 — redundant tests fail for the same reason and add upkeep, not
   protection; the mutation check shows nothing was lost.
+
+## 2026-11-06 · [decision] AST shape and printer (chapter 5)
+- ADR-004: `ast.Expr` is an interface with an unexported method; nodes are
+  pointer structs with exported fields; operations are type switches, not a
+  Visitor; `Literal.Value` is `any`.
+- ADR-005: `ast.Print` is a pure function used by parser tests; an unknown node
+  panics because it can only be a bug in our code.
+- Concept: SE_03 — expression problem, errors as language design.
+  SE_08 — YAGNI, fewest elements.
+
+## 2026-11-09 · [bug] Recursion missing in PrintRPN
+- First version passed the child nodes (`node.Left`) to `%s` instead of
+  `PrintRPN(node.Left)`, so the output was raw structs (`&{...}`). The second
+  version also wrapped the operator's `Lexeme`, a plain string, in `PrintRPN`,
+  which does not compile because it only takes an `Expr`.
+- Rule: only children that are nodes go through the recursive call.
+- Protected by: TestPrintRPN (5 of 7 cases failed on the first version).
+- Concept: SE_10 — table cases with nested trees expose a missing recursion.
+
+## 2026-11-09 · [learned] A second operation over the same tree (5.5)
+- `PrintRPN` was added in its own file without touching any node or `Print`.
+  A new node type would need a case in both functions and the compiler would not
+  warn: the cost side of ADR-004.
+- A unary minus prints like a binary one in this RPN (`-5` vs `1 - 5`), so no
+  test covers it. A known ceiling of the simple format.
+- Known smell for review: `Print` and `PrintRPN` repeat the same switch shape
+  over the four node types.
+- Commit: d05f05f.
+- Concept: SE_03 — the expression problem from the "new operation" side.
+
+## 2026-11-09 · [session] Chapter 5, exercises 5.1–5.5
+- Done: AST nodes, `Print`, `PrintRPN`. Commits: 2744f84, d05f05f. ADR-004, ADR-005.
+- Coverage: ast 100.0%, scanner 100.0%, token 100.0%, cmd/interpretator 95.2%.
+  `go test -race`, `go vet` and `golangci-lint` (0 issues) pass.
+- Open: quiz on challenges 1 and 2, then the PR for `feat/ast`.
