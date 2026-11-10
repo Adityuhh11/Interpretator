@@ -1,6 +1,7 @@
 package parser_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/Adityuhh11/Interpretator/ast"
@@ -240,5 +241,38 @@ func TestParseTrailingTokens(t *testing.T) {
 		{name: "given two expressions in a row, reports the second as unexpected", source: "1 2", want: "1:3 Error at '2': Expect end of expression."},
 		{name: "given an extra closing paren, reports it as unexpected", source: "(1))", want: "1:4 Error at ')': Expect end of expression."},
 		{name: "given an identifier after a valid expression, reports it", source: "1 foo", want: "1:3 Error at 'foo': Expect end of expression."},
+	})
+}
+
+// FuzzParse feeds the parser whatever the scanner makes of arbitrary text,
+// including the tokens that come back together with scan errors. The parser
+// must never panic, and its result must be either a printable tree or a
+// *parser.Error, never both and never neither.
+func FuzzParse(f *testing.F) {
+	seeds := []string{
+		"", "1", "1 + 2 * 3", "-1", "!!true", "((1))", "(1 + 2) * 3",
+		"(1", ")", "()", "-", "1 +", "1 ==", "1 2", "1 < 2 == 3 > 4",
+		`"abc`, "@", "var x = 1;",
+	}
+	for _, seed := range seeds {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, source string) {
+		tokens, _ := scanner.Scan(source)
+
+		expr, err := parser.Parse(tokens)
+
+		var syntaxError *parser.Error
+		if err != nil {
+			if !errors.As(err, &syntaxError) || expr != nil {
+				t.Fatalf("Parse(%q) = %v, %v: want a nil tree and a *parser.Error", source, expr, err)
+			}
+			return
+		}
+		if expr == nil {
+			t.Fatalf("Parse(%q) returned neither a tree nor an error", source)
+		}
+		ast.Print(expr)
 	})
 }
