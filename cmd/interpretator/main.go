@@ -5,6 +5,8 @@ import (
 	"io"
 	"os"
 
+	"github.com/Adityuhh11/Interpretator/ast"
+	"github.com/Adityuhh11/Interpretator/parser"
 	"github.com/Adityuhh11/Interpretator/scanner"
 )
 
@@ -38,14 +40,18 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	tokens, err := scanner.Scan(source)
 	if err != nil {
-		// Tokens are not printed: after errors they cannot be trusted.
+		// Parsing is skipped: after scan errors the tokens cannot be trusted.
 		fmt.Fprintln(stderr, err)
 		return exitDataError
 	}
 
-	for _, token := range tokens {
-		fmt.Fprintln(stdout, token)
+	expr, err := parser.Parse(tokens)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitDataError
 	}
+
+	fmt.Fprintln(stdout, ast.Print(expr))
 	return exitOK
 }
 

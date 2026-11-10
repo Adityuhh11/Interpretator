@@ -1,1 +1,181 @@
+// Package parser turns tokens into an expression tree.
 package parser
+
+import (
+	"fmt"
+
+	"github.com/Adityuhh11/Interpretator/ast"
+	"github.com/Adityuhh11/Interpretator/token"
+)
+
+// Error is a syntax problem in the source program, reported as a value.
+type Error struct {
+	Token   token.Token
+	Message string
+}
+
+func (e *Error) Error() string {
+	if e.Token.Type == token.EOF {
+		return fmt.Sprintf("%d:%d Error at end: %s", e.Token.Line, e.Token.Column, e.Message)
+	}
+	return fmt.Sprintf("%d:%d Error at '%s': %s", e.Token.Line, e.Token.Column, e.Token.Lexeme, e.Message)
+}
+
+// Compile-time check that *Error is an error.
+var _ error = (*Error)(nil)
+
+// Parser walks the token slice once, left to right. It is created per Parse
+// call, so there is no package-level state.
+type Parser struct {
+	tokens  []token.Token
+	current int // index of the next token to read
+}
+
+// Parse turns the scanner's tokens into one expression tree, or returns the
+// first syntax error as a *Error. tokens must end with EOF, which the scanner
+// always appends.
+func Parse(tokens []token.Token) (ast.Expr, error) {
+	p := &Parser{tokens: tokens}
+	expr, err := p.expression()
+	if err != nil {
+		return nil, err
+	}
+	// Without this check "1 2" would parse as "1" and silently drop the "2".
+	if !p.isAtEnd() {
+		return nil, &Error{Token: p.peek(), Message: "Expect end of expression."}
+	}
+	return expr, nil
+}
+
+// The grammar, one function per rule, lowest precedence first. Each rule calls
+// the next-higher one, so higher precedence ends up deeper in the tree.
+//
+//	expression → equality
+//	equality   → comparison ( ( "!=" | "==" ) comparison )*
+//	comparison → term ( ( ">" | ">=" | "<" | "<=" ) term )*
+//	term       → factor ( ( "-" | "+" ) factor )*
+//	factor     → unary ( ( "/" | "*" ) unary )*
+//	unary      → ( "!" | "-" ) unary | primary
+//	primary    → NUMBER | STRING | "true" | "false" | "nil" | "(" expression ")"
+//
+// equality, comparison, term and factor differ only in their operators and
+// operand rule, so they share leftAssociative.
+
+func (p *Parser) expression() (ast.Expr, error) {
+	return p.equality()
+}
+
+func (p *Parser) equality() (ast.Expr, error) {
+	return p.leftAssociative(p.comparison, token.BangEqual, token.EqualEqual)
+}
+
+func (p *Parser) comparison() (ast.Expr, error) {
+	return p.leftAssociative(p.term, token.Greater, token.GreaterEqual, token.Less, token.LessEqual)
+}
+
+func (p *Parser) term() (ast.Expr, error) {
+	return p.leftAssociative(p.factor, token.Minus, token.Plus)
+}
+
+func (p *Parser) factor() (ast.Expr, error) {
+	return p.leftAssociative(p.unary, token.Slash, token.Star)
+}
+
+// leftAssociative parses "operand (operator operand)*" and nests the result to
+// the left, so 1 - 2 - 3 becomes (1 - 2) - 3. A loop is needed because the
+// grammar rule is left-recursive, which a recursive call cannot express.
+func (p *Parser) leftAssociative(operand func() (ast.Expr, error), operators ...token.Type) (ast.Expr, error) {
+	expr, err := operand()
+	if err != nil {
+		return nil, err
+	}
+	for p.match(operators...) {
+		operator := p.previous()
+		right, err := operand()
+		if err != nil {
+			return nil, err
+		}
+		expr = &ast.Binary{Left: expr, Operator: operator, Right: right}
+	}
+	return expr, nil
+}
+
+func (p *Parser) unary() (ast.Expr, error) {
+	if p.match(token.Bang, token.Minus) {
+		operator := p.previous()
+		right, err := p.unary()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.Unary{Operator: operator, Right: right}, nil
+	}
+	return p.primary()
+}
+
+func (p *Parser) peek() token.Token {
+	return p.tokens[p.current]
+}
+
+func (p *Parser) previous() token.Token {
+	return p.tokens[p.current-1]
+}
+
+func (p *Parser) isAtEnd() bool {
+	return p.peek().Type == token.EOF
+}
+
+// check never looks past EOF, so match and consume are safe at the end of the
+// input.
+func (p *Parser) check(tokenType token.Type) bool {
+	return !p.isAtEnd() && p.peek().Type == tokenType
+}
+
+func (p *Parser) advance() token.Token {
+	if p.isAtEnd() {
+		return token.Token{}
+	}
+	p.current++
+	return p.previous()
+}
+
+func (p *Parser) match(types ...token.Type) bool {
+	for _, tokenType := range types {
+		if p.check(tokenType) {
+			p.advance()
+			return true
+		}
+	}
+	return false
+}
+
+func (p *Parser) consume(tokenType token.Type, message string) (token.Token, error) {
+	if !p.check(tokenType) {
+		return token.Token{}, &Error{Token: p.peek(), Message: message}
+	}
+	return p.advance(), nil
+}
+
+func (p *Parser) primary() (ast.Expr, error) {
+	// Each case calls match, which consumes the token as a side effect. Only
+	// the first case that matches runs, so a token is never consumed twice.
+	switch {
+	case p.match(token.False):
+		return &ast.Literal{Value: false}, nil
+	case p.match(token.True):
+		return &ast.Literal{Value: true}, nil
+	case p.match(token.Nil):
+		return &ast.Literal{Value: nil}, nil
+	case p.match(token.Number, token.String):
+		return &ast.Literal{Value: p.previous().Literal}, nil
+	case p.match(token.LeftParen):
+		expr, err := p.expression()
+		if err != nil {
+			return nil, err
+		}
+		if _, err := p.consume(token.RightParen, "Expect ')' after expression."); err != nil {
+			return nil, err
+		}
+		return &ast.Grouping{Expression: expr}, nil
+	}
+	return nil, &Error{Token: p.peek(), Message: "Expect expression."}
+}
