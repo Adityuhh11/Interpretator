@@ -58,70 +58,40 @@ func Parse(tokens []token.Token) (ast.Expr, error) {
 //	unary      → ( "!" | "-" ) unary | primary
 //	primary    → NUMBER | STRING | "true" | "false" | "nil" | "(" expression ")"
 //
-// equality, comparison, term and factor are the same loop with different
-// operators and operands; that repetition is a known smell, refactored after
-// review.
+// equality, comparison, term and factor differ only in their operators and
+// operand rule, so they share leftAssociative.
 
 func (p *Parser) expression() (ast.Expr, error) {
 	return p.equality()
 }
 
 func (p *Parser) equality() (ast.Expr, error) {
-	expr, err := p.comparison()
-	if err != nil {
-		return nil, err
-	}
-	for p.match(token.BangEqual, token.EqualEqual) {
-		operator := p.previous()
-		right, err := p.comparison()
-		if err != nil {
-			return nil, err
-		}
-		expr = &ast.Binary{Left: expr, Operator: operator, Right: right}
-	}
-	return expr, nil
+	return p.leftAssociative(p.comparison, token.BangEqual, token.EqualEqual)
 }
 
 func (p *Parser) comparison() (ast.Expr, error) {
-	expr, err := p.term()
-	if err != nil {
-		return nil, err
-	}
-	for p.match(token.Greater, token.GreaterEqual, token.Less, token.LessEqual) {
-		operator := p.previous()
-		right, err := p.term()
-		if err != nil {
-			return nil, err
-		}
-		expr = &ast.Binary{Left: expr, Operator: operator, Right: right}
-	}
-	return expr, nil
+	return p.leftAssociative(p.term, token.Greater, token.GreaterEqual, token.Less, token.LessEqual)
 }
 
 func (p *Parser) term() (ast.Expr, error) {
-	expr, err := p.factor()
-	if err != nil {
-		return nil, err
-	}
-	for p.match(token.Minus, token.Plus) {
-		operator := p.previous()
-		right, err := p.factor()
-		if err != nil {
-			return nil, err
-		}
-		expr = &ast.Binary{Left: expr, Operator: operator, Right: right}
-	}
-	return expr, nil
+	return p.leftAssociative(p.factor, token.Minus, token.Plus)
 }
 
 func (p *Parser) factor() (ast.Expr, error) {
-	expr, err := p.unary()
+	return p.leftAssociative(p.unary, token.Slash, token.Star)
+}
+
+// leftAssociative parses "operand (operator operand)*" and nests the result to
+// the left, so 1 - 2 - 3 becomes (1 - 2) - 3. A loop is needed because the
+// grammar rule is left-recursive, which a recursive call cannot express.
+func (p *Parser) leftAssociative(operand func() (ast.Expr, error), operators ...token.Type) (ast.Expr, error) {
+	expr, err := operand()
 	if err != nil {
 		return nil, err
 	}
-	for p.match(token.Slash, token.Star) {
+	for p.match(operators...) {
 		operator := p.previous()
-		right, err := p.unary()
+		right, err := operand()
 		if err != nil {
 			return nil, err
 		}
