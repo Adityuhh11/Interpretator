@@ -14,13 +14,9 @@ import (
 // string into tokens, because it is pure, deterministic and already tested, so
 // no test double is needed. The expected tree is compared as ast.Print text.
 
-type treeCase struct {
-	name   string
-	source string
-	want   string
-}
-
-type errorCase struct {
+// parseCase is one source string and what Parse should make of it: the tree as
+// ast.Print text for assertTrees, the error message for assertErrors.
+type parseCase struct {
 	name   string
 	source string
 	want   string
@@ -35,7 +31,7 @@ func parseSource(t *testing.T, source string) (ast.Expr, error) {
 	return parser.Parse(tokens)
 }
 
-func assertTrees(t *testing.T, tests []treeCase) {
+func assertTrees(t *testing.T, tests []parseCase) {
 	t.Helper()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -50,7 +46,7 @@ func assertTrees(t *testing.T, tests []treeCase) {
 	}
 }
 
-func assertErrors(t *testing.T, tests []errorCase) {
+func assertErrors(t *testing.T, tests []parseCase) {
 	t.Helper()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -107,7 +103,7 @@ func TestErrorMessage(t *testing.T) {
 }
 
 func TestParseLiterals(t *testing.T) {
-	assertTrees(t, []treeCase{
+	assertTrees(t, []parseCase{
 		{name: "given an integer, returns a number literal", source: "123", want: "123"},
 		{name: "given a decimal, returns a number literal", source: "45.67", want: "45.67"},
 		{name: "given a string, returns its text without quotes", source: `"hi"`, want: "hi"},
@@ -118,14 +114,14 @@ func TestParseLiterals(t *testing.T) {
 }
 
 func TestParseGrouping(t *testing.T) {
-	assertTrees(t, []treeCase{
+	assertTrees(t, []parseCase{
 		{name: "given a parenthesised literal, wraps it in a group", source: "(1)", want: "(group 1)"},
 		{name: "given nested parentheses, nests the groups", source: "((1))", want: "(group (group 1))"},
 	})
 }
 
 func TestParseSyntaxErrors(t *testing.T) {
-	assertErrors(t, []errorCase{
+	assertErrors(t, []parseCase{
 		{name: "given empty source, reports expected expression at end", source: "", want: "1:1 Error at end: Expect expression."},
 		{name: "given a lone closing paren, reports expected expression at it", source: ")", want: "1:1 Error at ')': Expect expression."},
 		{name: "given empty parentheses, reports expected expression at the closer", source: "()", want: "1:2 Error at ')': Expect expression."},
@@ -135,7 +131,7 @@ func TestParseSyntaxErrors(t *testing.T) {
 }
 
 func TestParseUnary(t *testing.T) {
-	assertTrees(t, []treeCase{
+	assertTrees(t, []parseCase{
 		{name: "given minus before a number, builds a negation", source: "-1", want: "(- 1)"},
 		{name: "given bang before a boolean, builds a logical not", source: "!true", want: "(! true)"},
 		{name: "given two bangs, nests to the right", source: "!!true", want: "(! (! true))"},
@@ -145,13 +141,13 @@ func TestParseUnary(t *testing.T) {
 }
 
 func TestParseUnaryErrors(t *testing.T) {
-	assertErrors(t, []errorCase{
+	assertErrors(t, []parseCase{
 		{name: "given a minus with no operand, reports expected expression at end", source: "-", want: "1:2 Error at end: Expect expression."},
 	})
 }
 
 func TestParseFactor(t *testing.T) {
-	assertTrees(t, []treeCase{
+	assertTrees(t, []parseCase{
 		{name: "given a product, builds a multiplication", source: "1 * 2", want: "(* 1 2)"},
 		{name: "given a quotient, builds a division", source: "6 / 3", want: "(/ 6 3)"},
 		{name: "given two multiplications, groups from the left", source: "1 * 2 * 3", want: "(* (* 1 2) 3)"},
@@ -162,13 +158,13 @@ func TestParseFactor(t *testing.T) {
 }
 
 func TestParseFactorErrors(t *testing.T) {
-	assertErrors(t, []errorCase{
+	assertErrors(t, []parseCase{
 		{name: "given a missing right operand, reports expected expression at end", source: "1 *", want: "1:4 Error at end: Expect expression."},
 	})
 }
 
 func TestParseTerm(t *testing.T) {
-	assertTrees(t, []treeCase{
+	assertTrees(t, []parseCase{
 		{name: "given a sum, builds an addition", source: "1 + 2", want: "(+ 1 2)"},
 		{name: "given a difference, builds a subtraction", source: "5 - 3", want: "(- 5 3)"},
 		{name: "given two subtractions, groups from the left", source: "10 - 4 - 3", want: "(- (- 10 4) 3)"},
@@ -177,13 +173,13 @@ func TestParseTerm(t *testing.T) {
 }
 
 func TestParseTermErrors(t *testing.T) {
-	assertErrors(t, []errorCase{
+	assertErrors(t, []parseCase{
 		{name: "given a missing right operand, reports expected expression at end", source: "1 +", want: "1:4 Error at end: Expect expression."},
 	})
 }
 
 func TestParseComparison(t *testing.T) {
-	assertTrees(t, []treeCase{
+	assertTrees(t, []parseCase{
 		{name: "given greater, builds a comparison", source: "2 > 1", want: "(> 2 1)"},
 		{name: "given greater-or-equal, builds a comparison", source: "2 >= 1", want: "(>= 2 1)"},
 		{name: "given less, builds a comparison", source: "1 < 2", want: "(< 1 2)"},
@@ -194,7 +190,7 @@ func TestParseComparison(t *testing.T) {
 }
 
 func TestParseEquality(t *testing.T) {
-	assertTrees(t, []treeCase{
+	assertTrees(t, []parseCase{
 		{name: "given equal-equal, builds an equality", source: "1 == 1", want: "(== 1 1)"},
 		{name: "given bang-equal, builds an inequality", source: "1 != 2", want: "(!= 1 2)"},
 		{name: "given two equalities, groups from the left", source: "1 == 1 == true", want: "(== (== 1 1) true)"},
@@ -203,13 +199,13 @@ func TestParseEquality(t *testing.T) {
 }
 
 func TestParseEqualityErrors(t *testing.T) {
-	assertErrors(t, []errorCase{
+	assertErrors(t, []parseCase{
 		{name: "given a missing right operand, reports expected expression at end", source: "1 ==", want: "1:5 Error at end: Expect expression."},
 	})
 }
 
 func TestParsePrecedence(t *testing.T) {
-	assertTrees(t, []treeCase{
+	assertTrees(t, []parseCase{
 		{name: "given a quotient then a difference, divides first", source: "6 / 3 - 1", want: "(- (/ 6 3) 1)"},
 		{name: "given a difference then a quotient, divides first", source: "1 - 6 / 3", want: "(- 1 (/ 6 3))"},
 		{name: "given a negation then a sum, negates first", source: "-2 + 3", want: "(+ (- 2) 3)"},
@@ -222,7 +218,7 @@ func TestParsePrecedence(t *testing.T) {
 }
 
 func TestParseAssociativity(t *testing.T) {
-	assertTrees(t, []treeCase{
+	assertTrees(t, []parseCase{
 		{name: "given a chain of differences, groups from the left", source: "1 - 2 - 3", want: "(- (- 1 2) 3)"},
 		{name: "given a sum and difference, groups from the left", source: "1 + 2 - 3", want: "(- (+ 1 2) 3)"},
 		{name: "given a quotient and product, groups from the left", source: "1 / 2 * 3", want: "(* (/ 1 2) 3)"},
@@ -231,13 +227,13 @@ func TestParseAssociativity(t *testing.T) {
 }
 
 func TestParseComparisonErrors(t *testing.T) {
-	assertErrors(t, []errorCase{
+	assertErrors(t, []parseCase{
 		{name: "given a missing right operand, reports expected expression at end", source: "1 <", want: "1:4 Error at end: Expect expression."},
 	})
 }
 
 func TestParseTrailingTokens(t *testing.T) {
-	assertErrors(t, []errorCase{
+	assertErrors(t, []parseCase{
 		{name: "given two expressions in a row, reports the second as unexpected", source: "1 2", want: "1:3 Error at '2': Expect end of expression."},
 		{name: "given an extra closing paren, reports it as unexpected", source: "(1))", want: "1:4 Error at ')': Expect end of expression."},
 		{name: "given an identifier after a valid expression, reports it", source: "1 foo", want: "1:3 Error at 'foo': Expect end of expression."},
