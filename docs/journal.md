@@ -194,3 +194,99 @@
 - Coverage: ast 100.0%, scanner 100.0%, token 100.0%, cmd/interpretator 95.2%.
   `go test -race`, `go vet` and `golangci-lint` (0 issues) pass.
 - Open: quiz on challenges 1 and 2, then the PR for `feat/ast`.
+
+## 2026-11-10 · [decision] Parser design (chapter 6)
+- ADR-006: recursive descent, one method per grammar rule, precedence by call
+  depth, a loop for left-associative levels and recursion for unary.
+- ADR-007: grammar methods return `(ast.Expr, error)`; `*parser.Error` carries
+  the token; first error only, no `synchronize` yet.
+- ADR-008: `Parse` rejects tokens left after the expression. An empty program is
+  now a syntax error with exit 65 (`ea85897`), until chapter 8 adds statements.
+- ADR-009: parser tests use the real scanner as fixture, no test double.
+- Concept: SE_03 — grammar, precedence, errors as language design.
+  SE_10 — sociable tests. SE_08 — YAGNI for `synchronize`.
+
+## 2026-11-10 · [bug] Parser helpers: advance/consume loop and match ignoring its types
+- The first `advance` called `consume`, and `consume` calls `advance`, so any
+  parse of `(` overflowed the stack. `advance` only has to move the cursor.
+- The first `match` asked `check` about the current token's own type instead of
+  each type passed in, so it consumed any token. It must loop over its `types`.
+- The first `advance` also returned the token after the cursor moved, not the one
+  just consumed; `previous()` is the consumed one.
+- The first `Error()` copied `scanner.Error`'s format and printed the whole
+  token with `%s`; it must print the lexeme, and say "at end" for EOF, whose
+  lexeme is empty.
+- All four were caught by the tests before the first commit. No commit.
+- Protected by: TestParseLiterals, TestParseGrouping, TestParseSyntaxErrors,
+  TestErrorMessage.
+- Concept: SE_10 — a table that includes the end-of-input and error cases fails
+  loudly (a stack overflow here), instead of passing by accident.
+
+## 2026-11-10 · [bug] Reference parser ignored tokens after the expression
+- The book's `parse()` returns the first expression and never looks at the
+  rest, so `1 2` parsed as `1`. The test `TestParseTrailingTokens` was written
+  first and failed with `Parse("1 2") = &{1}`; the EOF check in `Parse` fixed it.
+- Commit: a662f68. See ADR-008.
+- Concept: SE_03 — the implementation must accept exactly the grammar's language.
+
+## 2026-11-10 · [learned] Left recursion, the typed nil, and match as a side effect
+- `term → term "+" factor` is left-recursive; a recursive descent function
+  calling itself first never stops. The standard fix is a loop that nests to the
+  left, so `1 - 2 - 3` is `(1 - 2) - 3`. `unary` can recurse directly because its
+  recursion is on the right.
+- A nil `*Error` stored in an `error` return is not `nil`. The grammar methods
+  declare `error` as the return type and write `return nil` on success.
+- `primary` uses a tagless `switch` of `p.match(...)` cases. `match` consumes the
+  token as a side effect and only the first true case runs, so a token is never
+  consumed twice.
+- Concept: SE_03 — grammars and parsing. SE_08 — command-query separation is
+  broken on purpose in `match` because every caller wants both.
+
+## 2026-11-10 · [refactor] Extract leftAssociative from the four binary rules
+- Smell: Duplicate Code (`equality`, `comparison`, `term`, `factor` were the same
+  12 lines) → Refactoring: Parameterize Function (one Extract Function, then the
+  other three rules call it).
+- Commits: a662f68 (before) → 97855d5 (after). `parser.go` went from 212 to 181
+  lines. Each rule is now one line, for example
+  `p.leftAssociative(p.term, token.Minus, token.Plus)`.
+- Why: Beck's rule 3, no duplication. A fifth binary level in a later chapter
+  would have been another copy.
+- Protected by: TestParseTerm, TestParseComparison, TestParseEquality,
+  TestParseFactor, TestParsePrecedence, TestParseAssociativity, the missing-operand
+  error cases, FuzzParse.
+- Concept: SE_08 — one smell, one change, tests green before and after, no
+  behaviour change. `p.comparison` is passed as a method value, a function that
+  carries its receiver.
+
+## 2026-11-10 · [refactor] One case type for the parser tests
+- Smell: Duplicate Code (`treeCase` and `errorCase` had identical fields) →
+  Refactoring: merge into one `parseCase`; the two assert helpers say what `want`
+  means.
+- Commits: 97855d5 (before) → 3f2f4d0 (after). Tidy-ups in `2e8d646`
+  (`p.current++`, leading blank line in `peek`, local variable `p` in `Parse`).
+- Protected by: the whole parser test suite, which only changed its type name.
+- Concept: SE_08 — duplication in tests is still duplication.
+
+## 2026-11-10 · [test] Fuzz test and positions after the first line
+- `FuzzParse` (f067701) scans arbitrary text and parses the result, including the
+  tokens that come back together with scan errors. It asserts no panic and that
+  the result is exactly one of a printable tree or a `*parser.Error`. A 25-second
+  run did about 7.6 million executions without a failure.
+- `TestParseErrorPositions` (f8ad632) was added after review: every earlier error
+  case was on line 1, so a wrong line number could not be caught. It passed
+  immediately; the gap was in the tests, not the parser.
+- Concept: SE_10 — a fuzz test checks a property, not an example; coverage can
+  not show that a test is missing an input class.
+
+## 2026-11-10 · [session] Chapter 6, exercises 6.1–6.11
+- Done: `parser.Error`, the Parser helpers, the grammar from `primary` to
+  `equality`, `Parse` with the EOF check, `run` printing the tree, the fuzz test,
+  and the review refactors. Commits: a662f68, ea85897, f067701, 97855d5,
+  3f2f4d0, f8ad632, 2e8d646. ADR-006 to ADR-009.
+- Coverage: ast 100.0%, scanner 100.0%, token 100.0%, parser 98.3%,
+  cmd/interpretator 95.8%. `go test -race`, `go vet` and `golangci-lint`
+  (0 issues) pass. The one uncovered parser statement is the unreachable EOF
+  guard in `advance`; it is kept for `synchronize` in chapter 8.
+- Open: PR for `feat/parser`; quiz on challenges 1 and 2 (comma operator,
+  ternary) and the design note; stretch challenge 3 (missing left operand).
+  Next: chapter 7, evaluating expressions.
