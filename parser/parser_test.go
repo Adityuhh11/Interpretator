@@ -1,0 +1,244 @@
+package parser_test
+
+import (
+	"testing"
+
+	"github.com/Adityuhh11/Interpretator/ast"
+	"github.com/Adityuhh11/Interpretator/parser"
+	"github.com/Adityuhh11/Interpretator/scanner"
+	"github.com/Adityuhh11/Interpretator/token"
+)
+
+// The parser tests are sociable (D15): the real scanner turns each source
+// string into tokens, because it is pure, deterministic and already tested, so
+// no test double is needed. The expected tree is compared as ast.Print text.
+
+type treeCase struct {
+	name   string
+	source string
+	want   string
+}
+
+type errorCase struct {
+	name   string
+	source string
+	want   string
+}
+
+func parseSource(t *testing.T, source string) (ast.Expr, error) {
+	t.Helper()
+	tokens, err := scanner.Scan(source)
+	if err != nil {
+		t.Fatalf("Scan(%q) failed: %v", source, err)
+	}
+	return parser.Parse(tokens)
+}
+
+func assertTrees(t *testing.T, tests []treeCase) {
+	t.Helper()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			expr, err := parseSource(t, tt.source)
+			if err != nil {
+				t.Fatalf("Parse(%q) error: %v", tt.source, err)
+			}
+			if got := ast.Print(expr); got != tt.want {
+				t.Errorf("Parse(%q) = %q, want %q", tt.source, got, tt.want)
+			}
+		})
+	}
+}
+
+func assertErrors(t *testing.T, tests []errorCase) {
+	t.Helper()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			expr, err := parseSource(t, tt.source)
+			if err == nil {
+				t.Fatalf("Parse(%q) = %v, want error %q", tt.source, expr, tt.want)
+			}
+			if got := err.Error(); got != tt.want {
+				t.Errorf("Parse(%q) error = %q, want %q", tt.source, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestErrorMessage(t *testing.T) {
+	tests := []struct {
+		name string
+		err  *parser.Error
+		want string
+	}{
+		{
+			name: "given an operator token, names its lexeme in single quotes",
+			err: &parser.Error{
+				Token:   token.Token{Type: token.Plus, Lexeme: "+", Line: 1, Column: 5},
+				Message: "Expect expression.",
+			},
+			want: "1:5 Error at '+': Expect expression.",
+		},
+		{
+			name: "given a multi-character lexeme, quotes the whole lexeme",
+			err: &parser.Error{
+				Token:   token.Token{Type: token.Identifier, Lexeme: "foo", Line: 2, Column: 3},
+				Message: "Expect ')' after expression.",
+			},
+			want: "2:3 Error at 'foo': Expect ')' after expression.",
+		},
+		{
+			name: "given the EOF token, says at end instead of an empty lexeme",
+			err: &parser.Error{
+				Token:   token.Token{Type: token.EOF, Lexeme: "", Line: 3, Column: 1},
+				Message: "Expect expression.",
+			},
+			want: "3:1 Error at end: Expect expression.",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.err.Error(); got != tt.want {
+				t.Errorf("Error() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseLiterals(t *testing.T) {
+	assertTrees(t, []treeCase{
+		{name: "given an integer, returns a number literal", source: "123", want: "123"},
+		{name: "given a decimal, returns a number literal", source: "45.67", want: "45.67"},
+		{name: "given a string, returns its text without quotes", source: `"hi"`, want: "hi"},
+		{name: "given true, returns a true literal", source: "true", want: "true"},
+		{name: "given false, returns a false literal", source: "false", want: "false"},
+		{name: "given nil, returns a nil literal", source: "nil", want: "nil"},
+	})
+}
+
+func TestParseGrouping(t *testing.T) {
+	assertTrees(t, []treeCase{
+		{name: "given a parenthesised literal, wraps it in a group", source: "(1)", want: "(group 1)"},
+		{name: "given nested parentheses, nests the groups", source: "((1))", want: "(group (group 1))"},
+	})
+}
+
+func TestParseSyntaxErrors(t *testing.T) {
+	assertErrors(t, []errorCase{
+		{name: "given empty source, reports expected expression at end", source: "", want: "1:1 Error at end: Expect expression."},
+		{name: "given a lone closing paren, reports expected expression at it", source: ")", want: "1:1 Error at ')': Expect expression."},
+		{name: "given empty parentheses, reports expected expression at the closer", source: "()", want: "1:2 Error at ')': Expect expression."},
+		{name: "given an unclosed paren, reports the missing closer at end", source: "(1", want: "1:3 Error at end: Expect ')' after expression."},
+		{name: "given a second operand in parentheses, reports the missing closer at it", source: "(1 2)", want: "1:4 Error at '2': Expect ')' after expression."},
+	})
+}
+
+func TestParseUnary(t *testing.T) {
+	assertTrees(t, []treeCase{
+		{name: "given minus before a number, builds a negation", source: "-1", want: "(- 1)"},
+		{name: "given bang before a boolean, builds a logical not", source: "!true", want: "(! true)"},
+		{name: "given two bangs, nests to the right", source: "!!true", want: "(! (! true))"},
+		{name: "given two minuses, nests to the right", source: "--1", want: "(- (- 1))"},
+		{name: "given minus before a group, negates the group", source: "-(1)", want: "(- (group 1))"},
+	})
+}
+
+func TestParseUnaryErrors(t *testing.T) {
+	assertErrors(t, []errorCase{
+		{name: "given a minus with no operand, reports expected expression at end", source: "-", want: "1:2 Error at end: Expect expression."},
+	})
+}
+
+func TestParseFactor(t *testing.T) {
+	assertTrees(t, []treeCase{
+		{name: "given a product, builds a multiplication", source: "1 * 2", want: "(* 1 2)"},
+		{name: "given a quotient, builds a division", source: "6 / 3", want: "(/ 6 3)"},
+		{name: "given two multiplications, groups from the left", source: "1 * 2 * 3", want: "(* (* 1 2) 3)"},
+		{name: "given two divisions, groups from the left", source: "8 / 4 / 2", want: "(/ (/ 8 4) 2)"},
+		{name: "given a negation then a product, binds the unary tighter", source: "-1 * 2", want: "(* (- 1) 2)"},
+		{name: "given a parenthesised quotient as operand, keeps the group", source: "2 * (3 / 4)", want: "(* 2 (group (/ 3 4)))"},
+	})
+}
+
+func TestParseFactorErrors(t *testing.T) {
+	assertErrors(t, []errorCase{
+		{name: "given a missing right operand, reports expected expression at end", source: "1 *", want: "1:4 Error at end: Expect expression."},
+	})
+}
+
+func TestParseTerm(t *testing.T) {
+	assertTrees(t, []treeCase{
+		{name: "given a sum, builds an addition", source: "1 + 2", want: "(+ 1 2)"},
+		{name: "given a difference, builds a subtraction", source: "5 - 3", want: "(- 5 3)"},
+		{name: "given two subtractions, groups from the left", source: "10 - 4 - 3", want: "(- (- 10 4) 3)"},
+		{name: "given a sum with a product, binds the product tighter", source: "1 + 2 * 3", want: "(+ 1 (* 2 3))"},
+	})
+}
+
+func TestParseTermErrors(t *testing.T) {
+	assertErrors(t, []errorCase{
+		{name: "given a missing right operand, reports expected expression at end", source: "1 +", want: "1:4 Error at end: Expect expression."},
+	})
+}
+
+func TestParseComparison(t *testing.T) {
+	assertTrees(t, []treeCase{
+		{name: "given greater, builds a comparison", source: "2 > 1", want: "(> 2 1)"},
+		{name: "given greater-or-equal, builds a comparison", source: "2 >= 1", want: "(>= 2 1)"},
+		{name: "given less, builds a comparison", source: "1 < 2", want: "(< 1 2)"},
+		{name: "given less-or-equal, builds a comparison", source: "1 <= 2", want: "(<= 1 2)"},
+		{name: "given two comparisons, groups from the left", source: "1 < 2 < 3", want: "(< (< 1 2) 3)"},
+		{name: "given a sum as operand, binds the sum tighter", source: "1 + 2 < 4", want: "(< (+ 1 2) 4)"},
+	})
+}
+
+func TestParseEquality(t *testing.T) {
+	assertTrees(t, []treeCase{
+		{name: "given equal-equal, builds an equality", source: "1 == 1", want: "(== 1 1)"},
+		{name: "given bang-equal, builds an inequality", source: "1 != 2", want: "(!= 1 2)"},
+		{name: "given two equalities, groups from the left", source: "1 == 1 == true", want: "(== (== 1 1) true)"},
+		{name: "given a comparison as operand, binds the comparison tighter", source: "1 < 2 == true", want: "(== (< 1 2) true)"},
+	})
+}
+
+func TestParseEqualityErrors(t *testing.T) {
+	assertErrors(t, []errorCase{
+		{name: "given a missing right operand, reports expected expression at end", source: "1 ==", want: "1:5 Error at end: Expect expression."},
+	})
+}
+
+func TestParsePrecedence(t *testing.T) {
+	assertTrees(t, []treeCase{
+		{name: "given a quotient then a difference, divides first", source: "6 / 3 - 1", want: "(- (/ 6 3) 1)"},
+		{name: "given a difference then a quotient, divides first", source: "1 - 6 / 3", want: "(- 1 (/ 6 3))"},
+		{name: "given a negation then a sum, negates first", source: "-2 + 3", want: "(+ (- 2) 3)"},
+		{name: "given a bang then an equality, negates first", source: "!true == false", want: "(== (! true) false)"},
+		{name: "given sums and products around a comparison, compares last", source: "1 + 2 < 3 * 4", want: "(< (+ 1 2) (* 3 4))"},
+		{name: "given comparisons around an equality, compares first", source: "1 < 2 == 3 > 4", want: "(== (< 1 2) (> 3 4))"},
+		{name: "given parentheses around a sum, overrides precedence", source: "(1 + 2) * 3", want: "(* (group (+ 1 2)) 3)"},
+		{name: "given every level in one expression, nests by precedence", source: "1 == 2 < 3 + 4 * -5", want: "(== 1 (< 2 (+ 3 (* 4 (- 5)))))"},
+	})
+}
+
+func TestParseAssociativity(t *testing.T) {
+	assertTrees(t, []treeCase{
+		{name: "given a chain of differences, groups from the left", source: "1 - 2 - 3", want: "(- (- 1 2) 3)"},
+		{name: "given a sum and difference, groups from the left", source: "1 + 2 - 3", want: "(- (+ 1 2) 3)"},
+		{name: "given a quotient and product, groups from the left", source: "1 / 2 * 3", want: "(* (/ 1 2) 3)"},
+		{name: "given an equality and inequality, groups from the left", source: "1 == 2 != 3", want: "(!= (== 1 2) 3)"},
+	})
+}
+
+func TestParseComparisonErrors(t *testing.T) {
+	assertErrors(t, []errorCase{
+		{name: "given a missing right operand, reports expected expression at end", source: "1 <", want: "1:4 Error at end: Expect expression."},
+	})
+}
+
+func TestParseTrailingTokens(t *testing.T) {
+	assertErrors(t, []errorCase{
+		{name: "given two expressions in a row, reports the second as unexpected", source: "1 2", want: "1:3 Error at '2': Expect end of expression."},
+		{name: "given an extra closing paren, reports it as unexpected", source: "(1))", want: "1:4 Error at ')': Expect end of expression."},
+		{name: "given an identifier after a valid expression, reports it", source: "1 foo", want: "1:3 Error at 'foo': Expect end of expression."},
+	})
+}
