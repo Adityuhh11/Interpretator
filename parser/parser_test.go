@@ -272,3 +272,11 @@ func FuzzParse(f *testing.F) {
 		ast.Print(expr)
 	})
 }
+
+func TestParseErrorPositions(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given a missing operand at end of a later line, reports that line", source: "1 +\n", want: "2:1 Error at end: Expect expression."},
+		{name: "given a bad token mid-line on a later line, reports its column", source: "1 +\n  * 2", want: "2:3 Error at '*': Expect expression."},
+		{name: "given a missing closer after a line break, reports the token on the next line", source: "(1\n2)", want: "2:1 Error at '2': Expect ')' after expression."},
+	})
+}
