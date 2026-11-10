@@ -35,14 +35,14 @@ type Parser struct {
 // first syntax error as a *Error. tokens must end with EOF, which the scanner
 // always appends.
 func Parse(tokens []token.Token) (ast.Expr, error) {
-	parser := &Parser{tokens: tokens}
-	expr, err := parser.expression()
+	p := &Parser{tokens: tokens}
+	expr, err := p.expression()
 	if err != nil {
 		return nil, err
 	}
 	// Without this check "1 2" would parse as "1" and silently drop the "2".
-	if !parser.isAtEnd() {
-		return nil, &Error{Token: parser.peek(), Message: "Expect end of expression."}
+	if !p.isAtEnd() {
+		return nil, &Error{Token: p.peek(), Message: "Expect end of expression."}
 	}
 	return expr, nil
 }
@@ -113,7 +113,6 @@ func (p *Parser) unary() (ast.Expr, error) {
 }
 
 func (p *Parser) peek() token.Token {
-
 	return p.tokens[p.current]
 }
 
@@ -135,7 +134,7 @@ func (p *Parser) advance() token.Token {
 	if p.isAtEnd() {
 		return token.Token{}
 	}
-	p.current = p.current + 1
+	p.current++
 	return p.previous()
 }
 
