@@ -4,6 +4,7 @@ package eval
 import (
 	"fmt"
 	"math"
+	"strconv"
 
 	"github.com/Adityuhh11/Interpretator/ast"
 	"github.com/Adityuhh11/Interpretator/token"
@@ -185,5 +186,25 @@ func evaluateBinary(node *ast.Binary) (any, error) {
 		// Only a bug gets here: the parser builds Binary nodes only for operators
 		// that have a case above.
 		panic(fmt.Sprintf("eval.evaluateBinary: unknown operator %q", node.Operator.Lexeme))
+	}
+}
+
+// Stringify returns the text a Lox user sees for a value: nil as "nil", strings
+// without quotes, and numbers without a trailing ".0".
+func Stringify(value any) string {
+	switch typed := value.(type) {
+	case nil:
+		return "nil"
+	case bool:
+		return strconv.FormatBool(typed)
+	case string:
+		return typed
+	case float64:
+		// 'f' never uses an exponent (fmt would print 1234567 as 1.234567e+06) and
+		// -1 keeps the fewest digits that read back as the same number (D22).
+		return strconv.FormatFloat(typed, 'f', -1, 64)
+	default:
+		// Only a bug can hand over another Go type; Evaluate never produces one.
+		panic(fmt.Sprintf("eval.Stringify: unsupported value %T", value))
 	}
 }

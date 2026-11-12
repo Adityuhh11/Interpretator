@@ -357,3 +357,43 @@ func TestEvaluateLargeResultBelowTheLimitIsAValue(t *testing.T) {
 		{name: "given a result just under the float range, returns it", source: nearMaxNumber + " + 1", want: 1e308},
 	})
 }
+
+func TestStringify(t *testing.T) {
+	tests := []struct {
+		name  string
+		value any
+		want  string
+	}{
+		{name: "given nil, shows nil", value: nil, want: "nil"},
+		{name: "given true, shows true", value: true, want: "true"},
+		{name: "given false, shows false", value: false, want: "false"},
+		{name: "given a string, shows it without quotes", value: "hi", want: "hi"},
+		{name: "given an empty string, shows nothing", value: "", want: ""},
+		{name: "given a string with a space, keeps it unchanged", value: "a b", want: "a b"},
+		{name: "given a whole number, shows no decimal point", value: 3.0, want: "3"},
+		{name: "given a fraction, shows the shortest exact digits", value: 3.5, want: "3.5"},
+		{name: "given 0.1, shows 0.1", value: 0.1, want: "0.1"},
+		{name: "given a negative whole number, shows the sign", value: -2.0, want: "-2"},
+		{name: "given zero, shows 0", value: 0.0, want: "0"},
+		{name: "given a seven-digit number, shows no exponent", value: 1234567.0, want: "1234567"},
+		{name: "given a nine-digit number, shows no exponent", value: 100000000.0, want: "100000000"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := eval.Stringify(tt.value); got != tt.want {
+				t.Errorf("Stringify(%#v) = %q, want %q", tt.value, got, tt.want)
+			}
+		})
+	}
+}
+
+// A Go int is not a Lox value, so handing one over is a bug in our own code.
+func TestStringifyPanicsOnUnsupportedValue(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("Stringify(3) did not panic")
+		}
+	}()
+	_ = eval.Stringify(3)
+}
