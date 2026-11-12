@@ -33,9 +33,47 @@ func Evaluate(expr ast.Expr) (any, error) {
 		// Forward both results so a runtime error from inside the parentheses
 		// reaches the caller unchanged.
 		return Evaluate(node.Expression)
+	case *ast.Unary:
+		return evaluateUnary(node)
 	default:
 		// Only a bug can reach this (a nil tree, or a node type without a case
 		// here), never the user's program. Same rule as ast.Print, ADR-005.
 		panic(fmt.Sprintf("eval.Evaluate: unknown expression %T", expr))
+	}
+}
+
+// isTruthy follows Ruby (D20): only nil and false are falsey, so 0 and "" are
+// truthy.
+func isTruthy(value any) bool {
+	switch typed := value.(type) {
+	case nil:
+		return false
+	case bool:
+		return typed
+	default:
+		return true
+	}
+}
+
+func evaluateUnary(node *ast.Unary) (any, error) {
+	// The operand is evaluated before the operator is applied, so an error
+	// inside it is reported first.
+	operand, err := Evaluate(node.Right)
+	if err != nil {
+		return nil, err
+	}
+
+	switch node.Operator.Type {
+	case token.Minus:
+		number, isNumber := operand.(float64)
+		if !isNumber {
+			return nil, &RuntimeError{Token: node.Operator, Message: "Operand must be a number."}
+		}
+		return -number, nil
+	case token.Bang:
+		return !isTruthy(operand), nil
+	default:
+		// The parser only builds Unary nodes for - and !, so only a bug gets here.
+		panic(fmt.Sprintf("eval.evaluateUnary: unknown operator %q", node.Operator.Lexeme))
 	}
 }

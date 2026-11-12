@@ -3,6 +3,7 @@ package eval_test
 import (
 	"testing"
 
+	"github.com/Adityuhh11/Interpretator/ast"
 	"github.com/Adityuhh11/Interpretator/eval"
 	"github.com/Adityuhh11/Interpretator/parser"
 	"github.com/Adityuhh11/Interpretator/scanner"
@@ -53,6 +54,14 @@ type evalCase struct {
 	want   any
 }
 
+// errorCase is one source string and the exact runtime error text it should
+// produce.
+type errorCase struct {
+	name   string
+	source string
+	want   string
+}
+
 func evaluateSource(t *testing.T, source string) (any, error) {
 	t.Helper()
 	tokens, err := scanner.Scan(source)
@@ -76,6 +85,21 @@ func assertValues(t *testing.T, tests []evalCase) {
 			}
 			if got != tt.want {
 				t.Errorf("Evaluate(%q) = %#v, want %#v", tt.source, got, tt.want)
+			}
+		})
+	}
+}
+
+func assertRuntimeErrors(t *testing.T, tests []errorCase) {
+	t.Helper()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := evaluateSource(t, tt.source)
+			if err == nil {
+				t.Fatalf("Evaluate(%q) = %#v, want error %q", tt.source, got, tt.want)
+			}
+			if err.Error() != tt.want {
+				t.Errorf("Evaluate(%q) error = %q, want %q", tt.source, err.Error(), tt.want)
 			}
 		})
 	}
@@ -106,4 +130,50 @@ func TestEvaluatePanicsOnNilExpression(t *testing.T) {
 		}
 	}()
 	_, _ = eval.Evaluate(nil)
+}
+
+func TestEvaluateUnaryMinus(t *testing.T) {
+	assertValues(t, []evalCase{
+		{name: "given a number, negates it", source: "-3", want: -3.0},
+		{name: "given two minuses, negates twice", source: "--3", want: 3.0},
+		{name: "given a grouped number, negates the group's value", source: "-(1)", want: -1.0},
+	})
+}
+
+func TestEvaluateUnaryNot(t *testing.T) {
+	assertValues(t, []evalCase{
+		{name: "given true, returns false", source: "!true", want: false},
+		{name: "given false, returns true", source: "!false", want: true},
+		{name: "given nil, returns true because nil is falsey", source: "!nil", want: true},
+		{name: "given zero, returns false because zero is truthy", source: "!0", want: false},
+		{name: "given an empty string, returns false because it is truthy", source: `!""`, want: false},
+		{name: "given a nonempty string, returns false", source: `!"hi"`, want: false},
+		{name: "given two bangs on a truthy value, returns true", source: "!!1", want: true},
+	})
+}
+
+func TestEvaluateUnaryErrors(t *testing.T) {
+	const notANumber = "Operand must be a number."
+	assertRuntimeErrors(t, []errorCase{
+		{name: "given a string, minus reports the operator position", source: `-"muffin"`, want: "1:1 Runtime error at '-': " + notANumber},
+		{name: "given true, minus reports an error", source: "-true", want: "1:1 Runtime error at '-': " + notANumber},
+		{name: "given nil, minus reports an error", source: "-nil", want: "1:1 Runtime error at '-': " + notANumber},
+		{name: "given two minuses on a string, reports the inner one", source: `--"a"`, want: "1:2 Runtime error at '-': " + notANumber},
+		{name: "given an error inside a group, passes it through unchanged", source: `(-"a")`, want: "1:2 Runtime error at '-': " + notANumber},
+	})
+}
+
+// The parser never builds this tree, so it is built by hand: it stands for a
+// bug in our own code, which must fail loudly instead of returning a value.
+func TestEvaluatePanicsOnUnknownUnaryOperator(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("Evaluate with a '+' unary operator did not panic")
+		}
+	}()
+	tree := &ast.Unary{
+		Operator: token.Token{Type: token.Plus, Lexeme: "+", Line: 1, Column: 1},
+		Right:    &ast.Literal{Value: 1.0},
+	}
+	_, _ = eval.Evaluate(tree)
 }
