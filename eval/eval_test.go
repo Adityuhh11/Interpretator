@@ -1,6 +1,8 @@
 package eval_test
 
 import (
+	"errors"
+	"math"
 	"strings"
 	"testing"
 
@@ -411,5 +413,50 @@ func TestEvaluateRuntimeErrorsAcrossOperators(t *testing.T) {
 		{name: "given a string on the left of >=, reports >= at its column", source: `"a" >= 1`, want: "1:5 Runtime error at '>=': " + notNumbers},
 		{name: "given a string on the right of <, reports < at its column", source: `1 < "a"`, want: "1:3 Runtime error at '<': " + notNumbers},
 		{name: "given a string on the right of <=, reports <= at its column", source: `1 <= "a"`, want: "1:3 Runtime error at '<=': " + notNumbers},
+	})
+}
+
+// FuzzEvaluate scans and parses arbitrary text and evaluates every tree that
+// parses. Evaluate must never panic, and its result must be exactly one of: a
+// Lox value with no error, or a *eval.RuntimeError with no value. Numbers must
+// be finite, which is what D21 and the overflow check promise.
+func FuzzEvaluate(f *testing.F) {
+	seeds := []string{
+		"", "1", "1 + 2", "1 - 2", "2 * 3", "6 / 3", "1 / 0", "1 < 2", "1 <= 2",
+		"1 > 2", "1 >= 2", "1 == 1", "1 != 2", "-1", "!true", "!nil",
+		`"a" + "b"`, `"a" + 1`, `-"a"`, "((((1))))", "(1 + 2) * 3", "1 + 2 * 3 - 4 / 5",
+		"(1", "@", `"abc`, largeNumber + " * " + largeNumber,
+	}
+	for _, seed := range seeds {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, source string) {
+		tokens, _ := scanner.Scan(source)
+		expr, err := parser.Parse(tokens)
+		if err != nil {
+			return
+		}
+
+		value, err := eval.Evaluate(expr)
+
+		var runtimeError *eval.RuntimeError
+		if err != nil {
+			if !errors.As(err, &runtimeError) || value != nil {
+				t.Fatalf("Evaluate(%q) = %#v, %v: want a nil value and a *eval.RuntimeError", source, value, err)
+			}
+			return
+		}
+
+		switch typed := value.(type) {
+		case nil, string, bool:
+		case float64:
+			if math.IsInf(typed, 0) || math.IsNaN(typed) {
+				t.Fatalf("Evaluate(%q) = %v: numbers must be finite", source, typed)
+			}
+		default:
+			t.Fatalf("Evaluate(%q) = %#v: not a Lox value", source, value)
+		}
+		eval.Stringify(value)
 	})
 }
