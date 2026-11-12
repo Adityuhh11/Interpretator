@@ -283,3 +283,30 @@ func TestEvaluateBinaryAddTypeErrors(t *testing.T) {
 		{name: "given a numeric-looking string and a number, still reports an error", source: `"1" + 2`, want: "1:5 Runtime error at '+': " + notAddable},
 	})
 }
+
+func TestEvaluateBinaryCompare(t *testing.T) {
+	assertValues(t, []evalCase{
+		{name: "given a larger left number, > is true", source: "3 > 2", want: true},
+		{name: "given a smaller left number, > is false", source: "2 > 3", want: false},
+		{name: "given equal numbers, > is false", source: "2 > 2", want: false},
+		{name: "given equal numbers, >= is true", source: "2 >= 2", want: true},
+		{name: "given a smaller left number, >= is false", source: "1 >= 2", want: false},
+		{name: "given a larger left number, >= is true", source: "3 >= 2", want: true},
+		{name: "given a smaller left number, < is true", source: "1 < 2", want: true},
+		{name: "given equal numbers, < is false", source: "2 < 2", want: false},
+		{name: "given a larger left number, < is false", source: "3 < 2", want: false},
+		{name: "given equal numbers, <= is true", source: "2 <= 2", want: true},
+		{name: "given a larger left number, <= is false", source: "3 <= 2", want: false},
+		{name: "given a smaller left number, <= is true", source: "1 <= 2", want: true},
+	})
+}
+
+func TestEvaluateBinaryCompareTypeErrors(t *testing.T) {
+	const notNumbers = "Operands must be numbers."
+	assertRuntimeErrors(t, []errorCase{
+		{name: "given a string and a number, < reports an error at the operator", source: `"a" < 1`, want: "1:5 Runtime error at '<': " + notNumbers},
+		{name: "given a number and nil, >= reports an error at the operator", source: "1 >= nil", want: "1:3 Runtime error at '>=': " + notNumbers},
+		{name: "given two strings, > reports an error because strings are not ordered", source: `"a" > "b"`, want: "1:5 Runtime error at '>': " + notNumbers},
+		{name: "given two booleans, < reports an error", source: "true < false", want: "1:6 Runtime error at '<': " + notNumbers},
+	})
+}

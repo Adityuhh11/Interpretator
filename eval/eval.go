@@ -142,6 +142,25 @@ func evaluateBinary(node *ast.Binary) (any, error) {
 			}
 		}
 		return nil, &RuntimeError{Token: node.Operator, Message: "Operands must be two numbers or two strings."}
+	case token.Greater, token.GreaterEqual, token.Less, token.LessEqual:
+		leftNumber, rightNumber, err := numberOperands(node.Operator, left, right)
+		if err != nil {
+			return nil, err
+		}
+		// Four explicit cases and a panic, so a fifth operator added to the case
+		// above cannot silently be treated as one of these.
+		switch node.Operator.Type {
+		case token.Greater:
+			return leftNumber > rightNumber, nil
+		case token.GreaterEqual:
+			return leftNumber >= rightNumber, nil
+		case token.Less:
+			return leftNumber < rightNumber, nil
+		case token.LessEqual:
+			return leftNumber <= rightNumber, nil
+		default:
+			panic(fmt.Sprintf("eval.evaluateBinary: unknown comparison %q", node.Operator.Lexeme))
+		}
 	default:
 		// Only a bug gets here: the parser builds Binary nodes only for operators
 		// that have a case above (the rest arrive in the next exercises).
