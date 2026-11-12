@@ -3,6 +3,7 @@ package eval
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/Adityuhh11/Interpretator/ast"
 	"github.com/Adityuhh11/Interpretator/token"
@@ -92,6 +93,18 @@ func numberOperands(operator token.Token, left, right any) (float64, float64, er
 	return leftNumber, rightNumber, nil
 }
 
+// finiteNumber returns result as a Lox value, or a RuntimeError when the
+// arithmetic overflowed to +Inf or -Inf. The scanner already rejects literals
+// that are too big, so overflow in arithmetic is the only way Inf could enter a
+// program; and with no Inf there is no Inf - Inf, so no NaN either. Together
+// with the division-by-zero check this is what D21 promises.
+func finiteNumber(operator token.Token, result float64) (any, error) {
+	if math.IsInf(result, 0) {
+		return nil, &RuntimeError{Token: operator, Message: "Number overflow."}
+	}
+	return result, nil
+}
+
 func evaluateBinary(node *ast.Binary) (any, error) {
 	// Both operands are evaluated, left first, before their types are checked,
 	// so the order a program can observe is the order it is written in.
@@ -110,31 +123,31 @@ func evaluateBinary(node *ast.Binary) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return leftNumber - rightNumber, nil
+		return finiteNumber(node.Operator, leftNumber-rightNumber)
 	case token.Star:
 		leftNumber, rightNumber, err := numberOperands(node.Operator, left, right)
 		if err != nil {
 			return nil, err
 		}
-		return leftNumber * rightNumber, nil
+		return finiteNumber(node.Operator, leftNumber*rightNumber)
 	case token.Slash:
 		leftNumber, rightNumber, err := numberOperands(node.Operator, left, right)
 		if err != nil {
 			return nil, err
 		}
 		// Checked before dividing: float64 division by zero would give Inf or
-		// NaN without any error, and D21 keeps both out of the language.
+		// NaN without any error (D21).
 		if rightNumber == 0 {
 			return nil, &RuntimeError{Token: node.Operator, Message: "Division by zero."}
 		}
-		return leftNumber / rightNumber, nil
+		return finiteNumber(node.Operator, leftNumber/rightNumber)
 	case token.Plus:
 		// Unlike the other arithmetic operators, + also joins strings, so it
 		// looks at the left type first and does not use numberOperands.
 		switch leftValue := left.(type) {
 		case float64:
 			if rightNumber, isNumber := right.(float64); isNumber {
-				return leftValue + rightNumber, nil
+				return finiteNumber(node.Operator, leftValue+rightNumber)
 			}
 		case string:
 			if rightText, isText := right.(string); isText {

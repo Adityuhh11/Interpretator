@@ -1,6 +1,7 @@
 package eval_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Adityuhh11/Interpretator/ast"
@@ -329,5 +330,30 @@ func TestEvaluateBinaryEquality(t *testing.T) {
 		{name: "given nil and false, != is true", source: "nil != false", want: true},
 		{name: "given equal strings, != is false", source: `"a" != "a"`, want: false},
 		{name: "given a chain, compares from left to right", source: "1 == 1 == true", want: true},
+	})
+}
+
+// Source text for numbers near the limits of a float64 (about 1.8e308). A
+// literal that is already too big is a scan error, so only arithmetic on valid
+// literals can overflow.
+var (
+	largeNumber   = "1" + strings.Repeat("0", 200) // 1e200
+	nearMaxNumber = "1" + strings.Repeat("0", 308) // 1e308
+)
+
+func TestEvaluateOverflowIsARuntimeError(t *testing.T) {
+	const overflow = "Number overflow."
+	assertRuntimeErrors(t, []errorCase{
+		{name: "given a product beyond the float range, * reports overflow", source: largeNumber + " * " + largeNumber, want: "1:203 Runtime error at '*': " + overflow},
+		{name: "given a sum beyond the float range, + reports overflow", source: nearMaxNumber + " + " + nearMaxNumber, want: "1:311 Runtime error at '+': " + overflow},
+		{name: "given a difference beyond the float range, - reports overflow", source: "-" + nearMaxNumber + " - " + nearMaxNumber, want: "1:312 Runtime error at '-': " + overflow},
+		{name: "given a quotient beyond the float range, / reports overflow", source: nearMaxNumber + " / 0.0001", want: "1:311 Runtime error at '/': " + overflow},
+		{name: "given an overflowing operand, reports it before the outer operator", source: "(" + largeNumber + " * " + largeNumber + ") - (" + largeNumber + " * " + largeNumber + ")", want: "1:204 Runtime error at '*': " + overflow},
+	})
+}
+
+func TestEvaluateLargeResultBelowTheLimitIsAValue(t *testing.T) {
+	assertValues(t, []evalCase{
+		{name: "given a result just under the float range, returns it", source: nearMaxNumber + " + 1", want: 1e308},
 	})
 }
