@@ -161,9 +161,16 @@ func evaluateBinary(node *ast.Binary) (any, error) {
 		default:
 			panic(fmt.Sprintf("eval.evaluateBinary: unknown comparison %q", node.Operator.Lexeme))
 		}
+	case token.EqualEqual:
+		// == on two `any` values is Lox's rule already: equal only when the types
+		// and the values match, and nil equals nil. It cannot panic because Lox
+		// values are only float64, string, bool and nil, all comparable.
+		return left == right, nil
+	case token.BangEqual:
+		return left != right, nil
 	default:
 		// Only a bug gets here: the parser builds Binary nodes only for operators
-		// that have a case above (the rest arrive in the next exercises).
+		// that have a case above.
 		panic(fmt.Sprintf("eval.evaluateBinary: unknown operator %q", node.Operator.Lexeme))
 	}
 }

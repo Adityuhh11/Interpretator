@@ -310,3 +310,24 @@ func TestEvaluateBinaryCompareTypeErrors(t *testing.T) {
 		{name: "given two booleans, < reports an error", source: "true < false", want: "1:6 Runtime error at '<': " + notNumbers},
 	})
 }
+
+func TestEvaluateBinaryEquality(t *testing.T) {
+	assertValues(t, []evalCase{
+		{name: "given equal numbers, == is true", source: "1 == 1", want: true},
+		{name: "given different numbers, == is false", source: "1 == 2", want: false},
+		{name: "given equal strings, == is true", source: `"a" == "a"`, want: true},
+		{name: "given different strings, == is false", source: `"a" == "b"`, want: false},
+		{name: "given two nils, == is true", source: "nil == nil", want: true},
+		{name: "given equal booleans, == is true", source: "true == true", want: true},
+		{name: "given different booleans, == is false", source: "true == false", want: false},
+		{name: "given a number and its text, == is false because the types differ", source: `1 == "1"`, want: false},
+		{name: "given nil and false, == is false because nil is not a boolean", source: "nil == false", want: false},
+		{name: "given zero and false, == is false because zero is not a boolean", source: "0 == false", want: false},
+		{name: "given nil and zero, == is false", source: "nil == 0", want: false},
+		{name: "given different numbers, != is true", source: "1 != 2", want: true},
+		{name: "given equal numbers, != is false", source: "1 != 1", want: false},
+		{name: "given nil and false, != is true", source: "nil != false", want: true},
+		{name: "given equal strings, != is false", source: `"a" != "a"`, want: false},
+		{name: "given a chain, compares from left to right", source: "1 == 1 == true", want: true},
+	})
+}
