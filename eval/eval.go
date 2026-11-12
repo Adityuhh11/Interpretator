@@ -128,6 +128,20 @@ func evaluateBinary(node *ast.Binary) (any, error) {
 			return nil, &RuntimeError{Token: node.Operator, Message: "Division by zero."}
 		}
 		return leftNumber / rightNumber, nil
+	case token.Plus:
+		// Unlike the other arithmetic operators, + also joins strings, so it
+		// looks at the left type first and does not use numberOperands.
+		switch leftValue := left.(type) {
+		case float64:
+			if rightNumber, isNumber := right.(float64); isNumber {
+				return leftValue + rightNumber, nil
+			}
+		case string:
+			if rightText, isText := right.(string); isText {
+				return leftValue + rightText, nil
+			}
+		}
+		return nil, &RuntimeError{Token: node.Operator, Message: "Operands must be two numbers or two strings."}
 	default:
 		// Only a bug gets here: the parser builds Binary nodes only for operators
 		// that have a case above (the rest arrive in the next exercises).

@@ -261,3 +261,25 @@ func TestEvaluatePanicsOnUnknownBinaryOperator(t *testing.T) {
 	}
 	_, _ = eval.Evaluate(tree)
 }
+
+func TestEvaluateBinaryAdd(t *testing.T) {
+	assertValues(t, []evalCase{
+		{name: "given two numbers, adds them", source: "1 + 2", want: 3.0},
+		{name: "given decimals, adds them exactly", source: "0.5 + 0.25", want: 0.75},
+		{name: "given a chain of numbers, adds from left to right", source: "1 + 2 + 3", want: 6.0},
+		{name: "given two strings, joins them", source: `"con" + "cat"`, want: "concat"},
+		{name: "given an empty string on the left, returns the right string", source: `"" + "x"`, want: "x"},
+		{name: "given a chain of strings, joins from left to right", source: `"a" + "b" + "c"`, want: "abc"},
+	})
+}
+
+func TestEvaluateBinaryAddTypeErrors(t *testing.T) {
+	const notAddable = "Operands must be two numbers or two strings."
+	assertRuntimeErrors(t, []errorCase{
+		{name: "given a number and a string, reports the plus position", source: `1 + "a"`, want: "1:3 Runtime error at '+': " + notAddable},
+		{name: "given a string and a number, reports the plus position", source: `"a" + 1`, want: "1:5 Runtime error at '+': " + notAddable},
+		{name: "given two booleans, reports an error", source: "true + true", want: "1:6 Runtime error at '+': " + notAddable},
+		{name: "given nil and a number, reports an error", source: "nil + 1", want: "1:5 Runtime error at '+': " + notAddable},
+		{name: "given a numeric-looking string and a number, still reports an error", source: `"1" + 2`, want: "1:5 Runtime error at '+': " + notAddable},
+	})
+}
