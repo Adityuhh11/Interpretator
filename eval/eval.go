@@ -117,6 +117,17 @@ func evaluateBinary(node *ast.Binary) (any, error) {
 			return nil, err
 		}
 		return leftNumber * rightNumber, nil
+	case token.Slash:
+		leftNumber, rightNumber, err := numberOperands(node.Operator, left, right)
+		if err != nil {
+			return nil, err
+		}
+		// Checked before dividing: float64 division by zero would give Inf or
+		// NaN without any error, and D21 keeps both out of the language.
+		if rightNumber == 0 {
+			return nil, &RuntimeError{Token: node.Operator, Message: "Division by zero."}
+		}
+		return leftNumber / rightNumber, nil
 	default:
 		// Only a bug gets here: the parser builds Binary nodes only for operators
 		// that have a case above (the rest arrive in the next exercises).

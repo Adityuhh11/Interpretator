@@ -214,6 +214,38 @@ func TestEvaluateBinaryErrors(t *testing.T) {
 	})
 }
 
+func TestEvaluateBinaryDivide(t *testing.T) {
+	assertValues(t, []evalCase{
+		{name: "given two numbers, divides the left by the right", source: "6 / 3", want: 2.0},
+		{name: "given a remainder, returns a fraction", source: "7 / 2", want: 3.5},
+		{name: "given a larger divisor, returns a decimal below one", source: "1 / 4", want: 0.25},
+		{name: "given a zero dividend, returns zero", source: "0 / 5", want: 0.0},
+		{name: "given a negated dividend, returns a negative result", source: "-6 / 3", want: -2.0},
+		{name: "given a chain, divides from left to right", source: "8 / 2 / 2", want: 2.0},
+		{name: "given / after -, divides first", source: "1 - 6 / 3", want: -1.0},
+	})
+}
+
+func TestEvaluateBinaryDivideByZero(t *testing.T) {
+	const divisionByZero = "1:3 Runtime error at '/': Division by zero."
+	assertRuntimeErrors(t, []errorCase{
+		{name: "given a zero divisor, reports division by zero", source: "1 / 0", want: divisionByZero},
+		{name: "given zero divided by zero, reports division by zero", source: "0 / 0", want: divisionByZero},
+		{name: "given a decimal zero divisor, reports division by zero", source: "1 / 0.0", want: divisionByZero},
+		{name: "given a divisor that computes to zero, reports division by zero", source: "1 / (2 - 2)", want: divisionByZero},
+		{name: "given a negative zero divisor, reports division by zero", source: "1 / -0", want: divisionByZero},
+	})
+}
+
+func TestEvaluateBinaryDivideTypeErrors(t *testing.T) {
+	const notNumbers = "Operands must be numbers."
+	assertRuntimeErrors(t, []errorCase{
+		{name: "given a string dividend, reports the operator position", source: `"a" / 1`, want: "1:5 Runtime error at '/': " + notNumbers},
+		{name: "given a string divisor, reports a type error instead of division by zero", source: `1 / "a"`, want: "1:3 Runtime error at '/': " + notNumbers},
+		{name: "given a string dividend and a zero divisor, checks the types first", source: `"a" / 0`, want: "1:5 Runtime error at '/': " + notNumbers},
+	})
+}
+
 // Built by hand for the same reason as the unary case: the parser cannot
 // produce a ',' binary operator, so reaching it means a bug in our own code.
 func TestEvaluatePanicsOnUnknownBinaryOperator(t *testing.T) {
