@@ -397,3 +397,19 @@ func TestStringifyPanicsOnUnsupportedValue(t *testing.T) {
 	}()
 	_ = eval.Stringify(3)
 }
+
+func TestEvaluateRuntimeErrorsAcrossOperators(t *testing.T) {
+	const notNumbers = "Operands must be numbers."
+	assertRuntimeErrors(t, []errorCase{
+		{name: "given a failing operator on the second line, reports line 2", source: "1 +\n\"a\" * 2", want: "2:5 Runtime error at '*': " + notNumbers},
+		{name: "given an operator on a different line than its operands, reports the operator's line", source: "1\n+\n\"a\"", want: "2:1 Runtime error at '+': Operands must be two numbers or two strings."},
+		{name: "given a failing group inside an operand, reports the inner operator", source: `1 + (2 - "a")`, want: "1:8 Runtime error at '-': " + notNumbers},
+		{name: "given two failing operands that are themselves operations, reports the left one", source: `("a" - 1) * ("b" - 1)`, want: "1:6 Runtime error at '-': " + notNumbers},
+		{name: "given a failing operand of ==, still reports it although == itself never fails", source: `("a" < 1) == true`, want: "1:6 Runtime error at '<': " + notNumbers},
+		{name: "given a division by zero inside a larger expression, reports the slash", source: "1 + 2 / 0", want: "1:7 Runtime error at '/': Division by zero."},
+		{name: "given a string on the left of >, reports > at its column", source: `"a" > 1`, want: "1:5 Runtime error at '>': " + notNumbers},
+		{name: "given a string on the left of >=, reports >= at its column", source: `"a" >= 1`, want: "1:5 Runtime error at '>=': " + notNumbers},
+		{name: "given a string on the right of <, reports < at its column", source: `1 < "a"`, want: "1:3 Runtime error at '<': " + notNumbers},
+		{name: "given a string on the right of <=, reports <= at its column", source: `1 <= "a"`, want: "1:3 Runtime error at '<=': " + notNumbers},
+	})
+}
