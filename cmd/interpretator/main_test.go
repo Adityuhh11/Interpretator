@@ -31,18 +31,53 @@ func TestRun(t *testing.T) {
 		wantStderr string
 	}{
 		{
-			name:       "given no arguments, parses stdin and prints the tree",
+			name:       "given no arguments, evaluates stdin and prints the result",
 			args:       func(*testing.T) []string { return nil },
 			stdin:      "1 + 2 * 3",
 			wantCode:   exitOK,
-			wantStdout: "(+ 1 (* 2 3))\n",
+			wantStdout: "7\n",
 		},
 		{
-			name:       "given a script path, parses that file and ignores stdin",
+			name:       "given a script path, evaluates that file and ignores stdin",
 			args:       func(t *testing.T) []string { return []string{writeScript(t, "(1 + 2) * 3")} },
 			stdin:      "@",
 			wantCode:   exitOK,
-			wantStdout: "(* (group (+ 1 2)) 3)\n",
+			wantStdout: "9\n",
+		},
+		{
+			name:       "given string concatenation, prints the joined text without quotes",
+			args:       func(*testing.T) []string { return nil },
+			stdin:      `"con" + "cat"`,
+			wantCode:   exitOK,
+			wantStdout: "concat\n",
+		},
+		{
+			name:       "given a fraction, prints it without an exponent",
+			args:       func(*testing.T) []string { return nil },
+			stdin:      "7 / 2",
+			wantCode:   exitOK,
+			wantStdout: "3.5\n",
+		},
+		{
+			name:       "given nil, prints nil",
+			args:       func(*testing.T) []string { return nil },
+			stdin:      "nil",
+			wantCode:   exitOK,
+			wantStdout: "nil\n",
+		},
+		{
+			name:       "given a division by zero, reports it on stderr, prints no result and exits 70",
+			args:       func(*testing.T) []string { return nil },
+			stdin:      "1 / 0",
+			wantCode:   exitRuntimeError,
+			wantStderr: "1:3 Runtime error at '/': Division by zero.\n",
+		},
+		{
+			name:       "given a type error, reports it with its position on stderr and exits 70",
+			args:       func(*testing.T) []string { return nil },
+			stdin:      `-"a"`,
+			wantCode:   exitRuntimeError,
+			wantStderr: "1:1 Runtime error at '-': Operand must be a number.\n",
 		},
 		{
 			name:       "given empty source, reports expected expression on stderr and exits 65",
