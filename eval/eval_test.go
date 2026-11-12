@@ -177,3 +177,55 @@ func TestEvaluatePanicsOnUnknownUnaryOperator(t *testing.T) {
 	}
 	_, _ = eval.Evaluate(tree)
 }
+
+func TestEvaluateBinarySubtract(t *testing.T) {
+	assertValues(t, []evalCase{
+		{name: "given two numbers, subtracts the right from the left", source: "5 - 3", want: 2.0},
+		{name: "given a larger right number, returns a negative result", source: "3 - 5", want: -2.0},
+		{name: "given a chain, subtracts from left to right", source: "1 - 2 - 3", want: -4.0},
+	})
+}
+
+func TestEvaluateBinaryMultiply(t *testing.T) {
+	assertValues(t, []evalCase{
+		{name: "given two numbers, multiplies them", source: "2 * 3", want: 6.0},
+		{name: "given a decimal, multiplies it exactly", source: "2 * 0.5", want: 1.0},
+		{name: "given a negated left operand, multiplies the negative value", source: "-2 * 3", want: -6.0},
+	})
+}
+
+func TestEvaluateBinaryPrecedence(t *testing.T) {
+	assertValues(t, []evalCase{
+		{name: "given * after -, multiplies first", source: "1 - 2 * 3", want: -5.0},
+		{name: "given a group, evaluates it first", source: "(1 - 2) * 3", want: -3.0},
+	})
+}
+
+func TestEvaluateBinaryErrors(t *testing.T) {
+	const notNumbers = "Operands must be numbers."
+	assertRuntimeErrors(t, []errorCase{
+		{name: "given a string on the left, subtraction reports the operator position", source: `"a" - 1`, want: "1:5 Runtime error at '-': " + notNumbers},
+		{name: "given true on the right, multiplication reports the operator position", source: "1 * true", want: "1:3 Runtime error at '*': " + notNumbers},
+		{name: "given two nils, subtraction reports an error", source: "nil - nil", want: "1:5 Runtime error at '-': " + notNumbers},
+		{name: "given a failing right operand, reports its error instead of a type mismatch", source: `1 - -"a"`, want: "1:5 Runtime error at '-': Operand must be a number."},
+		{name: "given a bad left value and a failing right operand, still reports the right operand's error", source: `"a" - -"b"`, want: "1:7 Runtime error at '-': Operand must be a number."},
+		{name: "given a failing left operand, reports its error", source: `-"a" - 1`, want: "1:1 Runtime error at '-': Operand must be a number."},
+		{name: "given two failing operands, reports the left one first", source: `-"a" - -"b"`, want: "1:1 Runtime error at '-': Operand must be a number."},
+	})
+}
+
+// Built by hand for the same reason as the unary case: the parser cannot
+// produce a ',' binary operator, so reaching it means a bug in our own code.
+func TestEvaluatePanicsOnUnknownBinaryOperator(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("Evaluate with a ',' binary operator did not panic")
+		}
+	}()
+	tree := &ast.Binary{
+		Left:     &ast.Literal{Value: 1.0},
+		Operator: token.Token{Type: token.Comma, Lexeme: ",", Line: 1, Column: 2},
+		Right:    &ast.Literal{Value: 2.0},
+	}
+	_, _ = eval.Evaluate(tree)
+}

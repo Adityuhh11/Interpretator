@@ -35,6 +35,8 @@ func Evaluate(expr ast.Expr) (any, error) {
 		return Evaluate(node.Expression)
 	case *ast.Unary:
 		return evaluateUnary(node)
+	case *ast.Binary:
+		return evaluateBinary(node)
 	default:
 		// Only a bug can reach this (a nil tree, or a node type without a case
 		// here), never the user's program. Same rule as ast.Print, ADR-005.
@@ -75,5 +77,49 @@ func evaluateUnary(node *ast.Unary) (any, error) {
 	default:
 		// The parser only builds Unary nodes for - and !, so only a bug gets here.
 		panic(fmt.Sprintf("eval.evaluateUnary: unknown operator %q", node.Operator.Lexeme))
+	}
+}
+
+// numberOperands returns both values as float64, or a RuntimeError at the
+// operator when either is not a number. It hands back the converted numbers so
+// the caller does not repeat the type assertion.
+func numberOperands(operator token.Token, left, right any) (float64, float64, error) {
+	leftNumber, leftIsNumber := left.(float64)
+	rightNumber, rightIsNumber := right.(float64)
+	if !leftIsNumber || !rightIsNumber {
+		return 0, 0, &RuntimeError{Token: operator, Message: "Operands must be numbers."}
+	}
+	return leftNumber, rightNumber, nil
+}
+
+func evaluateBinary(node *ast.Binary) (any, error) {
+	// Both operands are evaluated, left first, before their types are checked,
+	// so the order a program can observe is the order it is written in.
+	left, err := Evaluate(node.Left)
+	if err != nil {
+		return nil, err
+	}
+	right, err := Evaluate(node.Right)
+	if err != nil {
+		return nil, err
+	}
+
+	switch node.Operator.Type {
+	case token.Minus:
+		leftNumber, rightNumber, err := numberOperands(node.Operator, left, right)
+		if err != nil {
+			return nil, err
+		}
+		return leftNumber - rightNumber, nil
+	case token.Star:
+		leftNumber, rightNumber, err := numberOperands(node.Operator, left, right)
+		if err != nil {
+			return nil, err
+		}
+		return leftNumber * rightNumber, nil
+	default:
+		// Only a bug gets here: the parser builds Binary nodes only for operators
+		// that have a case above (the rest arrive in the next exercises).
+		panic(fmt.Sprintf("eval.evaluateBinary: unknown operator %q", node.Operator.Lexeme))
 	}
 }
