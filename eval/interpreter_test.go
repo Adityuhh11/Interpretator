@@ -228,3 +228,92 @@ func TestInterpretAssignmentErrors(t *testing.T) {
 		},
 	})
 }
+
+// Exercise 8.13. The book's closing program: three levels of scope, each
+// shadowing the names of the level around it.
+const shadowingProgram = `
+var a = "global a";
+var b = "global b";
+var c = "global c";
+{
+  var a = "outer a";
+  var b = "outer b";
+  {
+    var a = "inner a";
+    print a;
+    print b;
+    print c;
+  }
+  print a;
+  print b;
+  print c;
+}
+print a;
+print b;
+print c;
+`
+
+// Exercise 8.13
+func TestInterpretBlocks(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given an empty block, prints nothing", source: "{}", wantOutput: ""},
+		{name: "given a print in a block, prints it", source: "{ print 1; }", wantOutput: "1\n"},
+		{name: "given a block that reads an outer variable, sees its value", source: "var a = 1; { print a; }", wantOutput: "1\n"},
+		{name: "given a block that assigns an outer variable, changes it for later code", source: "var a = 1; { a = 2; } print a;", wantOutput: "2\n"},
+		{name: "given a block that declares a variable, reads it inside the block", source: "{ var a = 1; print a; }", wantOutput: "1\n"},
+		{name: "given a shadowing declaration, the inner value wins inside and the outer one returns after", source: "var a = 1; { var a = 2; print a; } print a;", wantOutput: "2\n1\n"},
+		{name: "given an assignment to a shadowing variable, changes only the inner one", source: "var a = 1; { var a = 2; a = 3; print a; } print a;", wantOutput: "3\n1\n"},
+		{name: "given an initializer that reads the outer variable of the same name, uses the outer value", source: "var a = 1; { var a = a + 1; print a; } print a;", wantOutput: "2\n1\n"},
+		{name: "given blocks in blocks, an inner block sees every outer scope", source: "var a = 1; { var b = 2; { var c = 3; print a + b + c; } }", wantOutput: "6\n"},
+		{name: "given two blocks in a row, the second does not see the first one's variables", source: "{ var a = 1; } { var a = 2; print a; }", wantOutput: "2\n"},
+		{
+			name:       "given the book's shadowing program, prints each name from its own scope",
+			source:     shadowingProgram,
+			wantOutput: "inner a\nouter b\nglobal c\nouter a\nouter b\nglobal c\nglobal a\nglobal b\nglobal c\n",
+		},
+	})
+}
+
+// Exercise 8.13
+func TestInterpretBlockErrors(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:      "given a variable declared in a block, reading it after the block is an error",
+			source:    "{ var a = 1; } print a;",
+			wantError: "1:22 Runtime error at 'a': Undefined variable 'a'.",
+		},
+		{
+			name:      "given an assignment to a name only an earlier block declared, reports it undefined",
+			source:    "{ var a = 1; } a = 2;",
+			wantError: "1:16 Runtime error at 'a': Undefined variable 'a'.",
+		},
+		{
+			name:       "given a failure inside a block, keeps the output and skips the rest",
+			source:     `{ print 1; print -"a"; print 3; } print 4;`,
+			wantOutput: "1\n",
+			wantError:  "1:18 Runtime error at '-': Operand must be a number.",
+		},
+	})
+}
+
+// Exercise 8.13. The same Interpreter runs two programs. If a failure inside a
+// block left the inner scope current, the second program would see "local".
+func TestInterpretRestoresTheScopeAfterAFailure(t *testing.T) {
+	var stdout bytes.Buffer
+	interpreter := eval.NewInterpreter(&stdout)
+	failing := parseProgram(t, `var a = "global"; { var a = "local"; -nil; }`)
+	reading := parseProgram(t, "print a;")
+
+	failure := interpreter.Interpret(failing)
+	err := interpreter.Interpret(reading)
+
+	if failure == nil {
+		t.Fatal("the first program should fail inside the block")
+	}
+	if err != nil {
+		t.Fatalf("the second program failed: %v", err)
+	}
+	if got := stdout.String(); got != "global\n" {
+		t.Errorf("second program printed %q, want %q", got, "global\n")
+	}
+}

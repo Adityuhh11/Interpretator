@@ -25,12 +25,31 @@ func NewInterpreter(stdout io.Writer) *Interpreter {
 // printed before the failure stays printed. The error is a *RuntimeError, or the
 // write error from stdout wrapped with %w (D31).
 func (i *Interpreter) Interpret(statements []ast.Stmt) error {
+	return i.executeAll(statements)
+}
+
+func (i *Interpreter) executeAll(statements []ast.Stmt) error {
 	for _, statement := range statements {
 		if err := i.execute(statement); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// executeBlock runs statements with environment as the current one, then puts
+// the previous one back. The restore is deferred so it also happens when a
+// statement fails: otherwise a runtime error inside a block would leave the
+// interpreter stuck in the inner scope.
+//
+// The current environment is a mutable field, as in the book (D28). Passing the
+// environment down as a parameter would avoid the swap, at the price of an extra
+// parameter on every method.
+func (i *Interpreter) executeBlock(statements []ast.Stmt, environment *Environment) error {
+	previous := i.environment
+	i.environment = environment
+	defer func() { i.environment = previous }()
+	return i.executeAll(statements)
 }
 
 func (i *Interpreter) execute(statement ast.Stmt) error {
@@ -60,6 +79,8 @@ func (i *Interpreter) execute(statement ast.Stmt) error {
 		}
 		i.environment.Define(node.Name.Lexeme, value)
 		return nil
+	case *ast.BlockStmt:
+		return i.executeBlock(node.Statements, NewEnclosedEnvironment(i.environment))
 	default:
 		// Only a bug can reach this, never the user's program. See ADR-005.
 		panic(fmt.Sprintf("eval.Interpreter.execute: unknown statement %T", statement))
