@@ -131,6 +131,23 @@ func divide(operator token.Token, left, right any) (any, error) {
 	return finiteNumber(operator, leftNumber/rightNumber)
 }
 
+// add is + on two numbers or two strings. Unlike the other arithmetic
+// operators it accepts strings, so it looks at the left type first and does not
+// use numberOperands.
+func add(operator token.Token, left, right any) (any, error) {
+	switch leftValue := left.(type) {
+	case float64:
+		if rightNumber, isNumber := right.(float64); isNumber {
+			return finiteNumber(operator, leftValue+rightNumber)
+		}
+	case string:
+		if rightText, isText := right.(string); isText {
+			return leftValue + rightText, nil
+		}
+	}
+	return nil, &RuntimeError{Token: operator, Message: "Operands must be two numbers or two strings."}
+}
+
 // compare orders two numbers; strings and other types are not ordered (D20).
 // Passing the comparison in as holds leaves no inner switch, so there is no
 // branch that only a bug could reach.
@@ -166,19 +183,7 @@ func evaluateBinary(node *ast.Binary) (any, error) {
 	case token.Slash:
 		return divide(node.Operator, left, right)
 	case token.Plus:
-		// Unlike the other arithmetic operators, + also joins strings, so it
-		// looks at the left type first and does not use numberOperands.
-		switch leftValue := left.(type) {
-		case float64:
-			if rightNumber, isNumber := right.(float64); isNumber {
-				return finiteNumber(node.Operator, leftValue+rightNumber)
-			}
-		case string:
-			if rightText, isText := right.(string); isText {
-				return leftValue + rightText, nil
-			}
-		}
-		return nil, &RuntimeError{Token: node.Operator, Message: "Operands must be two numbers or two strings."}
+		return add(node.Operator, left, right)
 	case token.Greater:
 		return compare(node.Operator, left, right, func(leftNumber, rightNumber float64) bool {
 			return leftNumber > rightNumber
