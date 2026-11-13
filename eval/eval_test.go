@@ -65,6 +65,9 @@ type errorCase struct {
 	want   string
 }
 
+// notNumbers is the message every operator that needs two numbers reports.
+const notNumbers = "Operands must be numbers."
+
 func evaluateSource(t *testing.T, source string) (any, error) {
 	t.Helper()
 	tokens, err := scanner.Scan(source)
@@ -205,7 +208,6 @@ func TestEvaluateBinaryPrecedence(t *testing.T) {
 }
 
 func TestEvaluateBinaryErrors(t *testing.T) {
-	const notNumbers = "Operands must be numbers."
 	assertRuntimeErrors(t, []errorCase{
 		{name: "given a string on the left, subtraction reports the operator position", source: `"a" - 1`, want: "1:5 Runtime error at '-': " + notNumbers},
 		{name: "given true on the right, multiplication reports the operator position", source: "1 * true", want: "1:3 Runtime error at '*': " + notNumbers},
@@ -241,7 +243,6 @@ func TestEvaluateBinaryDivideByZero(t *testing.T) {
 }
 
 func TestEvaluateBinaryDivideTypeErrors(t *testing.T) {
-	const notNumbers = "Operands must be numbers."
 	assertRuntimeErrors(t, []errorCase{
 		{name: "given a string dividend, reports the operator position", source: `"a" / 1`, want: "1:5 Runtime error at '/': " + notNumbers},
 		{name: "given a string divisor, reports a type error instead of division by zero", source: `1 / "a"`, want: "1:3 Runtime error at '/': " + notNumbers},
@@ -305,7 +306,6 @@ func TestEvaluateBinaryCompare(t *testing.T) {
 }
 
 func TestEvaluateBinaryCompareTypeErrors(t *testing.T) {
-	const notNumbers = "Operands must be numbers."
 	assertRuntimeErrors(t, []errorCase{
 		{name: "given a string and a number, < reports an error at the operator", source: `"a" < 1`, want: "1:5 Runtime error at '<': " + notNumbers},
 		{name: "given a number and nil, >= reports an error at the operator", source: "1 >= nil", want: "1:3 Runtime error at '>=': " + notNumbers},
@@ -401,7 +401,6 @@ func TestStringifyPanicsOnUnsupportedValue(t *testing.T) {
 }
 
 func TestEvaluateRuntimeErrorsAcrossOperators(t *testing.T) {
-	const notNumbers = "Operands must be numbers."
 	assertRuntimeErrors(t, []errorCase{
 		{name: "given a failing operator on the second line, reports line 2", source: "1 +\n\"a\" * 2", want: "2:5 Runtime error at '*': " + notNumbers},
 		{name: "given an operator on a different line than its operands, reports the operator's line", source: "1\n+\n\"a\"", want: "2:1 Runtime error at '+': Operands must be two numbers or two strings."},
