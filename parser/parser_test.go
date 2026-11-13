@@ -337,6 +337,32 @@ func TestParseVarDeclarationErrors(t *testing.T) {
 	})
 }
 
+// Exercise 8.9
+func TestParseAssignment(t *testing.T) {
+	assertTrees(t, []parseCase{
+		{name: "given a variable, an equals sign and a value, builds an assignment", source: "a = 1", want: "(= a 1)"},
+		{name: "given an expression as value, assigns the whole expression", source: "a = 1 + 2", want: "(= a (+ 1 2))"},
+		{name: "given a chain of assignments, nests to the right", source: "a = b = 2", want: "(= a (= b 2))"},
+		{name: "given a variable on the right, assigns a variable read", source: "a = b", want: "(= a b)"},
+		{name: "given a double equals sign, builds an equality and not an assignment", source: "a == b", want: "(== a b)"},
+		{name: "given an assignment inside parentheses, keeps the group", source: "(a = 1)", want: "(group (= a 1))"},
+		{name: "given an assignment as an operand, groups it explicitly", source: "1 + (a = 2)", want: "(+ 1 (group (= a 2)))"},
+	})
+}
+
+// Exercise 8.9 (D27): an invalid target is an ordinary parse error, reported at
+// the equals sign.
+func TestParseAssignmentErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given a number as target, reports invalid target at the equals sign", source: "1 = 2;", want: "1:3 Error at '=': Invalid assignment target."},
+		{name: "given a sum as target, reports invalid target at the equals sign", source: "a + b = c;", want: "1:7 Error at '=': Invalid assignment target."},
+		{name: "given a parenthesised variable as target, reports invalid target", source: "(a) = 3;", want: "1:5 Error at '=': Invalid assignment target."},
+		{name: "given a negated variable as target, reports invalid target", source: "-a = 1;", want: "1:4 Error at '=': Invalid assignment target."},
+		{name: "given an assignment without a value, reports expected expression at the semicolon", source: "a = ;", want: "1:5 Error at ';': Expect expression."},
+		{name: "given an assignment after a missing value in a chain, reports the missing value", source: "a = b = ;", want: "1:9 Error at ';': Expect expression."},
+	})
+}
+
 // Exercise 8.3
 func TestParseStatementErrors(t *testing.T) {
 	assertErrors(t, []parseCase{

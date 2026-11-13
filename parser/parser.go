@@ -57,7 +57,8 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 //	statement  → exprStmt | printStmt
 //	exprStmt   → expression ";"
 //	printStmt  → "print" expression ";"
-//	expression → equality
+//	expression → assignment
+//	assignment → IDENTIFIER "=" assignment | equality
 //	equality   → comparison ( ( "!=" | "==" ) comparison )*
 //	comparison → term ( ( ">" | ">=" | "<" | "<=" ) term )*
 //	term       → factor ( ( "-" | "+" ) factor )*
@@ -125,7 +126,35 @@ func (p *Parser) expressionStatement() (ast.Stmt, error) {
 }
 
 func (p *Parser) expression() (ast.Expr, error) {
-	return p.equality()
+	return p.assignment()
+}
+
+// assignment parses the left side as an ordinary expression first and only then
+// looks for "=". One token of lookahead cannot tell "a = 1" from "a + 1" at the
+// start, but every valid target is also a valid expression, so the parser reads
+// the target as an expression and turns it into an Assign afterwards.
+func (p *Parser) assignment() (ast.Expr, error) {
+	target, err := p.equality()
+	if err != nil {
+		return nil, err
+	}
+	if !p.match(token.Equal) {
+		return target, nil
+	}
+	equals := p.previous()
+	// Recursing (instead of looping) makes it right-associative: a = b = 1 is
+	// a = (b = 1).
+	value, err := p.assignment()
+	if err != nil {
+		return nil, err
+	}
+	// Only a plain variable can be assigned to. "(a) = 1" is rejected because the
+	// parentheses stay in the tree as a Grouping.
+	variable, isVariable := target.(*ast.Variable)
+	if !isVariable {
+		return nil, &Error{Token: equals, Message: "Invalid assignment target."}
+	}
+	return &ast.Assign{Name: variable.Name, Value: value}, nil
 }
 
 func (p *Parser) equality() (ast.Expr, error) {
