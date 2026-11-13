@@ -389,3 +389,96 @@
 - Open: quiz on the typing design note, challenge 3 and `any`; stretch challenges
   1 and 2. Next: chapter 8, statements and state (`Interpreter` struct,
   `Environment`, an injected `io.Writer`).
+
+## 2026-11-13 · [decision] Statements, scopes, variables and error recovery (ch 8)
+- ADR-014: `ast.Stmt` is a second interface; nodes end in `Stmt` because a Go
+  package cannot hold both a function `Print` and a type `Print`.
+- ADR-015: scopes are a chain of `Environment` (`enclosing` pointer). The
+  `Interpreter` holds the current one as a mutable field, swapped in
+  `executeBlock` and restored with `defer` (the book's design). Passing the
+  environment as a parameter is the named alternative.
+- ADR-016: `var a;` is `nil`, redeclaring is allowed, assigning never creates a
+  variable, an assignment is an expression.
+- ADR-017: panic-mode recovery in `declaration()`; `Parse` returns all errors
+  joined. Supersedes the "one error" part of ADR-007 and all of ADR-008.
+- ADR-018: `print` writes to an injected `io.Writer`; a failed write is wrapped
+  with `%w`.
+- Concept: SE_03 — lexical scope, shadowing, statements versus expressions,
+  errors as language design.
+
+## 2026-11-13 · [refactor] Evaluate becomes a method of Interpreter
+- Smell: none yet; the change was forced. `Evaluate` needs the environment, so it
+  moved from a function onto `Interpreter` (Move Function). `evaluateUnary` and
+  `evaluateBinary` followed.
+- Commit: `f02ff10`, with no change to behaviour. The eval tests changed only at
+  the call site, through one helper.
+- Protected by: all existing eval tests, `FuzzEvaluate`.
+- Concept: SE_08 — the refactoring that ADR-011 announced, done as its own commit.
+
+## 2026-11-13 · [refactor] Duplicate Code and Long Function after chapter 8
+- Smell: Duplicate Code. `printStatement` and `expressionStatement` repeated
+  "parse an expression, then consume `;`". Refactoring: Extract Function
+  `expressionThenSemicolon`, the error message passed in. Commit: `571f6ed`.
+- Smell: Long Function. `execute` grew to about 45 lines with the `print` and
+  `var` bodies inline. Refactoring: Extract Function `executePrint` and
+  `executeVar`. Commit: `2cf3f72`.
+- Protected by: `TestParsePrintStatement`, `TestParseStatementErrors`,
+  `TestInterpretPrint`, `TestInterpretVariables`, `TestInterpretReportsWriteFailure`.
+- Not done: `parenthesize` receives a name that already contains an operand in
+  the `Assign` and `VarStmt` cases (`"= a"`, `"var a"`). It works but hides what
+  the argument means; left until a third such case shows the right shape.
+- Concept: SE_08 — one smell, one change, tests green before and after.
+
+## 2026-11-13 · [test] Scope, recovery, end-to-end and fuzz tests
+- `TestInterpretRestoresTheScopeAfterAFailure` runs two programs on one
+  `Interpreter`. Removing the `defer` in `executeBlock` made it fail, which shows
+  the test protects the behaviour.
+- `TestInterpretBlocks` has the book's three-level shadowing program and the
+  `var a = a + 1;` case in an inner block.
+- `TestParseReportsEveryError` checks several errors in one source, resumption at
+  a statement keyword, and per-statement recovery inside a block.
+  `TestParseReportsTheKnownFollowUpErrorOfPanicMode` records the follow-up error
+  for `{ print 1 }` as current behaviour.
+- `TestEndToEnd` builds the real binary and runs five programs from
+  `cmd/interpretator/testdata/*.src` against golden output (`9e550dd`); it is
+  skipped with `-short`.
+- `FuzzInterpret` runs scanner, parser and interpreter on arbitrary text; 1.3
+  million executions without a failure (`054c566`). It relies on the language
+  having no loops; revisit in chapter 9.
+- Test doubles: `bytes.Buffer` (fake that records output), `io.Discard` (dummy),
+  `failingWriter` (stub that always errors).
+- Concept: SE_10 — test pyramid (unit, integration, end-to-end, fuzz); a test is
+  checked by breaking the code it protects.
+
+## 2026-11-13 · [learned] Go details met in chapter 8
+- An interface holding a typed nil pointer is not `nil`; `VarStmt.Initializer`
+  and every `return nil, err` rely on returning the literal nil interface.
+- A comma-ok map lookup (`value, defined := m[k]`) separates "stored nil" from
+  "absent", which `var a;` needs.
+- `defer` runs on every exit path, including an error return in the middle of a
+  loop; the scope restore in `executeBlock` depends on it.
+- A `[]Stmt` cannot be passed where `...Expr` is expected; slices of interfaces
+  are not interchangeable, so `PrintStatement` builds its own `[]string`.
+- `errors.Join` returns an error whose `errors.As` and `errors.Is` look through
+  all joined errors; `errors.AsType` is the generic form.
+- A panic-mode parser can report a follow-up error when the error token is the
+  one that closes a construct (`}`); it is a known limit, not a bug in the loop.
+
+## 2026-11-13 · [session] Chapter 8, exercises 8.1–8.16, review and refactors
+- Done: statements (`print`, expression, `var`, block), `Variable` and `Assign`,
+  `Environment` chain, `Interpreter` with injected `stdout`, assignment, block
+  scope, error recovery, end-to-end test, pipeline fuzz test, review refactors.
+- Commits: 1aaa3ff, 4cbd744, 973da5e, 0edd8b8, 320f4a2, c94d60d, f02ff10,
+  c27c800, 23146bd, 804b673, a14a4c4, 945563f, 7b483bc, c6ae8dc, 9e550dd,
+  054c566, 571f6ed, 2cf3f72, df5c812. ADR-014 to ADR-018.
+- Coverage: ast 100.0%, scanner 100.0%, token 100.0%, eval 100.0%, parser
+  100.0%, cmd/interpretator 96.2%. `go test -race`, `go vet` and
+  `golangci-lint` (0 issues) pass.
+- Behaviour changes: a program needs `;` and `print` to show a value; empty
+  source is valid; all syntax errors are reported.
+- Known limits: recursion depth in parser and evaluator is unchanged and was not
+  re-measured for nested blocks; `{ print 1 }` reports a follow-up error.
+- Open: quiz (challenge 3 shadowing, implicit declaration design note, lexical
+  versus dynamic scope); stretch challenge 2 (error on uninitialized access);
+  Mutable Data refactor of `Interpreter.environment`. Next: chapter 9, control
+  flow (`if`, `while`, `for`), which also needs a step limit in the fuzz test.
