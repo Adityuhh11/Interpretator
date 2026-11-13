@@ -143,3 +143,150 @@ func TestEnvironmentAssignUndefined(t *testing.T) {
 		t.Error("Get after a failed Assign found a variable, want it to stay undefined")
 	}
 }
+
+// Exercise 8.12
+func TestEnclosedEnvironmentGet(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func() *eval.Environment
+		get   string
+		want  any
+	}{
+		{
+			name: "given a name only the outer scope defines, finds it from the inner scope",
+			setup: func() *eval.Environment {
+				outer := eval.NewEnvironment()
+				outer.Define("a", 1.0)
+				return eval.NewEnclosedEnvironment(outer)
+			},
+			get:  "a",
+			want: 1.0,
+		},
+		{
+			name: "given a name both scopes define, the inner value shadows the outer one",
+			setup: func() *eval.Environment {
+				outer := eval.NewEnvironment()
+				outer.Define("a", "outer")
+				inner := eval.NewEnclosedEnvironment(outer)
+				inner.Define("a", "inner")
+				return inner
+			},
+			get:  "a",
+			want: "inner",
+		},
+		{
+			name: "given three nested scopes, finds a name defined two levels out",
+			setup: func() *eval.Environment {
+				global := eval.NewEnvironment()
+				global.Define("a", "global")
+				middle := eval.NewEnclosedEnvironment(global)
+				return eval.NewEnclosedEnvironment(middle)
+			},
+			get:  "a",
+			want: "global",
+		},
+		{
+			name: "given a name defined as nil in the inner scope, the nil shadows the outer value",
+			setup: func() *eval.Environment {
+				outer := eval.NewEnvironment()
+				outer.Define("a", 1.0)
+				inner := eval.NewEnclosedEnvironment(outer)
+				inner.Define("a", nil)
+				return inner
+			},
+			get:  "a",
+			want: nil,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := tt.setup().Get(name(tt.get))
+
+			if err != nil {
+				t.Fatalf("Get(%q) error: %v", tt.get, err)
+			}
+			if got != tt.want {
+				t.Errorf("Get(%q) = %#v, want %#v", tt.get, got, tt.want)
+			}
+		})
+	}
+}
+
+// Exercise 8.12
+func TestEnclosedEnvironmentIsolation(t *testing.T) {
+	outer := eval.NewEnvironment()
+	inner := eval.NewEnclosedEnvironment(outer)
+
+	inner.Define("a", 1.0)
+
+	if _, err := outer.Get(name("a")); err == nil {
+		t.Error("outer.Get found a variable defined in the inner scope, want it undefined")
+	}
+}
+
+// Exercise 8.12
+func TestEnclosedEnvironmentShadowingKeepsOuterValue(t *testing.T) {
+	outer := eval.NewEnvironment()
+	outer.Define("a", "outer")
+	inner := eval.NewEnclosedEnvironment(outer)
+
+	inner.Define("a", "inner")
+
+	got, _ := outer.Get(name("a"))
+	if got != "outer" {
+		t.Errorf("outer a = %#v, want \"outer\"", got)
+	}
+}
+
+// Exercise 8.12
+func TestEnclosedEnvironmentAssign(t *testing.T) {
+	tests := []struct {
+		name      string
+		shadow    bool
+		wantOuter any
+		wantInner any
+	}{
+		{name: "given no shadowing, assigning in the inner scope changes the outer variable", shadow: false, wantOuter: "new", wantInner: "new"},
+		{name: "given shadowing, assigning in the inner scope changes only the inner variable", shadow: true, wantOuter: "old", wantInner: "new"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			outer := eval.NewEnvironment()
+			outer.Define("a", "old")
+			inner := eval.NewEnclosedEnvironment(outer)
+			if tt.shadow {
+				inner.Define("a", "old")
+			}
+
+			err := inner.Assign(name("a"), "new")
+
+			if err != nil {
+				t.Fatalf("Assign error: %v", err)
+			}
+			if got, _ := outer.Get(name("a")); got != tt.wantOuter {
+				t.Errorf("outer a = %#v, want %#v", got, tt.wantOuter)
+			}
+			if got, _ := inner.Get(name("a")); got != tt.wantInner {
+				t.Errorf("inner a = %#v, want %#v", got, tt.wantInner)
+			}
+		})
+	}
+}
+
+// Exercise 8.12
+func TestEnclosedEnvironmentUndefined(t *testing.T) {
+	inner := eval.NewEnclosedEnvironment(eval.NewEnvironment())
+	want := "1:7 Runtime error at 'a': Undefined variable 'a'."
+
+	_, getErr := inner.Get(name("a"))
+	assignErr := inner.Assign(name("a"), 1.0)
+
+	if getErr == nil || getErr.Error() != want {
+		t.Errorf("Get error = %v, want %q", getErr, want)
+	}
+	if assignErr == nil || assignErr.Error() != want {
+		t.Errorf("Assign error = %v, want %q", assignErr, want)
+	}
+}
