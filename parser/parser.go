@@ -54,7 +54,8 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 //	program    → declaration* EOF
 //	declaration → varDecl | statement
 //	varDecl    → "var" IDENTIFIER ( "=" expression )? ";"
-//	statement  → exprStmt | printStmt
+//	statement  → exprStmt | printStmt | block
+//	block      → "{" declaration* "}"
 //	exprStmt   → expression ";"
 //	printStmt  → "print" expression ";"
 //	expression → assignment
@@ -100,7 +101,32 @@ func (p *Parser) statement() (ast.Stmt, error) {
 	if p.match(token.Print) {
 		return p.printStatement()
 	}
+	if p.match(token.LeftBrace) {
+		statements, err := p.block()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.BlockStmt{Statements: statements}, nil
+	}
 	return p.expressionStatement()
+}
+
+// block parses the statements after an already consumed "{" up to the matching
+// "}". It returns the plain slice, not a BlockStmt, so function bodies can reuse
+// it later. Checking isAtEnd as well stops an unclosed "{" from looping forever.
+func (p *Parser) block() ([]ast.Stmt, error) {
+	var statements []ast.Stmt
+	for !p.check(token.RightBrace) && !p.isAtEnd() {
+		statement, err := p.declaration()
+		if err != nil {
+			return nil, err
+		}
+		statements = append(statements, statement)
+	}
+	if _, err := p.consume(token.RightBrace, "Expect '}' after block."); err != nil {
+		return nil, err
+	}
+	return statements, nil
 }
 
 func (p *Parser) printStatement() (ast.Stmt, error) {

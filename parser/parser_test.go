@@ -363,6 +363,30 @@ func TestParseAssignmentErrors(t *testing.T) {
 	})
 }
 
+// Exercise 8.11
+func TestParseBlock(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given empty braces, builds an empty block", source: "{}", want: "(block)"},
+		{name: "given a statement in braces, builds a block holding it", source: "{ print 1; }", want: "(block (print 1))"},
+		{name: "given a declaration and a use, keeps them in order", source: "{ var a = 1; print a; }", want: "(block (var a 1) (print a))"},
+		{name: "given a block in a block, nests the inner block", source: "{ { print 1; } }", want: "(block (block (print 1)))"},
+		{name: "given a statement after a block, keeps it outside the block", source: "{ print 1; } print 2;", want: "(block (print 1)) (print 2)"},
+		{name: "given two blocks, builds two statements", source: "{ print 1; } { print 2; }", want: "(block (print 1)) (block (print 2))"},
+		{name: "given a block over several lines, builds the same block", source: "{\n  var a = 1;\n  print a;\n}", want: "(block (var a 1) (print a))"},
+	})
+}
+
+// Exercise 8.11
+func TestParseBlockErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given an unclosed block at end of input, reports the missing brace at end", source: "{", want: "1:2 Error at end: Expect '}' after block."},
+		{name: "given a statement and no closing brace, reports the missing brace at end", source: "{ print 1;", want: "1:11 Error at end: Expect '}' after block."},
+		{name: "given a statement without a semicolon before the brace, reports it at the brace", source: "{ print 1 }", want: "1:11 Error at '}': Expect ';' after value."},
+		{name: "given a closing brace alone, reports expected expression at it", source: "}", want: "1:1 Error at '}': Expect expression."},
+		{name: "given an error inside a nested block, reports the inner error", source: "{ { print; } }", want: "1:10 Error at ';': Expect expression."},
+	})
+}
+
 // Exercise 8.3
 func TestParseStatementErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
