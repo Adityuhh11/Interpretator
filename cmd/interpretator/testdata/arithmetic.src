@@ -1,0 +1,12 @@
+print 1 + 2 * 3;
+print (1 + 2) * 3;
+print 7 / 2;
+print 10 - 4 - 3;
+print "con" + "cat";
+print 1 < 2;
+print 1 == 1;
+print "a" == "a";
+print 1 == "1";
+print !nil;
+print nil;
+print -(1 + 2);

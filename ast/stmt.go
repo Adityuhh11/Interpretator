@@ -1,0 +1,50 @@
+package ast
+
+import "github.com/Adityuhh11/Interpretator/token"
+
+// Stmt is any statement node. A statement is run for its effect and has no
+// value, so it is a separate interface from Expr (D24): the compiler rejects a
+// statement where an expression is expected, and the other way round.
+//
+// The nodes carry a Stmt suffix because ast.Print is already a function and Go
+// does not allow a function and a type with the same name in one package.
+type Stmt interface {
+	stmtNode()
+}
+
+// ExpressionStmt is an expression followed by a semicolon, for example
+// "a = 1;". The value is thrown away; only the effect matters.
+type ExpressionStmt struct {
+	Expression Expr
+}
+
+// PrintStmt is "print expression;". It writes the value of the expression.
+type PrintStmt struct {
+	Expression Expr
+}
+
+// VarStmt declares a variable. Initializer is nil when the source has no
+// "= value" part, as in "var a;". It must be a nil interface, never a typed nil
+// pointer, so that "Initializer == nil" is the test for "no initializer".
+type VarStmt struct {
+	Name        token.Token
+	Initializer Expr
+}
+
+// BlockStmt is zero or more statements in braces. It opens a new scope.
+type BlockStmt struct {
+	Statements []Stmt
+}
+
+func (*ExpressionStmt) stmtNode() {}
+func (*PrintStmt) stmtNode()      {}
+func (*VarStmt) stmtNode()        {}
+func (*BlockStmt) stmtNode()      {}
+
+// Compile-time checks that every node is a Stmt.
+var (
+	_ Stmt = (*ExpressionStmt)(nil)
+	_ Stmt = (*PrintStmt)(nil)
+	_ Stmt = (*VarStmt)(nil)
+	_ Stmt = (*BlockStmt)(nil)
+)

@@ -2,6 +2,10 @@
 
 Date: 2026-11-10
 
+Status: partly superseded by ADR-017 (chapter 8). Errors are still returned as values
+with a token. The parser no longer stops at the first error and `synchronize`
+now exists.
+
 ## Context
 
 The book's parser throws a `ParseError` exception from `consume` and `primary`,

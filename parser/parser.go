@@ -1,7 +1,8 @@
-// Package parser turns tokens into an expression tree.
+// Package parser turns tokens into a list of statements.
 package parser
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/Adityuhh11/Interpretator/ast"
@@ -27,42 +28,202 @@ var _ error = (*Error)(nil)
 // Parser walks the token slice once, left to right. It is created per Parse
 // call, so there is no package-level state.
 type Parser struct {
-	tokens  []token.Token
-	current int // index of the next token to read
+	tokens       []token.Token
+	current      int     // index of the next token to read
+	syntaxErrors []error // every *Error found so far, see declaration
 }
 
-// Parse turns the scanner's tokens into one expression tree, or returns the
-// first syntax error as a *Error. tokens must end with EOF, which the scanner
-// always appends.
-func Parse(tokens []token.Token) (ast.Expr, error) {
+// Parse turns the scanner's tokens into the program's statements. If the source
+// has syntax errors it returns no statements and ALL the errors joined with
+// errors.Join, each a *Error, like scanner.Scan does. An empty program is valid
+// and gives no statements. tokens must end with EOF, which the scanner always
+// appends.
+func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 	p := &Parser{tokens: tokens}
-	expr, err := p.expression()
-	if err != nil {
-		return nil, err
+	var statements []ast.Stmt
+	// The loop only stops at EOF, so no token can be silently left over (ADR-008).
+	for !p.isAtEnd() {
+		if statement, ok := p.declaration(); ok {
+			statements = append(statements, statement)
+		}
 	}
-	// Without this check "1 2" would parse as "1" and silently drop the "2".
-	if !p.isAtEnd() {
-		return nil, &Error{Token: p.peek(), Message: "Expect end of expression."}
+	if len(p.syntaxErrors) > 0 {
+		return nil, errors.Join(p.syntaxErrors...)
 	}
-	return expr, nil
+	return statements, nil
 }
 
 // The grammar, one function per rule, lowest precedence first. Each rule calls
 // the next-higher one, so higher precedence ends up deeper in the tree.
 //
-//	expression → equality
-//	equality   → comparison ( ( "!=" | "==" ) comparison )*
-//	comparison → term ( ( ">" | ">=" | "<" | "<=" ) term )*
-//	term       → factor ( ( "-" | "+" ) factor )*
-//	factor     → unary ( ( "/" | "*" ) unary )*
-//	unary      → ( "!" | "-" ) unary | primary
-//	primary    → NUMBER | STRING | "true" | "false" | "nil" | "(" expression ")"
+//	program     → declaration* EOF
+//	declaration → varDecl | statement
+//	varDecl     → "var" IDENTIFIER ( "=" expression )? ";"
+//	statement   → exprStmt | printStmt | block
+//	block       → "{" declaration* "}"
+//	exprStmt    → expression ";"
+//	printStmt   → "print" expression ";"
+//	expression  → assignment
+//	assignment  → IDENTIFIER "=" assignment | equality
+//	equality    → comparison ( ( "!=" | "==" ) comparison )*
+//	comparison  → term ( ( ">" | ">=" | "<" | "<=" ) term )*
+//	term        → factor ( ( "-" | "+" ) factor )*
+//	factor      → unary ( ( "/" | "*" ) unary )*
+//	unary       → ( "!" | "-" ) unary | primary
+//	primary     → NUMBER | STRING | "true" | "false" | "nil" | IDENTIFIER
+//	              | "(" expression ")"
 //
 // equality, comparison, term and factor differ only in their operators and
 // operand rule, so they share leftAssociative.
 
+// declaration is where the parser recovers from a syntax error (panic mode). The
+// rule functions below return the first error up the call stack; here it is
+// recorded instead, the parser skips ahead to a likely statement boundary, and
+// parsing goes on, so one run reports every independent mistake. The ok result
+// is false when the declaration was dropped because of an error.
+func (p *Parser) declaration() (statement ast.Stmt, ok bool) {
+	var err error
+	if p.match(token.Var) {
+		statement, err = p.varDeclaration()
+	} else {
+		statement, err = p.statement()
+	}
+	if err != nil {
+		p.syntaxErrors = append(p.syntaxErrors, err)
+		p.synchronize()
+		return nil, false
+	}
+	return statement, true
+}
+
+// synchronize throws tokens away until the start of what is probably the next
+// statement: just after a semicolon, or before a keyword that begins a
+// statement. It always consumes at least one token (unless at EOF), so the
+// parse loop cannot get stuck on the token that caused the error. Without it,
+// one mistake would be followed by a chain of confusing follow-up errors.
+func (p *Parser) synchronize() {
+	p.advance()
+	for !p.isAtEnd() {
+		if p.previous().Type == token.Semicolon {
+			return
+		}
+		switch p.peek().Type {
+		case token.Class, token.Fun, token.Var, token.For, token.If, token.While, token.Print, token.Return:
+			return
+		}
+		p.advance()
+	}
+}
+
+func (p *Parser) varDeclaration() (ast.Stmt, error) {
+	name, err := p.consume(token.Identifier, "Expect variable name.")
+	if err != nil {
+		return nil, err
+	}
+	// Stays the nil interface when there is no "= ...": VarStmt relies on it.
+	var initializer ast.Expr
+	if p.match(token.Equal) {
+		initializer, err = p.expression()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if _, err := p.consume(token.Semicolon, "Expect ';' after variable declaration."); err != nil {
+		return nil, err
+	}
+	return &ast.VarStmt{Name: name, Initializer: initializer}, nil
+}
+
+func (p *Parser) statement() (ast.Stmt, error) {
+	if p.match(token.Print) {
+		return p.printStatement()
+	}
+	if p.match(token.LeftBrace) {
+		statements, err := p.block()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.BlockStmt{Statements: statements}, nil
+	}
+	return p.expressionStatement()
+}
+
+// block parses the statements after an already consumed "{" up to the matching
+// "}". It returns the plain slice, not a BlockStmt, so function bodies can reuse
+// it later. Checking isAtEnd as well stops an unclosed "{" from looping forever.
+func (p *Parser) block() ([]ast.Stmt, error) {
+	var statements []ast.Stmt
+	for !p.check(token.RightBrace) && !p.isAtEnd() {
+		if statement, ok := p.declaration(); ok {
+			statements = append(statements, statement)
+		}
+	}
+	if _, err := p.consume(token.RightBrace, "Expect '}' after block."); err != nil {
+		return nil, err
+	}
+	return statements, nil
+}
+
+func (p *Parser) printStatement() (ast.Stmt, error) {
+	value, err := p.expressionThenSemicolon("Expect ';' after value.")
+	if err != nil {
+		return nil, err
+	}
+	return &ast.PrintStmt{Expression: value}, nil
+}
+
+func (p *Parser) expressionStatement() (ast.Stmt, error) {
+	expr, err := p.expressionThenSemicolon("Expect ';' after expression.")
+	if err != nil {
+		return nil, err
+	}
+	return &ast.ExpressionStmt{Expression: expr}, nil
+}
+
+// expressionThenSemicolon parses the expression and the ";" that ends a print or
+// expression statement. missing is the error message when the ";" is absent, so
+// each statement can name what it was expecting the semicolon after.
+func (p *Parser) expressionThenSemicolon(missing string) (ast.Expr, error) {
+	expr, err := p.expression()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.Semicolon, missing); err != nil {
+		return nil, err
+	}
+	return expr, nil
+}
+
 func (p *Parser) expression() (ast.Expr, error) {
-	return p.equality()
+	return p.assignment()
+}
+
+// assignment parses the left side as an ordinary expression first and only then
+// looks for "=". One token of lookahead cannot tell "a = 1" from "a + 1" at the
+// start, but every valid target is also a valid expression, so the parser reads
+// the target as an expression and turns it into an Assign afterwards.
+func (p *Parser) assignment() (ast.Expr, error) {
+	target, err := p.equality()
+	if err != nil {
+		return nil, err
+	}
+	if !p.match(token.Equal) {
+		return target, nil
+	}
+	equals := p.previous()
+	// Recursing (instead of looping) makes it right-associative: a = b = 1 is
+	// a = (b = 1).
+	value, err := p.assignment()
+	if err != nil {
+		return nil, err
+	}
+	// Only a plain variable can be assigned to. "(a) = 1" is rejected because the
+	// parentheses stay in the tree as a Grouping.
+	variable, isVariable := target.(*ast.Variable)
+	if !isVariable {
+		return nil, &Error{Token: equals, Message: "Invalid assignment target."}
+	}
+	return &ast.Assign{Name: variable.Name, Value: value}, nil
 }
 
 func (p *Parser) equality() (ast.Expr, error) {
@@ -167,6 +328,8 @@ func (p *Parser) primary() (ast.Expr, error) {
 		return &ast.Literal{Value: nil}, nil
 	case p.match(token.Number, token.String):
 		return &ast.Literal{Value: p.previous().Literal}, nil
+	case p.match(token.Identifier):
+		return &ast.Variable{Name: p.previous()}, nil
 	case p.match(token.LeftParen):
 		expr, err := p.expression()
 		if err != nil {

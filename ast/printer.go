@@ -18,6 +18,10 @@ func Print(expr Expr) string {
 		return parenthesize("group", node.Expression)
 	case *Binary:
 		return parenthesize(node.Operator.Lexeme, node.Left, node.Right)
+	case *Variable:
+		return node.Name.Lexeme
+	case *Assign:
+		return parenthesize("= "+node.Name.Lexeme, node.Value)
 	default:
 		// Only a bug can reach this (a nil Expr, or a new node type without a
 		// case here), never the user's program. See ADR-005.
@@ -48,4 +52,30 @@ func parenthesize(name string, children ...Expr) string {
 	}
 	builder.WriteString(")")
 	return builder.String()
+}
+
+// PrintStatement returns stmt in the same prefix notation as Print, for example
+// "(print (+ 1 2))", "(var a 1)" or "(block (print a))". It is pure and is used
+// by tests and debugging output.
+func PrintStatement(stmt Stmt) string {
+	switch node := stmt.(type) {
+	case *ExpressionStmt:
+		return parenthesize("expr", node.Expression)
+	case *PrintStmt:
+		return parenthesize("print", node.Expression)
+	case *VarStmt:
+		if node.Initializer == nil {
+			return "(var " + node.Name.Lexeme + ")"
+		}
+		return parenthesize("var "+node.Name.Lexeme, node.Initializer)
+	case *BlockStmt:
+		parts := []string{"block"}
+		for _, inner := range node.Statements {
+			parts = append(parts, PrintStatement(inner))
+		}
+		return "(" + strings.Join(parts, " ") + ")"
+	default:
+		// Only a bug can reach this, never the user's program. See ADR-005.
+		panic(fmt.Sprintf("ast.PrintStatement: unknown statement %T", stmt))
+	}
 }

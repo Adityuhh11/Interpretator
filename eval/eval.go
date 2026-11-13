@@ -26,7 +26,7 @@ var _ error = (*RuntimeError)(nil)
 
 // Evaluate walks expr and returns its Lox value: a float64, string, bool or nil.
 // A nil value with a nil error is the Lox value nil; only the error says failure.
-func Evaluate(expr ast.Expr) (any, error) {
+func (i *Interpreter) Evaluate(expr ast.Expr) (any, error) {
 	switch node := expr.(type) {
 	case *ast.Literal:
 		// The scanner already stored the Lox value in the node.
@@ -34,11 +34,15 @@ func Evaluate(expr ast.Expr) (any, error) {
 	case *ast.Grouping:
 		// Forward both results so a runtime error from inside the parentheses
 		// reaches the caller unchanged.
-		return Evaluate(node.Expression)
+		return i.Evaluate(node.Expression)
 	case *ast.Unary:
-		return evaluateUnary(node)
+		return i.evaluateUnary(node)
 	case *ast.Binary:
-		return evaluateBinary(node)
+		return i.evaluateBinary(node)
+	case *ast.Variable:
+		return i.environment.Get(node.Name)
+	case *ast.Assign:
+		return i.evaluateAssign(node)
 	default:
 		// Only a bug can reach this (a nil tree, or a node type without a case
 		// here), never the user's program. Same rule as ast.Print, ADR-005.
@@ -59,10 +63,23 @@ func isTruthy(value any) bool {
 	}
 }
 
-func evaluateUnary(node *ast.Unary) (any, error) {
+// evaluateAssign returns the assigned value, so an assignment can be used inside
+// a larger expression: print a = 2; and a = b = 3; both work.
+func (i *Interpreter) evaluateAssign(node *ast.Assign) (any, error) {
+	value, err := i.Evaluate(node.Value)
+	if err != nil {
+		return nil, err
+	}
+	if err := i.environment.Assign(node.Name, value); err != nil {
+		return nil, err
+	}
+	return value, nil
+}
+
+func (i *Interpreter) evaluateUnary(node *ast.Unary) (any, error) {
 	// The operand is evaluated before the operator is applied, so an error
 	// inside it is reported first.
-	operand, err := Evaluate(node.Right)
+	operand, err := i.Evaluate(node.Right)
 	if err != nil {
 		return nil, err
 	}
@@ -159,14 +176,14 @@ func compare(operator token.Token, left, right any, holds func(leftNumber, right
 	return holds(leftNumber, rightNumber), nil
 }
 
-func evaluateBinary(node *ast.Binary) (any, error) {
+func (i *Interpreter) evaluateBinary(node *ast.Binary) (any, error) {
 	// Both operands are evaluated, left first, before their types are checked,
 	// so the order a program can observe is the order it is written in.
-	left, err := Evaluate(node.Left)
+	left, err := i.Evaluate(node.Left)
 	if err != nil {
 		return nil, err
 	}
-	right, err := Evaluate(node.Right)
+	right, err := i.Evaluate(node.Right)
 	if err != nil {
 		return nil, err
 	}

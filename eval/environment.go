@@ -1,0 +1,63 @@
+package eval
+
+import "github.com/Adityuhh11/Interpretator/token"
+
+// Environment stores the value of each variable by name. Each block gets its own
+// Environment whose enclosing field points at the surrounding one, so the
+// environments form a chain from the innermost scope out to the global one.
+type Environment struct {
+	values    map[string]any
+	enclosing *Environment // nil for the global environment
+}
+
+// NewEnvironment returns an empty global Environment, with nothing around it.
+func NewEnvironment() *Environment {
+	return NewEnclosedEnvironment(nil)
+}
+
+// NewEnclosedEnvironment returns an empty Environment for a nested scope. Names
+// it does not hold itself are looked up in enclosing.
+func NewEnclosedEnvironment(enclosing *Environment) *Environment {
+	return &Environment{values: make(map[string]any), enclosing: enclosing}
+}
+
+// Define binds name to value in this scope only. A new variable always lives in
+// the innermost scope, so an inner Define shadows an outer variable without
+// touching it. Defining a name that already exists in this scope replaces its
+// value, as the book does (D30): a typo is not caught, but redeclaring is easy.
+func (e *Environment) Define(name string, value any) {
+	e.values[name] = value
+}
+
+// Get returns the value of the variable named by the token, looking in this
+// scope first and then outward, or a *RuntimeError when no scope defines it. The
+// comma-ok lookup is needed because the value nil is a real Lox value: "var a;"
+// defines a as nil.
+func (e *Environment) Get(name token.Token) (any, error) {
+	value, defined := e.values[name.Lexeme]
+	if defined {
+		return value, nil
+	}
+	if e.enclosing != nil {
+		return e.enclosing.Get(name)
+	}
+	return nil, undefinedVariable(name)
+}
+
+// Assign gives an existing variable a new value in the nearest scope that holds
+// it, or returns a *RuntimeError when no scope does. Unlike Define it never
+// creates a variable, so a typo in "a = 1" is an error and not a new global.
+func (e *Environment) Assign(name token.Token, value any) error {
+	if _, defined := e.values[name.Lexeme]; defined {
+		e.values[name.Lexeme] = value
+		return nil
+	}
+	if e.enclosing != nil {
+		return e.enclosing.Assign(name, value)
+	}
+	return undefinedVariable(name)
+}
+
+func undefinedVariable(name token.Token) *RuntimeError {
+	return &RuntimeError{Token: name, Message: "Undefined variable '" + name.Lexeme + "'."}
+}

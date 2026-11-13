@@ -1,0 +1,96 @@
+package eval
+
+import (
+	"fmt"
+	"io"
+
+	"github.com/Adityuhh11/Interpretator/ast"
+)
+
+// Interpreter runs statements. It owns the output stream, so a test can pass
+// in a buffer instead of the real console, and the environment that holds the
+// variables (D29).
+type Interpreter struct {
+	stdout      io.Writer
+	environment *Environment
+}
+
+// NewInterpreter returns an Interpreter that prints to stdout and starts with
+// no variables.
+func NewInterpreter(stdout io.Writer) *Interpreter {
+	return &Interpreter{stdout: stdout, environment: NewEnvironment()}
+}
+
+// Interpret runs statements in order and stops at the first failure. What was
+// printed before the failure stays printed. The error is a *RuntimeError, or the
+// write error from stdout wrapped with %w (D31).
+func (i *Interpreter) Interpret(statements []ast.Stmt) error {
+	return i.executeAll(statements)
+}
+
+func (i *Interpreter) executeAll(statements []ast.Stmt) error {
+	for _, statement := range statements {
+		if err := i.execute(statement); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// executeBlock runs statements with environment as the current one, then puts
+// the previous one back. The restore is deferred so it also happens when a
+// statement fails: otherwise a runtime error inside a block would leave the
+// interpreter stuck in the inner scope.
+//
+// The current environment is a mutable field, as in the book (D28). Passing the
+// environment down as a parameter would avoid the swap, at the price of an extra
+// parameter on every method.
+func (i *Interpreter) executeBlock(statements []ast.Stmt, environment *Environment) error {
+	previous := i.environment
+	i.environment = environment
+	defer func() { i.environment = previous }()
+	return i.executeAll(statements)
+}
+
+func (i *Interpreter) executePrint(node *ast.PrintStmt) error {
+	value, err := i.Evaluate(node.Expression)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintln(i.stdout, Stringify(value)); err != nil {
+		return fmt.Errorf("write output: %w", err)
+	}
+	return nil
+}
+
+func (i *Interpreter) executeVar(node *ast.VarStmt) error {
+	// Without an initializer the variable is nil (D30).
+	var value any
+	if node.Initializer != nil {
+		var err error
+		value, err = i.Evaluate(node.Initializer)
+		if err != nil {
+			return err
+		}
+	}
+	i.environment.Define(node.Name.Lexeme, value)
+	return nil
+}
+
+func (i *Interpreter) execute(statement ast.Stmt) error {
+	switch node := statement.(type) {
+	case *ast.ExpressionStmt:
+		// The value is thrown away; only the effect and the error matter.
+		_, err := i.Evaluate(node.Expression)
+		return err
+	case *ast.PrintStmt:
+		return i.executePrint(node)
+	case *ast.VarStmt:
+		return i.executeVar(node)
+	case *ast.BlockStmt:
+		return i.executeBlock(node.Statements, NewEnclosedEnvironment(i.environment))
+	default:
+		// Only a bug can reach this, never the user's program. See ADR-005.
+		panic(fmt.Sprintf("eval.Interpreter.execute: unknown statement %T", statement))
+	}
+}

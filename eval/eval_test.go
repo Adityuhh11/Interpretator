@@ -2,6 +2,7 @@ package eval_test
 
 import (
 	"errors"
+	"io"
 	"math"
 	"strings"
 	"testing"
@@ -68,17 +69,37 @@ type errorCase struct {
 // notNumbers is the message every operator that needs two numbers reports.
 const notNumbers = "Operands must be numbers."
 
+// evaluate runs one expression on an Interpreter. The expression tests never
+// print, so io.Discard is a dummy: it only satisfies the io.Writer parameter.
+func evaluate(expr ast.Expr) (any, error) {
+	return eval.NewInterpreter(io.Discard).Evaluate(expr)
+}
+
 func evaluateSource(t *testing.T, source string) (any, error) {
 	t.Helper()
-	tokens, err := scanner.Scan(source)
+	return evaluate(parseExpression(t, source))
+}
+
+// parseExpression parses source as one expression statement and returns its
+// expression. It adds the ";" itself, so the tests below stay plain expressions.
+func parseExpression(t *testing.T, source string) ast.Expr {
+	t.Helper()
+	tokens, err := scanner.Scan(source + ";")
 	if err != nil {
 		t.Fatalf("Scan(%q) failed: %v", source, err)
 	}
-	expr, err := parser.Parse(tokens)
+	statements, err := parser.Parse(tokens)
 	if err != nil {
 		t.Fatalf("Parse(%q) failed: %v", source, err)
 	}
-	return eval.Evaluate(expr)
+	if len(statements) != 1 {
+		t.Fatalf("Parse(%q) = %d statements, want 1", source, len(statements))
+	}
+	statement, ok := statements[0].(*ast.ExpressionStmt)
+	if !ok {
+		t.Fatalf("Parse(%q) = %T, want *ast.ExpressionStmt", source, statements[0])
+	}
+	return statement.Expression
 }
 
 func assertValues(t *testing.T, tests []evalCase) {
@@ -135,7 +156,7 @@ func TestEvaluatePanicsOnNilExpression(t *testing.T) {
 			t.Error("Evaluate(nil) did not panic")
 		}
 	}()
-	_, _ = eval.Evaluate(nil)
+	_, _ = evaluate(nil)
 }
 
 func TestEvaluateUnaryMinus(t *testing.T) {
@@ -181,7 +202,7 @@ func TestEvaluatePanicsOnUnknownUnaryOperator(t *testing.T) {
 		Operator: token.Token{Type: token.Plus, Lexeme: "+", Line: 1, Column: 1},
 		Right:    &ast.Literal{Value: 1.0},
 	}
-	_, _ = eval.Evaluate(tree)
+	_, _ = evaluate(tree)
 }
 
 func TestEvaluateBinarySubtract(t *testing.T) {
@@ -263,7 +284,7 @@ func TestEvaluatePanicsOnUnknownBinaryOperator(t *testing.T) {
 		Operator: token.Token{Type: token.Comma, Lexeme: ",", Line: 1, Column: 2},
 		Right:    &ast.Literal{Value: 2.0},
 	}
-	_, _ = eval.Evaluate(tree)
+	_, _ = evaluate(tree)
 }
 
 func TestEvaluateBinaryAdd(t *testing.T) {
@@ -431,13 +452,19 @@ func FuzzEvaluate(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, source string) {
-		tokens, _ := scanner.Scan(source)
-		expr, err := parser.Parse(tokens)
-		if err != nil {
+		// The ";" turns the text into one expression statement. Other statements
+		// are covered by the Interpret fuzz test.
+		tokens, _ := scanner.Scan(source + ";")
+		statements, err := parser.Parse(tokens)
+		if err != nil || len(statements) != 1 {
+			return
+		}
+		statement, ok := statements[0].(*ast.ExpressionStmt)
+		if !ok {
 			return
 		}
 
-		value, err := eval.Evaluate(expr)
+		value, err := evaluate(statement.Expression)
 
 		var runtimeError *eval.RuntimeError
 		if err != nil {

@@ -2,6 +2,11 @@
 
 Date: 2026-11-10
 
+Status: superseded by ADR-017 (chapter 8). `Parse` is now a loop over
+declarations that runs to EOF, an empty program is valid, and a stray token is
+reported as `Expect ';' after expression.`. The rule that nothing may be left
+unparsed still holds.
+
 ## Context
 
 In the book, `parse()` calls `expression()` and returns its result. It never

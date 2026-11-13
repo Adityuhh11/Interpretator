@@ -1,0 +1,107 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// buildBinary compiles the real program into a per-test temp directory, so the
+// end-to-end test runs exactly what a user would run.
+func buildBinary(t *testing.T) string {
+	t.Helper()
+	name := "interpretator"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	path := filepath.Join(t.TempDir(), name)
+	if output, err := exec.Command("go", "build", "-o", path, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build failed: %v\n%s", err, output)
+	}
+	return path
+}
+
+// runBinary runs the program with args and returns what it wrote and its exit
+// code. A non-zero exit code is a normal result here, not a test failure.
+func runBinary(t *testing.T, binary string, args ...string) (stdout, stderr string, exitCode int) {
+	t.Helper()
+	command := exec.Command(binary, args...)
+	var out, errOut bytes.Buffer
+	command.Stdout = &out
+	command.Stderr = &errOut
+
+	err := command.Run()
+
+	if exitError, isExitError := errors.AsType[*exec.ExitError](err); isExitError {
+		exitCode = exitError.ExitCode()
+	} else if err != nil {
+		t.Fatalf("running %s failed: %v", binary, err)
+	}
+	return out.String(), errOut.String(), exitCode
+}
+
+// readGolden returns the expected stdout. Git may check text files out with
+// Windows line endings, so those are normalised to "\n".
+func readGolden(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading golden file: %v", err)
+	}
+	return strings.ReplaceAll(string(data), "\r\n", "\n")
+}
+
+// TestEndToEnd is the top of the test pyramid (SE_10): few, slow tests on the
+// whole program with no test doubles. Each testdata/<name>.src is run as a
+// script and its stdout is compared with testdata/<name>.out. Skipped with
+// -short because it compiles the program.
+func TestEndToEnd(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the binary; skipped with -short")
+	}
+	binary := buildBinary(t)
+
+	tests := []struct {
+		name       string
+		wantCode   int
+		wantStderr string
+	}{
+		{name: "arithmetic", wantCode: exitOK},
+		{name: "variables", wantCode: exitOK},
+		{name: "scopes", wantCode: exitOK},
+		{
+			name:       "runtime_error",
+			wantCode:   exitRuntimeError,
+			wantStderr: "2:7 Runtime error at '-': Operand must be a number.\n",
+		},
+		{
+			name:       "syntax_errors",
+			wantCode:   exitDataError,
+			wantStderr: "1:4 Error at ';': Expect variable name.\n2:10 Error at ';': Expect expression.\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run("given "+tt.name+".src, prints the golden output", func(t *testing.T) {
+			source := filepath.Join("testdata", tt.name+".src")
+			wantStdout := readGolden(t, filepath.Join("testdata", tt.name+".out"))
+
+			stdout, stderr, code := runBinary(t, binary, source)
+
+			if code != tt.wantCode {
+				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
+			}
+			if stdout != wantStdout {
+				t.Errorf("stdout = %q, want %q", stdout, wantStdout)
+			}
+			if stderr != tt.wantStderr {
+				t.Errorf("stderr = %q, want %q", stderr, tt.wantStderr)
+			}
+		})
+	}
+}

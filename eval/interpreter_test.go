@@ -1,0 +1,356 @@
+package eval_test
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"testing"
+
+	"github.com/Adityuhh11/Interpretator/ast"
+	"github.com/Adityuhh11/Interpretator/eval"
+	"github.com/Adityuhh11/Interpretator/parser"
+	"github.com/Adityuhh11/Interpretator/scanner"
+)
+
+// The Interpreter tests are sociable like the parser tests (D15): a source string
+// goes through the real scanner and parser, then Interpret runs it. Stdout is a
+// fake: an in-memory bytes.Buffer that records what the program printed.
+
+func parseProgram(t *testing.T, source string) []ast.Stmt {
+	t.Helper()
+	tokens, err := scanner.Scan(source)
+	if err != nil {
+		t.Fatalf("Scan(%q) failed: %v", source, err)
+	}
+	statements, err := parser.Parse(tokens)
+	if err != nil {
+		t.Fatalf("Parse(%q) failed: %v", source, err)
+	}
+	return statements
+}
+
+// interpretSource runs source and returns what it printed and the error.
+func interpretSource(t *testing.T, source string) (string, error) {
+	t.Helper()
+	var stdout bytes.Buffer
+	err := eval.NewInterpreter(&stdout).Interpret(parseProgram(t, source))
+	return stdout.String(), err
+}
+
+// programCase is a program with the exact output it should print. wantError is
+// empty when the program should succeed, else the exact runtime error text.
+type programCase struct {
+	name       string
+	source     string
+	wantOutput string
+	wantError  string
+}
+
+func assertPrograms(t *testing.T, tests []programCase) {
+	t.Helper()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			output, err := interpretSource(t, tt.source)
+
+			if output != tt.wantOutput {
+				t.Errorf("Interpret(%q) printed %q, want %q", tt.source, output, tt.wantOutput)
+			}
+			gotError := ""
+			if err != nil {
+				gotError = err.Error()
+			}
+			if gotError != tt.wantError {
+				t.Errorf("Interpret(%q) error = %q, want %q", tt.source, gotError, tt.wantError)
+			}
+		})
+	}
+}
+
+// Exercise 8.4
+func TestInterpretPrint(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a number, prints it on its own line", source: "print 1;", wantOutput: "1\n"},
+		{name: "given a string, prints its text without quotes", source: `print "hi";`, wantOutput: "hi\n"},
+		{name: "given true, prints true", source: "print true;", wantOutput: "true\n"},
+		{name: "given nil, prints nil", source: "print nil;", wantOutput: "nil\n"},
+		{name: "given an expression, prints its value", source: "print 1 + 2 * 3;", wantOutput: "7\n"},
+		{name: "given a fraction, prints it without an exponent", source: "print 7 / 2;", wantOutput: "3.5\n"},
+		{name: "given two prints, prints them in source order", source: "print 1; print 2;", wantOutput: "1\n2\n"},
+	})
+}
+
+// Exercise 8.4
+func TestInterpretStatementsWithoutOutput(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given an empty program, prints nothing", source: "", wantOutput: ""},
+		{name: "given an expression statement, evaluates it and prints nothing", source: "1 + 2;", wantOutput: ""},
+		{name: "given an expression statement between prints, prints only the prints", source: "print 1; 2 + 3; print 4;", wantOutput: "1\n4\n"},
+	})
+}
+
+// Exercise 8.4. A runtime error stops the program at that statement. What was
+// printed before it stays printed, and nothing after it runs.
+func TestInterpretRuntimeErrors(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:      "given a failing print, prints nothing and reports the error",
+			source:    `print -"a";`,
+			wantError: "1:7 Runtime error at '-': Operand must be a number.",
+		},
+		{
+			name:      "given a failing expression statement, reports the error",
+			source:    `-"a";`,
+			wantError: "1:1 Runtime error at '-': Operand must be a number.",
+		},
+		{
+			name:       "given a failure in the middle, keeps the earlier output and skips the later statements",
+			source:     `print 1; print -"a"; print 3;`,
+			wantOutput: "1\n",
+			wantError:  "1:16 Runtime error at '-': Operand must be a number.",
+		},
+	})
+}
+
+// Exercise 8.8
+func TestInterpretVariables(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a variable with an initializer, reads that value", source: "var a = 1; print a;", wantOutput: "1\n"},
+		{name: "given a variable without an initializer, reads nil", source: "var a; print a;", wantOutput: "nil\n"},
+		{name: "given a string variable, reads the string", source: `var a = "hi"; print a;`, wantOutput: "hi\n"},
+		{name: "given a variable used in an expression, uses its value", source: "var a = 1; print a + 2;", wantOutput: "3\n"},
+		{name: "given an initializer that reads another variable, copies its value", source: "var a = 1; var b = a + 2; print b;", wantOutput: "3\n"},
+		{name: "given a variable read in an expression statement, prints nothing", source: "var a = 1; a;", wantOutput: ""},
+		{name: "given a redeclared variable, reads the latest value", source: "var a = 1; var a = 2; print a;", wantOutput: "2\n"},
+		{name: "given a redeclaration that reads the old value, uses it", source: "var a = 1; var a = a + 1; print a;", wantOutput: "2\n"},
+		{name: "given two variables, keeps them apart", source: "var a = 1; var b = 2; print a; print b;", wantOutput: "1\n2\n"},
+	})
+}
+
+// Exercise 8.8
+func TestInterpretVariableErrors(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:      "given a read of a variable that was never declared, reports it at the name",
+			source:    "print a;",
+			wantError: "1:7 Runtime error at 'a': Undefined variable 'a'.",
+		},
+		{
+			name:      "given an initializer that reads an undeclared variable, reports that variable",
+			source:    "var a = b;",
+			wantError: "1:9 Runtime error at 'b': Undefined variable 'b'.",
+		},
+		{
+			name:      "given an initializer that fails, does not declare the variable",
+			source:    `var a = -"x"; print a;`,
+			wantError: "1:9 Runtime error at '-': Operand must be a number.",
+		},
+		{
+			name:       "given a failing initializer after output, keeps the output",
+			source:     `print 1; var a = -"x";`,
+			wantOutput: "1\n",
+			wantError:  "1:18 Runtime error at '-': Operand must be a number.",
+		},
+	})
+}
+
+// errDiskFull is what the stub writer fails with, so the test can recognise it.
+var errDiskFull = errors.New("disk full")
+
+// failingWriter is a stub: whatever is written, it answers with errDiskFull.
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) {
+	return 0, errDiskFull
+}
+
+// Exercise 8.4 (D31). A failed write is not the user's mistake, so it must not
+// be a *RuntimeError, but the cause must stay reachable with errors.Is.
+func TestInterpretReportsWriteFailure(t *testing.T) {
+	statements := parseProgram(t, "print 1;")
+
+	err := eval.NewInterpreter(failingWriter{}).Interpret(statements)
+
+	if !errors.Is(err, errDiskFull) {
+		t.Errorf("Interpret error = %v, want it to wrap errDiskFull", err)
+	}
+	var runtimeError *eval.RuntimeError
+	if errors.As(err, &runtimeError) {
+		t.Errorf("Interpret error = %v, want a write error, not a *eval.RuntimeError", err)
+	}
+}
+
+// Exercise 8.4. A statement type the interpreter does not know is a bug in our
+// code, never the user's program (ADR-005), so Interpret must fail loudly.
+func TestInterpretPanicsOnNilStatement(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("Interpret with a nil statement did not panic")
+		}
+	}()
+
+	_ = eval.NewInterpreter(&bytes.Buffer{}).Interpret([]ast.Stmt{nil})
+}
+
+// Exercise 8.10
+func TestInterpretAssignment(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given an assignment, changes the variable", source: "var a = 1; a = 2; print a;", wantOutput: "2\n"},
+		{name: "given an assignment used as a value, evaluates to the assigned value", source: "var a = 1; print a = 2;", wantOutput: "2\n"},
+		{name: "given a chain of assignments, gives every variable the value", source: "var a; var b; a = b = 3; print a; print b;", wantOutput: "3\n3\n"},
+		{name: "given an assignment that reads the old value, uses it", source: "var a = 1; a = a + 1; print a;", wantOutput: "2\n"},
+		{name: "given an assignment of nil, makes the variable nil", source: "var a = 1; a = nil; print a;", wantOutput: "nil\n"},
+		{name: "given an assignment to a variable declared without a value, fills it", source: "var a; a = 5; print a;", wantOutput: "5\n"},
+		{name: "given an assignment that changes the type, allows it (dynamic typing)", source: `var a = 1; a = "text"; print a;`, wantOutput: "text\n"},
+	})
+}
+
+// Exercise 8.10
+func TestInterpretAssignmentErrors(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:      "given an assignment to an undeclared variable, reports it at the name",
+			source:    "a = 1;",
+			wantError: "1:1 Runtime error at 'a': Undefined variable 'a'.",
+		},
+		{
+			name:      "given an assignment to an undeclared variable, does not create it",
+			source:    "a = 1; print a;",
+			wantError: "1:1 Runtime error at 'a': Undefined variable 'a'.",
+		},
+		{
+			name:      "given a value that fails, reports the failure and keeps the old value",
+			source:    `var a = 1; a = -"x";`,
+			wantError: "1:16 Runtime error at '-': Operand must be a number.",
+		},
+		{
+			name:      "given an undeclared variable in a chain, reports the first name that fails",
+			source:    "var a; a = b = 1;",
+			wantError: "1:12 Runtime error at 'b': Undefined variable 'b'.",
+		},
+	})
+}
+
+// Exercise 8.13. The book's closing program: three levels of scope, each
+// shadowing the names of the level around it.
+const shadowingProgram = `
+var a = "global a";
+var b = "global b";
+var c = "global c";
+{
+  var a = "outer a";
+  var b = "outer b";
+  {
+    var a = "inner a";
+    print a;
+    print b;
+    print c;
+  }
+  print a;
+  print b;
+  print c;
+}
+print a;
+print b;
+print c;
+`
+
+// Exercise 8.13
+func TestInterpretBlocks(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given an empty block, prints nothing", source: "{}", wantOutput: ""},
+		{name: "given a print in a block, prints it", source: "{ print 1; }", wantOutput: "1\n"},
+		{name: "given a block that reads an outer variable, sees its value", source: "var a = 1; { print a; }", wantOutput: "1\n"},
+		{name: "given a block that assigns an outer variable, changes it for later code", source: "var a = 1; { a = 2; } print a;", wantOutput: "2\n"},
+		{name: "given a block that declares a variable, reads it inside the block", source: "{ var a = 1; print a; }", wantOutput: "1\n"},
+		{name: "given a shadowing declaration, the inner value wins inside and the outer one returns after", source: "var a = 1; { var a = 2; print a; } print a;", wantOutput: "2\n1\n"},
+		{name: "given an assignment to a shadowing variable, changes only the inner one", source: "var a = 1; { var a = 2; a = 3; print a; } print a;", wantOutput: "3\n1\n"},
+		{name: "given an initializer that reads the outer variable of the same name, uses the outer value", source: "var a = 1; { var a = a + 1; print a; } print a;", wantOutput: "2\n1\n"},
+		{name: "given blocks in blocks, an inner block sees every outer scope", source: "var a = 1; { var b = 2; { var c = 3; print a + b + c; } }", wantOutput: "6\n"},
+		{name: "given two blocks in a row, the second does not see the first one's variables", source: "{ var a = 1; } { var a = 2; print a; }", wantOutput: "2\n"},
+		{
+			name:       "given the book's shadowing program, prints each name from its own scope",
+			source:     shadowingProgram,
+			wantOutput: "inner a\nouter b\nglobal c\nouter a\nouter b\nglobal c\nglobal a\nglobal b\nglobal c\n",
+		},
+	})
+}
+
+// Exercise 8.13
+func TestInterpretBlockErrors(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:      "given a variable declared in a block, reading it after the block is an error",
+			source:    "{ var a = 1; } print a;",
+			wantError: "1:22 Runtime error at 'a': Undefined variable 'a'.",
+		},
+		{
+			name:      "given an assignment to a name only an earlier block declared, reports it undefined",
+			source:    "{ var a = 1; } a = 2;",
+			wantError: "1:16 Runtime error at 'a': Undefined variable 'a'.",
+		},
+		{
+			name:       "given a failure inside a block, keeps the output and skips the rest",
+			source:     `{ print 1; print -"a"; print 3; } print 4;`,
+			wantOutput: "1\n",
+			wantError:  "1:18 Runtime error at '-': Operand must be a number.",
+		},
+	})
+}
+
+// Exercise 8.13. The same Interpreter runs two programs. If a failure inside a
+// block left the inner scope current, the second program would see "local".
+func TestInterpretRestoresTheScopeAfterAFailure(t *testing.T) {
+	var stdout bytes.Buffer
+	interpreter := eval.NewInterpreter(&stdout)
+	failing := parseProgram(t, `var a = "global"; { var a = "local"; -nil; }`)
+	reading := parseProgram(t, "print a;")
+
+	failure := interpreter.Interpret(failing)
+	err := interpreter.Interpret(reading)
+
+	if failure == nil {
+		t.Fatal("the first program should fail inside the block")
+	}
+	if err != nil {
+		t.Fatalf("the second program failed: %v", err)
+	}
+	if got := stdout.String(); got != "global\n" {
+		t.Errorf("second program printed %q, want %q", got, "global\n")
+	}
+}
+
+// FuzzInterpret scans, parses and runs arbitrary text, so it exercises the whole
+// pipeline including variables, assignment and blocks. Interpret must never
+// panic, and with a writer that cannot fail its only possible error is a
+// *eval.RuntimeError. There are no loops in the language yet, so every program
+// terminates. Revisit when chapter 9 adds while and for.
+func FuzzInterpret(f *testing.F) {
+	seeds := []string{
+		"", "print 1;", "1 + 2;", "print -\"a\";", "var a = 1; print a;", "var a; print a;",
+		"print a;", "a = 1;", "var a = 1; a = a + 1; print a;", "var a; var b; a = b = 3;",
+		"{ var a = 1; { print a; } }", "var a = 1; { var a = a + 1; print a; } print a;",
+		"{ var a = 1; } print a;", "{ print -nil; }", "{", "}", "{ }", "var;", "var 1;",
+		"print;", "1 = 2;", "(a) = 3;", "a = b = c = 4;", "{ { { { var a; } } } }",
+		"var a = \"x\"; var a = a + a; print a;", "print 1 +;\nprint 2;", "@",
+	}
+	for _, seed := range seeds {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, source string) {
+		tokens, _ := scanner.Scan(source)
+		statements, err := parser.Parse(tokens)
+		if err != nil {
+			return
+		}
+
+		err = eval.NewInterpreter(io.Discard).Interpret(statements)
+
+		if err == nil {
+			return
+		}
+		if _, isRuntimeError := errors.AsType[*eval.RuntimeError](err); !isRuntimeError {
+			t.Fatalf("Interpret(%q) error = %v, want nil or a *eval.RuntimeError", source, err)
+		}
+	})
+}

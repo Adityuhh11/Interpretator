@@ -34,10 +34,24 @@ type Unary struct {
 	Right    Expr
 }
 
+// Variable is a read of a variable, for example the a in a + 1.
+type Variable struct {
+	Name token.Token
+}
+
+// Assign is "name = value". It is an expression, so it has a value: the value
+// that was assigned. That is why a = b = 1 works.
+type Assign struct {
+	Name  token.Token
+	Value Expr
+}
+
 func (*Binary) exprNode()   {}
 func (*Grouping) exprNode() {}
 func (*Literal) exprNode()  {}
 func (*Unary) exprNode()    {}
+func (*Variable) exprNode() {}
+func (*Assign) exprNode()   {}
 
 // Compile-time checks that every node is an Expr.
 var (
@@ -45,4 +59,6 @@ var (
 	_ Expr = (*Grouping)(nil)
 	_ Expr = (*Literal)(nil)
 	_ Expr = (*Unary)(nil)
+	_ Expr = (*Variable)(nil)
+	_ Expr = (*Assign)(nil)
 )
