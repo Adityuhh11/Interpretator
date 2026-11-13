@@ -56,22 +56,22 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 // The grammar, one function per rule, lowest precedence first. Each rule calls
 // the next-higher one, so higher precedence ends up deeper in the tree.
 //
-//	program    → declaration* EOF
+//	program     → declaration* EOF
 //	declaration → varDecl | statement
-//	varDecl    → "var" IDENTIFIER ( "=" expression )? ";"
-//	statement  → exprStmt | printStmt | block
-//	block      → "{" declaration* "}"
-//	exprStmt   → expression ";"
-//	printStmt  → "print" expression ";"
-//	expression → assignment
-//	assignment → IDENTIFIER "=" assignment | equality
-//	equality   → comparison ( ( "!=" | "==" ) comparison )*
-//	comparison → term ( ( ">" | ">=" | "<" | "<=" ) term )*
-//	term       → factor ( ( "-" | "+" ) factor )*
-//	factor     → unary ( ( "/" | "*" ) unary )*
-//	unary      → ( "!" | "-" ) unary | primary
-//	primary    → NUMBER | STRING | "true" | "false" | "nil" | IDENTIFIER
-//	           | "(" expression ")"
+//	varDecl     → "var" IDENTIFIER ( "=" expression )? ";"
+//	statement   → exprStmt | printStmt | block
+//	block       → "{" declaration* "}"
+//	exprStmt    → expression ";"
+//	printStmt   → "print" expression ";"
+//	expression  → assignment
+//	assignment  → IDENTIFIER "=" assignment | equality
+//	equality    → comparison ( ( "!=" | "==" ) comparison )*
+//	comparison  → term ( ( ">" | ">=" | "<" | "<=" ) term )*
+//	term        → factor ( ( "-" | "+" ) factor )*
+//	factor      → unary ( ( "/" | "*" ) unary )*
+//	unary       → ( "!" | "-" ) unary | primary
+//	primary     → NUMBER | STRING | "true" | "false" | "nil" | IDENTIFIER
+//	              | "(" expression ")"
 //
 // equality, comparison, term and factor differ only in their operators and
 // operand rule, so they share leftAssociative.
