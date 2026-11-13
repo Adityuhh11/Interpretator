@@ -52,6 +52,31 @@ func (i *Interpreter) executeBlock(statements []ast.Stmt, environment *Environme
 	return i.executeAll(statements)
 }
 
+func (i *Interpreter) executePrint(node *ast.PrintStmt) error {
+	value, err := i.Evaluate(node.Expression)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintln(i.stdout, Stringify(value)); err != nil {
+		return fmt.Errorf("write output: %w", err)
+	}
+	return nil
+}
+
+func (i *Interpreter) executeVar(node *ast.VarStmt) error {
+	// Without an initializer the variable is nil (D30).
+	var value any
+	if node.Initializer != nil {
+		var err error
+		value, err = i.Evaluate(node.Initializer)
+		if err != nil {
+			return err
+		}
+	}
+	i.environment.Define(node.Name.Lexeme, value)
+	return nil
+}
+
 func (i *Interpreter) execute(statement ast.Stmt) error {
 	switch node := statement.(type) {
 	case *ast.ExpressionStmt:
@@ -59,26 +84,9 @@ func (i *Interpreter) execute(statement ast.Stmt) error {
 		_, err := i.Evaluate(node.Expression)
 		return err
 	case *ast.PrintStmt:
-		value, err := i.Evaluate(node.Expression)
-		if err != nil {
-			return err
-		}
-		if _, err := fmt.Fprintln(i.stdout, Stringify(value)); err != nil {
-			return fmt.Errorf("write output: %w", err)
-		}
-		return nil
+		return i.executePrint(node)
 	case *ast.VarStmt:
-		// Without an initializer the variable is nil (D30).
-		var value any
-		if node.Initializer != nil {
-			var err error
-			value, err = i.Evaluate(node.Initializer)
-			if err != nil {
-				return err
-			}
-		}
-		i.environment.Define(node.Name.Lexeme, value)
-		return nil
+		return i.executeVar(node)
 	case *ast.BlockStmt:
 		return i.executeBlock(node.Statements, NewEnclosedEnvironment(i.environment))
 	default:
