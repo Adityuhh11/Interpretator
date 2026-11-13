@@ -39,6 +39,8 @@ func (i *Interpreter) Evaluate(expr ast.Expr) (any, error) {
 		return i.evaluateUnary(node)
 	case *ast.Binary:
 		return i.evaluateBinary(node)
+	case *ast.Variable:
+		return i.environment.Get(node.Name)
 	default:
 		// Only a bug can reach this (a nil tree, or a node type without a case
 		// here), never the user's program. Same rule as ast.Print, ADR-005.

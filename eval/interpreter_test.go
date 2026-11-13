@@ -110,6 +110,48 @@ func TestInterpretRuntimeErrors(t *testing.T) {
 	})
 }
 
+// Exercise 8.8
+func TestInterpretVariables(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a variable with an initializer, reads that value", source: "var a = 1; print a;", wantOutput: "1\n"},
+		{name: "given a variable without an initializer, reads nil", source: "var a; print a;", wantOutput: "nil\n"},
+		{name: "given a string variable, reads the string", source: `var a = "hi"; print a;`, wantOutput: "hi\n"},
+		{name: "given a variable used in an expression, uses its value", source: "var a = 1; print a + 2;", wantOutput: "3\n"},
+		{name: "given an initializer that reads another variable, copies its value", source: "var a = 1; var b = a + 2; print b;", wantOutput: "3\n"},
+		{name: "given a variable read in an expression statement, prints nothing", source: "var a = 1; a;", wantOutput: ""},
+		{name: "given a redeclared variable, reads the latest value", source: "var a = 1; var a = 2; print a;", wantOutput: "2\n"},
+		{name: "given a redeclaration that reads the old value, uses it", source: "var a = 1; var a = a + 1; print a;", wantOutput: "2\n"},
+		{name: "given two variables, keeps them apart", source: "var a = 1; var b = 2; print a; print b;", wantOutput: "1\n2\n"},
+	})
+}
+
+// Exercise 8.8
+func TestInterpretVariableErrors(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:      "given a read of a variable that was never declared, reports it at the name",
+			source:    "print a;",
+			wantError: "1:7 Runtime error at 'a': Undefined variable 'a'.",
+		},
+		{
+			name:      "given an initializer that reads an undeclared variable, reports that variable",
+			source:    "var a = b;",
+			wantError: "1:9 Runtime error at 'b': Undefined variable 'b'.",
+		},
+		{
+			name:      "given an initializer that fails, does not declare the variable",
+			source:    `var a = -"x"; print a;`,
+			wantError: "1:9 Runtime error at '-': Operand must be a number.",
+		},
+		{
+			name:       "given a failing initializer after output, keeps the output",
+			source:     `print 1; var a = -"x";`,
+			wantOutput: "1\n",
+			wantError:  "1:18 Runtime error at '-': Operand must be a number.",
+		},
+	})
+}
+
 // errDiskFull is what the stub writer fails with, so the test can recognise it.
 var errDiskFull = errors.New("disk full")
 

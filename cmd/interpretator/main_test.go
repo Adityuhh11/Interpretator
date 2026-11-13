@@ -121,6 +121,20 @@ func TestRun(t *testing.T) {
 			wantStderr: "2:7 Runtime error at '-': Operand must be a number.\n",
 		},
 		{
+			name:       "given a variable, prints its value",
+			args:       func(*testing.T) []string { return nil },
+			stdin:      "var a = 1; print a + 1;",
+			wantCode:   exitOK,
+			wantStdout: "2\n",
+		},
+		{
+			name:       "given an undeclared variable, reports it on stderr and exits 70",
+			args:       func(*testing.T) []string { return nil },
+			stdin:      "print a;",
+			wantCode:   exitRuntimeError,
+			wantStderr: "1:7 Runtime error at 'a': Undefined variable 'a'.\n",
+		},
+		{
 			name:       "given two arguments, prints usage on stderr and exits 64",
 			args:       func(*testing.T) []string { return []string{"a.src", "b.src"} },
 			wantCode:   exitUsage,

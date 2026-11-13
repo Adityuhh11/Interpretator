@@ -8,14 +8,17 @@ import (
 )
 
 // Interpreter runs statements. It owns the output stream, so a test can pass
-// in a buffer instead of the real console (D29).
+// in a buffer instead of the real console, and the environment that holds the
+// variables (D29).
 type Interpreter struct {
-	stdout io.Writer
+	stdout      io.Writer
+	environment *Environment
 }
 
-// NewInterpreter returns an Interpreter that prints to stdout.
+// NewInterpreter returns an Interpreter that prints to stdout and starts with
+// no variables.
 func NewInterpreter(stdout io.Writer) *Interpreter {
-	return &Interpreter{stdout: stdout}
+	return &Interpreter{stdout: stdout, environment: NewEnvironment()}
 }
 
 // Interpret runs statements in order and stops at the first failure. What was
@@ -44,6 +47,18 @@ func (i *Interpreter) execute(statement ast.Stmt) error {
 		if _, err := fmt.Fprintln(i.stdout, Stringify(value)); err != nil {
 			return fmt.Errorf("write output: %w", err)
 		}
+		return nil
+	case *ast.VarStmt:
+		// Without an initializer the variable is nil (D30).
+		var value any
+		if node.Initializer != nil {
+			var err error
+			value, err = i.Evaluate(node.Initializer)
+			if err != nil {
+				return err
+			}
+		}
+		i.environment.Define(node.Name.Lexeme, value)
 		return nil
 	default:
 		// Only a bug can reach this, never the user's program. See ADR-005.
