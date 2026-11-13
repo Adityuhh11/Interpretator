@@ -165,25 +165,33 @@ func (p *Parser) block() ([]ast.Stmt, error) {
 }
 
 func (p *Parser) printStatement() (ast.Stmt, error) {
-	value, err := p.expression()
+	value, err := p.expressionThenSemicolon("Expect ';' after value.")
 	if err != nil {
-		return nil, err
-	}
-	if _, err := p.consume(token.Semicolon, "Expect ';' after value."); err != nil {
 		return nil, err
 	}
 	return &ast.PrintStmt{Expression: value}, nil
 }
 
 func (p *Parser) expressionStatement() (ast.Stmt, error) {
+	expr, err := p.expressionThenSemicolon("Expect ';' after expression.")
+	if err != nil {
+		return nil, err
+	}
+	return &ast.ExpressionStmt{Expression: expr}, nil
+}
+
+// expressionThenSemicolon parses the expression and the ";" that ends a print or
+// expression statement. missing is the error message when the ";" is absent, so
+// each statement can name what it was expecting the semicolon after.
+func (p *Parser) expressionThenSemicolon(missing string) (ast.Expr, error) {
 	expr, err := p.expression()
 	if err != nil {
 		return nil, err
 	}
-	if _, err := p.consume(token.Semicolon, "Expect ';' after expression."); err != nil {
+	if _, err := p.consume(token.Semicolon, missing); err != nil {
 		return nil, err
 	}
-	return &ast.ExpressionStmt{Expression: expr}, nil
+	return expr, nil
 }
 
 func (p *Parser) expression() (ast.Expr, error) {
