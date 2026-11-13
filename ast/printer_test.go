@@ -15,6 +15,10 @@ func operator(tokenType token.Type, lexeme string) token.Token {
 	return token.Token{Type: tokenType, Lexeme: lexeme, Line: 1, Column: 1}
 }
 
+func identifier(name string) token.Token {
+	return token.Token{Type: token.Identifier, Lexeme: name, Line: 1, Column: 1}
+}
+
 // Exercise 5.2
 func TestPrintLiteral(t *testing.T) {
 	tests := []struct {
@@ -133,4 +137,115 @@ func TestPrintExpressions(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Exercise 8.2
+func TestPrintVariablesAndAssignments(t *testing.T) {
+	tests := []struct {
+		name string
+		expr ast.Expr
+		want string
+	}{
+		{
+			name: "given a variable, prints its name",
+			expr: &ast.Variable{Name: identifier("a")},
+			want: "a",
+		},
+		{
+			name: "given an assignment, prints = then the name then the value",
+			expr: &ast.Assign{Name: identifier("a"), Value: number(1)},
+			want: "(= a 1)",
+		},
+		{
+			name: "given an assignment of an assignment, nests the inner one in the value",
+			expr: &ast.Assign{
+				Name:  identifier("a"),
+				Value: &ast.Assign{Name: identifier("b"), Value: number(2)},
+			},
+			want: "(= a (= b 2))",
+		},
+		{
+			name: "given a variable inside a binary, prints it like any operand",
+			expr: &ast.Binary{Left: &ast.Variable{Name: identifier("a")}, Operator: operator(token.Plus, "+"), Right: number(1)},
+			want: "(+ a 1)",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ast.Print(tt.expr); got != tt.want {
+				t.Errorf("Print = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// Exercise 8.2
+func TestPrintStatements(t *testing.T) {
+	tests := []struct {
+		name string
+		stmt ast.Stmt
+		want string
+	}{
+		{
+			name: "given an expression statement, prints expr then the expression",
+			stmt: &ast.ExpressionStmt{Expression: &ast.Binary{Left: number(1), Operator: operator(token.Plus, "+"), Right: number(2)}},
+			want: "(expr (+ 1 2))",
+		},
+		{
+			name: "given a print statement, prints print then the expression",
+			stmt: &ast.PrintStmt{Expression: number(1)},
+			want: "(print 1)",
+		},
+		{
+			name: "given a var with an initializer, prints var, the name and the initializer",
+			stmt: &ast.VarStmt{Name: identifier("a"), Initializer: number(1)},
+			want: "(var a 1)",
+		},
+		{
+			name: "given a var without an initializer, prints only var and the name",
+			stmt: &ast.VarStmt{Name: identifier("a")},
+			want: "(var a)",
+		},
+		{
+			name: "given an empty block, prints just block",
+			stmt: &ast.BlockStmt{},
+			want: "(block)",
+		},
+		{
+			name: "given a block, prints each statement inside it in order",
+			stmt: &ast.BlockStmt{Statements: []ast.Stmt{
+				&ast.PrintStmt{Expression: number(1)},
+				&ast.VarStmt{Name: identifier("a")},
+			}},
+			want: "(block (print 1) (var a))",
+		},
+		{
+			name: "given a block inside a block, nests the inner block",
+			stmt: &ast.BlockStmt{Statements: []ast.Stmt{
+				&ast.BlockStmt{Statements: []ast.Stmt{&ast.PrintStmt{Expression: number(1)}}},
+			}},
+			want: "(block (block (print 1)))",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ast.PrintStatement(tt.stmt); got != tt.want {
+				t.Errorf("PrintStatement = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// Exercise 8.2. Same rule as for Print (ADR-005): a nil Stmt is a bug in our
+// code, so PrintStatement fails loudly.
+func TestPrintStatementPanicsOnNilStatement(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("PrintStatement(nil) did not panic")
+		}
+	}()
+
+	ast.PrintStatement(nil)
 }
