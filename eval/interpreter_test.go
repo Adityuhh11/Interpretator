@@ -3,6 +3,7 @@ package eval_test
 import (
 	"bytes"
 	"errors"
+	"io"
 	"testing"
 
 	"github.com/Adityuhh11/Interpretator/ast"
@@ -316,4 +317,40 @@ func TestInterpretRestoresTheScopeAfterAFailure(t *testing.T) {
 	if got := stdout.String(); got != "global\n" {
 		t.Errorf("second program printed %q, want %q", got, "global\n")
 	}
+}
+
+// FuzzInterpret scans, parses and runs arbitrary text, so it exercises the whole
+// pipeline including variables, assignment and blocks. Interpret must never
+// panic, and with a writer that cannot fail its only possible error is a
+// *eval.RuntimeError. There are no loops in the language yet, so every program
+// terminates. Revisit when chapter 9 adds while and for.
+func FuzzInterpret(f *testing.F) {
+	seeds := []string{
+		"", "print 1;", "1 + 2;", "print -\"a\";", "var a = 1; print a;", "var a; print a;",
+		"print a;", "a = 1;", "var a = 1; a = a + 1; print a;", "var a; var b; a = b = 3;",
+		"{ var a = 1; { print a; } }", "var a = 1; { var a = a + 1; print a; } print a;",
+		"{ var a = 1; } print a;", "{ print -nil; }", "{", "}", "{ }", "var;", "var 1;",
+		"print;", "1 = 2;", "(a) = 3;", "a = b = c = 4;", "{ { { { var a; } } } }",
+		"var a = \"x\"; var a = a + a; print a;", "print 1 +;\nprint 2;", "@",
+	}
+	for _, seed := range seeds {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, source string) {
+		tokens, _ := scanner.Scan(source)
+		statements, err := parser.Parse(tokens)
+		if err != nil {
+			return
+		}
+
+		err = eval.NewInterpreter(io.Discard).Interpret(statements)
+
+		if err == nil {
+			return
+		}
+		if _, isRuntimeError := errors.AsType[*eval.RuntimeError](err); !isRuntimeError {
+			t.Fatalf("Interpret(%q) error = %v, want nil or a *eval.RuntimeError", source, err)
+		}
+	})
 }
