@@ -5,7 +5,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/Adityuhh11/Interpretator/ast"
+	"github.com/Adityuhh11/Interpretator/eval"
 	"github.com/Adityuhh11/Interpretator/parser"
 	"github.com/Adityuhh11/Interpretator/scanner"
 )
@@ -16,6 +16,8 @@ const (
 	exitUsage     = 64 // wrong command line
 	exitDataError = 65 // the source program has errors
 	exitNoInput   = 66 // the script file cannot be read
+
+	exitRuntimeError = 70 // the program was valid but failed while running
 )
 
 // main only wires the real process to run, so run can be tested with fakes.
@@ -51,7 +53,14 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitDataError
 	}
 
-	fmt.Fprintln(stdout, ast.Print(expr))
+	value, err := eval.Evaluate(expr)
+	if err != nil {
+		// Evaluate only returns *eval.RuntimeError, and every one means exit 70.
+		fmt.Fprintln(stderr, err)
+		return exitRuntimeError
+	}
+
+	fmt.Fprintln(stdout, eval.Stringify(value))
 	return exitOK
 }
 

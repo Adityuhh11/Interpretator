@@ -1,1 +1,235 @@
+// Package eval walks the syntax tree and produces values.
 package eval
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+
+	"github.com/Adityuhh11/Interpretator/ast"
+	"github.com/Adityuhh11/Interpretator/token"
+)
+
+// RuntimeError is a problem found while running a valid program, reported as a
+// value instead of a panic.
+type RuntimeError struct {
+	Token   token.Token
+	Message string
+}
+
+func (e *RuntimeError) Error() string {
+	return fmt.Sprintf("%d:%d Runtime error at '%s': %s", e.Token.Line, e.Token.Column, e.Token.Lexeme, e.Message)
+}
+
+// Compile-time check that *RuntimeError is an error.
+var _ error = (*RuntimeError)(nil)
+
+// Evaluate walks expr and returns its Lox value: a float64, string, bool or nil.
+// A nil value with a nil error is the Lox value nil; only the error says failure.
+func Evaluate(expr ast.Expr) (any, error) {
+	switch node := expr.(type) {
+	case *ast.Literal:
+		// The scanner already stored the Lox value in the node.
+		return node.Value, nil
+	case *ast.Grouping:
+		// Forward both results so a runtime error from inside the parentheses
+		// reaches the caller unchanged.
+		return Evaluate(node.Expression)
+	case *ast.Unary:
+		return evaluateUnary(node)
+	case *ast.Binary:
+		return evaluateBinary(node)
+	default:
+		// Only a bug can reach this (a nil tree, or a node type without a case
+		// here), never the user's program. Same rule as ast.Print, ADR-005.
+		panic(fmt.Sprintf("eval.Evaluate: unknown expression %T", expr))
+	}
+}
+
+// isTruthy follows Ruby (D20): only nil and false are falsey, so 0 and "" are
+// truthy.
+func isTruthy(value any) bool {
+	switch typed := value.(type) {
+	case nil:
+		return false
+	case bool:
+		return typed
+	default:
+		return true
+	}
+}
+
+func evaluateUnary(node *ast.Unary) (any, error) {
+	// The operand is evaluated before the operator is applied, so an error
+	// inside it is reported first.
+	operand, err := Evaluate(node.Right)
+	if err != nil {
+		return nil, err
+	}
+
+	switch node.Operator.Type {
+	case token.Minus:
+		number, isNumber := operand.(float64)
+		if !isNumber {
+			return nil, &RuntimeError{Token: node.Operator, Message: "Operand must be a number."}
+		}
+		return -number, nil
+	case token.Bang:
+		return !isTruthy(operand), nil
+	default:
+		// The parser only builds Unary nodes for - and !, so only a bug gets here.
+		panic(fmt.Sprintf("eval.evaluateUnary: unknown operator %q", node.Operator.Lexeme))
+	}
+}
+
+// numberOperands returns both values as float64, or a RuntimeError at the
+// operator when either is not a number. It hands back the converted numbers so
+// the caller does not repeat the type assertion.
+func numberOperands(operator token.Token, left, right any) (float64, float64, error) {
+	leftNumber, leftIsNumber := left.(float64)
+	rightNumber, rightIsNumber := right.(float64)
+	if !leftIsNumber || !rightIsNumber {
+		return 0, 0, &RuntimeError{Token: operator, Message: "Operands must be numbers."}
+	}
+	return leftNumber, rightNumber, nil
+}
+
+// finiteNumber returns result as a Lox value, or a RuntimeError when the
+// arithmetic overflowed to +Inf or -Inf. The scanner already rejects literals
+// that are too big, so overflow in arithmetic is the only way Inf could enter a
+// program; and with no Inf there is no Inf - Inf, so no NaN either. Together
+// with the division-by-zero check this is what D21 promises.
+func finiteNumber(operator token.Token, result float64) (any, error) {
+	if math.IsInf(result, 0) {
+		return nil, &RuntimeError{Token: operator, Message: "Number overflow."}
+	}
+	return result, nil
+}
+
+// arithmetic is the part - and * share: both operands must be numbers and the
+// result must not overflow. The operator itself is passed in as apply.
+func arithmetic(operator token.Token, left, right any, apply func(leftNumber, rightNumber float64) float64) (any, error) {
+	leftNumber, rightNumber, err := numberOperands(operator, left, right)
+	if err != nil {
+		return nil, err
+	}
+	return finiteNumber(operator, apply(leftNumber, rightNumber))
+}
+
+// divide has its own function because it must reject a zero divisor before
+// dividing, which apply in arithmetic cannot express.
+func divide(operator token.Token, left, right any) (any, error) {
+	leftNumber, rightNumber, err := numberOperands(operator, left, right)
+	if err != nil {
+		return nil, err
+	}
+	// Checked before dividing: float64 division by zero would give Inf or NaN
+	// without any error (D21).
+	if rightNumber == 0 {
+		return nil, &RuntimeError{Token: operator, Message: "Division by zero."}
+	}
+	return finiteNumber(operator, leftNumber/rightNumber)
+}
+
+// add is + on two numbers or two strings. Unlike the other arithmetic
+// operators it accepts strings, so it looks at the left type first and does not
+// use numberOperands.
+func add(operator token.Token, left, right any) (any, error) {
+	switch leftValue := left.(type) {
+	case float64:
+		if rightNumber, isNumber := right.(float64); isNumber {
+			return finiteNumber(operator, leftValue+rightNumber)
+		}
+	case string:
+		if rightText, isText := right.(string); isText {
+			return leftValue + rightText, nil
+		}
+	}
+	return nil, &RuntimeError{Token: operator, Message: "Operands must be two numbers or two strings."}
+}
+
+// compare orders two numbers; strings and other types are not ordered (D20).
+// Passing the comparison in as holds leaves no inner switch, so there is no
+// branch that only a bug could reach.
+func compare(operator token.Token, left, right any, holds func(leftNumber, rightNumber float64) bool) (any, error) {
+	leftNumber, rightNumber, err := numberOperands(operator, left, right)
+	if err != nil {
+		return nil, err
+	}
+	return holds(leftNumber, rightNumber), nil
+}
+
+func evaluateBinary(node *ast.Binary) (any, error) {
+	// Both operands are evaluated, left first, before their types are checked,
+	// so the order a program can observe is the order it is written in.
+	left, err := Evaluate(node.Left)
+	if err != nil {
+		return nil, err
+	}
+	right, err := Evaluate(node.Right)
+	if err != nil {
+		return nil, err
+	}
+
+	switch node.Operator.Type {
+	case token.Minus:
+		return arithmetic(node.Operator, left, right, func(leftNumber, rightNumber float64) float64 {
+			return leftNumber - rightNumber
+		})
+	case token.Star:
+		return arithmetic(node.Operator, left, right, func(leftNumber, rightNumber float64) float64 {
+			return leftNumber * rightNumber
+		})
+	case token.Slash:
+		return divide(node.Operator, left, right)
+	case token.Plus:
+		return add(node.Operator, left, right)
+	case token.Greater:
+		return compare(node.Operator, left, right, func(leftNumber, rightNumber float64) bool {
+			return leftNumber > rightNumber
+		})
+	case token.GreaterEqual:
+		return compare(node.Operator, left, right, func(leftNumber, rightNumber float64) bool {
+			return leftNumber >= rightNumber
+		})
+	case token.Less:
+		return compare(node.Operator, left, right, func(leftNumber, rightNumber float64) bool {
+			return leftNumber < rightNumber
+		})
+	case token.LessEqual:
+		return compare(node.Operator, left, right, func(leftNumber, rightNumber float64) bool {
+			return leftNumber <= rightNumber
+		})
+	case token.EqualEqual:
+		// == on two `any` values is Lox's rule already: equal only when the types
+		// and the values match, and nil equals nil. It cannot panic because Lox
+		// values are only float64, string, bool and nil, all comparable.
+		return left == right, nil
+	case token.BangEqual:
+		return left != right, nil
+	default:
+		// Only a bug gets here: the parser builds Binary nodes only for operators
+		// that have a case above.
+		panic(fmt.Sprintf("eval.evaluateBinary: unknown operator %q", node.Operator.Lexeme))
+	}
+}
+
+// Stringify returns the text a Lox user sees for a value: nil as "nil", strings
+// without quotes, and numbers without a trailing ".0".
+func Stringify(value any) string {
+	switch typed := value.(type) {
+	case nil:
+		return "nil"
+	case bool:
+		return strconv.FormatBool(typed)
+	case string:
+		return typed
+	case float64:
+		// 'f' never uses an exponent (fmt would print 1234567 as 1.234567e+06) and
+		// -1 keeps the fewest digits that read back as the same number (D22).
+		return strconv.FormatFloat(typed, 'f', -1, 64)
+	default:
+		// Only a bug can hand over another Go type; Evaluate never produces one.
+		panic(fmt.Sprintf("eval.Stringify: unsupported value %T", value))
+	}
+}

@@ -290,3 +290,102 @@
 - Open: PR for `feat/parser`; quiz on challenges 1 and 2 (comma operator,
   ternary) and the design note; stretch challenge 3 (missing left operand).
   Next: chapter 7, evaluating expressions.
+
+## 2026-11-12 · [decision] Evaluator design (chapter 7)
+- ADR-010: a Lox value is an `any` holding float64, string, bool or nil.
+- ADR-011: runtime errors are returned as `*eval.RuntimeError`; `Evaluate` and
+  `Stringify` are pure functions, no `Interpreter` struct until chapter 8.
+- ADR-012: strict dynamic typing: Ruby truthiness, no coercion, ordering on
+  numbers only, equality as `==` on `any`.
+- ADR-013: numbers are always finite (division by zero and overflow are runtime
+  errors) and print without an exponent.
+- Concept: SE_03 — dynamic typing and errors as language design.
+
+## 2026-11-12 · [bug] RuntimeError message and isTruthy while getting 7.1 and 7.3 green
+- `Error()` formatted `at'%s'` with no space before the quote. Caught by
+  `TestRuntimeErrorMessage`, whose second case failed on exactly that character.
+- First `isTruthy` used `case false:` in a type switch. A type switch lists
+  types, not values: the case is `case bool:` and it returns the value itself.
+  It also ended with `return false`, so every value was falsey.
+- Protected by: TestRuntimeErrorMessage, TestEvaluateUnaryNot.
+- Concept: SE_10 — each bug has a test that fails for exactly that reason.
+
+## 2026-11-12 · [bug] Division was guarded, overflow was not
+- The first version of the number rules claimed that no `Inf` or `NaN` could
+  exist because division by zero is an error. `1` followed by 200 zeros,
+  multiplied by itself, evaluated to `+Inf` with no error, and two such products
+  subtracted gave `NaN`.
+- Fix (`a312c0f`): `finiteNumber` turns an infinite result of `+ - * /` into
+  "Number overflow." at the operator. The scanner already rejects literals that
+  are too big, so arithmetic was the only way in. Failing tests were written
+  first (`TestEvaluateOverflowIsARuntimeError`).
+- Found by trying to break the claim, not by a failing test: no test existed
+  because the claim was only in a comment. ADR-013 records it.
+- Concept: SE_10 — a property you state needs a test that tries to break it;
+  `FuzzEvaluate` now asserts that every number is finite.
+
+## 2026-11-12 · [learned] Go details behind the evaluator
+- `value.(float64)` panics on a wrong type; `number, isNumber := value.(float64)`
+  returns a bool instead. `case nil` in a type switch matches the nil interface.
+- `==` on two `any` values compares the dynamic types first, then the values.
+  That is Lox's equality rule, so no helper is needed. It panics when both hold
+  an uncomparable type (slice, map, func), which Lox values never are.
+- Float division by zero does not panic in Go: `+Inf` for `1/0`, `NaN` for
+  `0/0`. Integer division does panic. `-0.0 == 0` is true.
+- `fmt` prints `1234567.0` as `1.234567e+06`. `strconv.FormatFloat(n, 'f', -1,
+  64)` gives plain digits, and never adds the `.0` that the book's Java trims.
+- A function that returns `(any, error)` has two different nils: `(nil, nil)` is
+  the Lox value nil, `(nil, err)` is a failure.
+- Concept: SE_03 — dynamic typing implemented on top of a statically typed host.
+
+## 2026-11-12 · [test] Coverage showed an untested left operand; error positions
+- Coverage of `eval` fell to 97.6% after `-` and `*`. The uncovered line was the
+  early return after evaluating the left operand: no test made the left operand
+  fail, so "left is evaluated first" was claimed but not proven. Two cases were
+  added (`-"a" - 1`, `-"a" - -"b"`).
+- `TestEvaluateRuntimeErrorsAcrossOperators` (`401386a`) covers errors on lines
+  after the first, nested errors, the left error winning, and each ordering
+  operator's own lexeme and column. Expected texts were counted by hand from the
+  spec before running.
+- `FuzzEvaluate` (`828bae8`) scans, parses and evaluates arbitrary text. It
+  asserts no panic, exactly one of a Lox value or a `*eval.RuntimeError`, finite
+  numbers, and that `Stringify` accepts the value. 4.4 million executions, no
+  failure.
+- Concept: SE_10 — coverage as a smell detector; a fuzz test checks a property,
+  not an example.
+
+## 2026-11-13 · [refactor] Extract Function in evaluateBinary
+- Smells: Long Function (about 95 lines) and Duplicate Code (the "both operands
+  are numbers" block six times, plus an inner `switch` whose `default` could
+  never run).
+- Refactorings: Extract Function and Parameterize Function. `arithmetic` and
+  `divide` (`7d6e1d5`), `compare` (`5a3564b`), `add` (`061fe50`). The operator is
+  passed in as a function value, so the inner switch and its dead panic are gone.
+  `evaluateBinary` is now a 54-line dispatch.
+- Protected by: all the binary operator tests, `TestEvaluateBinaryErrors`,
+  `TestEvaluateRuntimeErrorsAcrossOperators`, `FuzzEvaluate`. Coverage went from
+  98.6% to 100.0%.
+- Concept: SE_08 — one smell, one change, tests green before and after. SE_03 —
+  higher-order functions: a function passed as an argument replaces a switch.
+
+## 2026-11-13 · [refactor] One shared error message in the eval tests
+- Smell: Duplicate Code. `"Operands must be numbers."` was declared in four
+  tests. Refactoring: one package-level constant. Commit: `096ad8b`.
+- Protected by: the whole eval test suite, unchanged.
+- Concept: SE_08 — duplication in tests is still duplication.
+
+## 2026-11-13 · [session] Chapter 7, exercises 7.1–7.12 and review
+- Done: `RuntimeError`, `Evaluate` for literals, grouping, unary, arithmetic,
+  `+`, ordering and equality, the overflow guard, `Stringify`, `run` printing the
+  value with exit code 70, the error-position table, `FuzzEvaluate`, and the
+  review refactors. Commits: 2082e6a, 2240f0d, 2c0e9b0, 9610b6e, 35e8a4f,
+  937c05b, 53b2d16, bb0e60d, a312c0f, c65b872, 95e86f4, 401386a, 828bae8,
+  7d6e1d5, 5a3564b, 061fe50, 096ad8b. ADR-010 to ADR-013.
+- Coverage: ast 100.0%, scanner 100.0%, token 100.0%, eval 100.0%, parser 98.3%,
+  cmd/interpretator 96.4%. `go test -race`, `go vet` and `golangci-lint`
+  (0 issues) pass.
+- Known limits: about 500,000 nested parentheses overflow the Go stack
+  (100,000 works), because parser and evaluator recurse; `0 * -1` prints `-0`.
+- Open: quiz on the typing design note, challenge 3 and `any`; stretch challenges
+  1 and 2. Next: chapter 8, statements and state (`Interpreter` struct,
+  `Environment`, an injected `io.Writer`).
