@@ -112,3 +112,34 @@ func TestEnvironmentGetUndefined(t *testing.T) {
 		})
 	}
 }
+
+// Exercise 8.10
+func TestEnvironmentAssign(t *testing.T) {
+	environment := eval.NewEnvironment()
+	environment.Define("a", 1.0)
+
+	err := environment.Assign(name("a"), 2.0)
+
+	if err != nil {
+		t.Fatalf("Assign error: %v", err)
+	}
+	got, _ := environment.Get(name("a"))
+	if got != 2.0 {
+		t.Errorf("Get after Assign = %#v, want 2", got)
+	}
+}
+
+// Exercise 8.10. Assigning never creates a variable (D30).
+func TestEnvironmentAssignUndefined(t *testing.T) {
+	environment := eval.NewEnvironment()
+
+	err := environment.Assign(name("a"), 1.0)
+
+	want := "1:7 Runtime error at 'a': Undefined variable 'a'."
+	if err == nil || err.Error() != want {
+		t.Fatalf("Assign error = %v, want %q", err, want)
+	}
+	if _, err := environment.Get(name("a")); err == nil {
+		t.Error("Get after a failed Assign found a variable, want it to stay undefined")
+	}
+}

@@ -41,6 +41,8 @@ func (i *Interpreter) Evaluate(expr ast.Expr) (any, error) {
 		return i.evaluateBinary(node)
 	case *ast.Variable:
 		return i.environment.Get(node.Name)
+	case *ast.Assign:
+		return i.evaluateAssign(node)
 	default:
 		// Only a bug can reach this (a nil tree, or a node type without a case
 		// here), never the user's program. Same rule as ast.Print, ADR-005.
@@ -59,6 +61,19 @@ func isTruthy(value any) bool {
 	default:
 		return true
 	}
+}
+
+// evaluateAssign returns the assigned value, so an assignment can be used inside
+// a larger expression: print a = 2; and a = b = 3; both work.
+func (i *Interpreter) evaluateAssign(node *ast.Assign) (any, error) {
+	value, err := i.Evaluate(node.Value)
+	if err != nil {
+		return nil, err
+	}
+	if err := i.environment.Assign(node.Name, value); err != nil {
+		return nil, err
+	}
+	return value, nil
 }
 
 func (i *Interpreter) evaluateUnary(node *ast.Unary) (any, error) {

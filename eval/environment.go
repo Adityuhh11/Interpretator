@@ -24,7 +24,22 @@ func (e *Environment) Define(name string, value any) {
 func (e *Environment) Get(name token.Token) (any, error) {
 	value, defined := e.values[name.Lexeme]
 	if !defined {
-		return nil, &RuntimeError{Token: name, Message: "Undefined variable '" + name.Lexeme + "'."}
+		return nil, undefinedVariable(name)
 	}
 	return value, nil
+}
+
+// Assign gives an existing variable a new value, or returns a *RuntimeError when
+// the variable was never defined. Unlike Define it never creates a variable, so
+// a typo in "a = 1" is an error and not a new global.
+func (e *Environment) Assign(name token.Token, value any) error {
+	if _, defined := e.values[name.Lexeme]; !defined {
+		return undefinedVariable(name)
+	}
+	e.values[name.Lexeme] = value
+	return nil
+}
+
+func undefinedVariable(name token.Token) *RuntimeError {
+	return &RuntimeError{Token: name, Message: "Undefined variable '" + name.Lexeme + "'."}
 }

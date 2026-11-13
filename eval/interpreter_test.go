@@ -189,3 +189,42 @@ func TestInterpretPanicsOnNilStatement(t *testing.T) {
 
 	_ = eval.NewInterpreter(&bytes.Buffer{}).Interpret([]ast.Stmt{nil})
 }
+
+// Exercise 8.10
+func TestInterpretAssignment(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given an assignment, changes the variable", source: "var a = 1; a = 2; print a;", wantOutput: "2\n"},
+		{name: "given an assignment used as a value, evaluates to the assigned value", source: "var a = 1; print a = 2;", wantOutput: "2\n"},
+		{name: "given a chain of assignments, gives every variable the value", source: "var a; var b; a = b = 3; print a; print b;", wantOutput: "3\n3\n"},
+		{name: "given an assignment that reads the old value, uses it", source: "var a = 1; a = a + 1; print a;", wantOutput: "2\n"},
+		{name: "given an assignment of nil, makes the variable nil", source: "var a = 1; a = nil; print a;", wantOutput: "nil\n"},
+		{name: "given an assignment to a variable declared without a value, fills it", source: "var a; a = 5; print a;", wantOutput: "5\n"},
+		{name: "given an assignment that changes the type, allows it (dynamic typing)", source: `var a = 1; a = "text"; print a;`, wantOutput: "text\n"},
+	})
+}
+
+// Exercise 8.10
+func TestInterpretAssignmentErrors(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:      "given an assignment to an undeclared variable, reports it at the name",
+			source:    "a = 1;",
+			wantError: "1:1 Runtime error at 'a': Undefined variable 'a'.",
+		},
+		{
+			name:      "given an assignment to an undeclared variable, does not create it",
+			source:    "a = 1; print a;",
+			wantError: "1:1 Runtime error at 'a': Undefined variable 'a'.",
+		},
+		{
+			name:      "given a value that fails, reports the failure and keeps the old value",
+			source:    `var a = 1; a = -"x";`,
+			wantError: "1:16 Runtime error at '-': Operand must be a number.",
+		},
+		{
+			name:      "given an undeclared variable in a chain, reports the first name that fails",
+			source:    "var a; a = b = 1;",
+			wantError: "1:12 Runtime error at 'b': Undefined variable 'b'.",
+		},
+	})
+}
