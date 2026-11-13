@@ -131,6 +131,17 @@ func divide(operator token.Token, left, right any) (any, error) {
 	return finiteNumber(operator, leftNumber/rightNumber)
 }
 
+// compare orders two numbers; strings and other types are not ordered (D20).
+// Passing the comparison in as holds leaves no inner switch, so there is no
+// branch that only a bug could reach.
+func compare(operator token.Token, left, right any, holds func(leftNumber, rightNumber float64) bool) (any, error) {
+	leftNumber, rightNumber, err := numberOperands(operator, left, right)
+	if err != nil {
+		return nil, err
+	}
+	return holds(leftNumber, rightNumber), nil
+}
+
 func evaluateBinary(node *ast.Binary) (any, error) {
 	// Both operands are evaluated, left first, before their types are checked,
 	// so the order a program can observe is the order it is written in.
@@ -168,25 +179,22 @@ func evaluateBinary(node *ast.Binary) (any, error) {
 			}
 		}
 		return nil, &RuntimeError{Token: node.Operator, Message: "Operands must be two numbers or two strings."}
-	case token.Greater, token.GreaterEqual, token.Less, token.LessEqual:
-		leftNumber, rightNumber, err := numberOperands(node.Operator, left, right)
-		if err != nil {
-			return nil, err
-		}
-		// Four explicit cases and a panic, so a fifth operator added to the case
-		// above cannot silently be treated as one of these.
-		switch node.Operator.Type {
-		case token.Greater:
-			return leftNumber > rightNumber, nil
-		case token.GreaterEqual:
-			return leftNumber >= rightNumber, nil
-		case token.Less:
-			return leftNumber < rightNumber, nil
-		case token.LessEqual:
-			return leftNumber <= rightNumber, nil
-		default:
-			panic(fmt.Sprintf("eval.evaluateBinary: unknown comparison %q", node.Operator.Lexeme))
-		}
+	case token.Greater:
+		return compare(node.Operator, left, right, func(leftNumber, rightNumber float64) bool {
+			return leftNumber > rightNumber
+		})
+	case token.GreaterEqual:
+		return compare(node.Operator, left, right, func(leftNumber, rightNumber float64) bool {
+			return leftNumber >= rightNumber
+		})
+	case token.Less:
+		return compare(node.Operator, left, right, func(leftNumber, rightNumber float64) bool {
+			return leftNumber < rightNumber
+		})
+	case token.LessEqual:
+		return compare(node.Operator, left, right, func(leftNumber, rightNumber float64) bool {
+			return leftNumber <= rightNumber
+		})
 	case token.EqualEqual:
 		// == on two `any` values is Lox's rule already: equal only when the types
 		// and the values match, and nil equals nil. It cannot panic because Lox
