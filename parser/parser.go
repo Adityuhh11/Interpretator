@@ -1,4 +1,4 @@
-// Package parser turns tokens into an expression tree.
+// Package parser turns tokens into a list of statements.
 package parser
 
 import (
@@ -31,25 +31,30 @@ type Parser struct {
 	current int // index of the next token to read
 }
 
-// Parse turns the scanner's tokens into one expression tree, or returns the
-// first syntax error as a *Error. tokens must end with EOF, which the scanner
-// always appends.
-func Parse(tokens []token.Token) (ast.Expr, error) {
+// Parse turns the scanner's tokens into the program's statements, or returns the
+// first syntax error as a *Error. An empty program is valid and gives no
+// statements. tokens must end with EOF, which the scanner always appends.
+func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 	p := &Parser{tokens: tokens}
-	expr, err := p.expression()
-	if err != nil {
-		return nil, err
+	var statements []ast.Stmt
+	// The loop only stops at EOF, so no token can be silently left over (ADR-008).
+	for !p.isAtEnd() {
+		statement, err := p.statement()
+		if err != nil {
+			return nil, err
+		}
+		statements = append(statements, statement)
 	}
-	// Without this check "1 2" would parse as "1" and silently drop the "2".
-	if !p.isAtEnd() {
-		return nil, &Error{Token: p.peek(), Message: "Expect end of expression."}
-	}
-	return expr, nil
+	return statements, nil
 }
 
 // The grammar, one function per rule, lowest precedence first. Each rule calls
 // the next-higher one, so higher precedence ends up deeper in the tree.
 //
+//	program    → statement* EOF
+//	statement  → exprStmt | printStmt
+//	exprStmt   → expression ";"
+//	printStmt  → "print" expression ";"
 //	expression → equality
 //	equality   → comparison ( ( "!=" | "==" ) comparison )*
 //	comparison → term ( ( ">" | ">=" | "<" | "<=" ) term )*
@@ -60,6 +65,35 @@ func Parse(tokens []token.Token) (ast.Expr, error) {
 //
 // equality, comparison, term and factor differ only in their operators and
 // operand rule, so they share leftAssociative.
+
+func (p *Parser) statement() (ast.Stmt, error) {
+	if p.match(token.Print) {
+		return p.printStatement()
+	}
+	return p.expressionStatement()
+}
+
+func (p *Parser) printStatement() (ast.Stmt, error) {
+	value, err := p.expression()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.Semicolon, "Expect ';' after value."); err != nil {
+		return nil, err
+	}
+	return &ast.PrintStmt{Expression: value}, nil
+}
+
+func (p *Parser) expressionStatement() (ast.Stmt, error) {
+	expr, err := p.expression()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.Semicolon, "Expect ';' after expression."); err != nil {
+		return nil, err
+	}
+	return &ast.ExpressionStmt{Expression: expr}, nil
+}
 
 func (p *Parser) expression() (ast.Expr, error) {
 	return p.equality()

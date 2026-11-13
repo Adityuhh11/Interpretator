@@ -70,15 +70,29 @@ const notNumbers = "Operands must be numbers."
 
 func evaluateSource(t *testing.T, source string) (any, error) {
 	t.Helper()
-	tokens, err := scanner.Scan(source)
+	return eval.Evaluate(parseExpression(t, source))
+}
+
+// parseExpression parses source as one expression statement and returns its
+// expression. It adds the ";" itself, so the tests below stay plain expressions.
+func parseExpression(t *testing.T, source string) ast.Expr {
+	t.Helper()
+	tokens, err := scanner.Scan(source + ";")
 	if err != nil {
 		t.Fatalf("Scan(%q) failed: %v", source, err)
 	}
-	expr, err := parser.Parse(tokens)
+	statements, err := parser.Parse(tokens)
 	if err != nil {
 		t.Fatalf("Parse(%q) failed: %v", source, err)
 	}
-	return eval.Evaluate(expr)
+	if len(statements) != 1 {
+		t.Fatalf("Parse(%q) = %d statements, want 1", source, len(statements))
+	}
+	statement, ok := statements[0].(*ast.ExpressionStmt)
+	if !ok {
+		t.Fatalf("Parse(%q) = %T, want *ast.ExpressionStmt", source, statements[0])
+	}
+	return statement.Expression
 }
 
 func assertValues(t *testing.T, tests []evalCase) {
@@ -431,13 +445,19 @@ func FuzzEvaluate(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, source string) {
-		tokens, _ := scanner.Scan(source)
-		expr, err := parser.Parse(tokens)
-		if err != nil {
+		// The ";" turns the text into one expression statement. Other statements
+		// are covered by the Interpret fuzz test.
+		tokens, _ := scanner.Scan(source + ";")
+		statements, err := parser.Parse(tokens)
+		if err != nil || len(statements) != 1 {
+			return
+		}
+		statement, ok := statements[0].(*ast.ExpressionStmt)
+		if !ok {
 			return
 		}
 
-		value, err := eval.Evaluate(expr)
+		value, err := eval.Evaluate(statement.Expression)
 
 		var runtimeError *eval.RuntimeError
 		if err != nil {

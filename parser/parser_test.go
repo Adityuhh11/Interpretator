@@ -2,6 +2,7 @@ package parser_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Adityuhh11/Interpretator/ast"
@@ -15,14 +16,15 @@ import (
 // no test double is needed. The expected tree is compared as ast.Print text.
 
 // parseCase is one source string and what Parse should make of it: the tree as
-// ast.Print text for assertTrees, the error message for assertErrors.
+// ast.Print text for assertTrees, the statements as ast.PrintStatement text for
+// assertPrograms, the error message for assertErrors.
 type parseCase struct {
 	name   string
 	source string
 	want   string
 }
 
-func parseSource(t *testing.T, source string) (ast.Expr, error) {
+func parseSource(t *testing.T, source string) ([]ast.Stmt, error) {
 	t.Helper()
 	tokens, err := scanner.Scan(source)
 	if err != nil {
@@ -31,15 +33,49 @@ func parseSource(t *testing.T, source string) (ast.Expr, error) {
 	return parser.Parse(tokens)
 }
 
+// parseExpression parses source as one expression statement and returns its
+// expression. It adds the ";" itself, so the expression tests below can stay
+// written as plain expressions.
+func parseExpression(t *testing.T, source string) ast.Expr {
+	t.Helper()
+	statements, err := parseSource(t, source+";")
+	if err != nil {
+		t.Fatalf("Parse(%q) error: %v", source, err)
+	}
+	if len(statements) != 1 {
+		t.Fatalf("Parse(%q) = %d statements, want 1", source, len(statements))
+	}
+	statement, ok := statements[0].(*ast.ExpressionStmt)
+	if !ok {
+		t.Fatalf("Parse(%q) = %T, want *ast.ExpressionStmt", source, statements[0])
+	}
+	return statement.Expression
+}
+
 func assertTrees(t *testing.T, tests []parseCase) {
 	t.Helper()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			expr, err := parseSource(t, tt.source)
+			if got := ast.Print(parseExpression(t, tt.source)); got != tt.want {
+				t.Errorf("Parse(%q) = %q, want %q", tt.source, got, tt.want)
+			}
+		})
+	}
+}
+
+func assertPrograms(t *testing.T, tests []parseCase) {
+	t.Helper()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			statements, err := parseSource(t, tt.source)
 			if err != nil {
 				t.Fatalf("Parse(%q) error: %v", tt.source, err)
 			}
-			if got := ast.Print(expr); got != tt.want {
+			printed := make([]string, 0, len(statements))
+			for _, statement := range statements {
+				printed = append(printed, ast.PrintStatement(statement))
+			}
+			if got := strings.Join(printed, " "); got != tt.want {
 				t.Errorf("Parse(%q) = %q, want %q", tt.source, got, tt.want)
 			}
 		})
@@ -50,9 +86,9 @@ func assertErrors(t *testing.T, tests []parseCase) {
 	t.Helper()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			expr, err := parseSource(t, tt.source)
+			statements, err := parseSource(t, tt.source)
 			if err == nil {
-				t.Fatalf("Parse(%q) = %v, want error %q", tt.source, expr, tt.want)
+				t.Fatalf("Parse(%q) = %v, want error %q", tt.source, statements, tt.want)
 			}
 			if got := err.Error(); got != tt.want {
 				t.Errorf("Parse(%q) error = %q, want %q", tt.source, got, tt.want)
@@ -122,7 +158,6 @@ func TestParseGrouping(t *testing.T) {
 
 func TestParseSyntaxErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
-		{name: "given empty source, reports expected expression at end", source: "", want: "1:1 Error at end: Expect expression."},
 		{name: "given a lone closing paren, reports expected expression at it", source: ")", want: "1:1 Error at ')': Expect expression."},
 		{name: "given empty parentheses, reports expected expression at the closer", source: "()", want: "1:2 Error at ')': Expect expression."},
 		{name: "given an unclosed paren, reports the missing closer at end", source: "(1", want: "1:3 Error at end: Expect ')' after expression."},
@@ -232,23 +267,63 @@ func TestParseComparisonErrors(t *testing.T) {
 	})
 }
 
+// Exercise 8.3. Since statements, a token after a complete expression is a
+// missing semicolon. The Parse loop running to EOF is what still guarantees that
+// no token is silently dropped (ADR-008).
 func TestParseTrailingTokens(t *testing.T) {
 	assertErrors(t, []parseCase{
-		{name: "given two expressions in a row, reports the second as unexpected", source: "1 2", want: "1:3 Error at '2': Expect end of expression."},
-		{name: "given an extra closing paren, reports it as unexpected", source: "(1))", want: "1:4 Error at ')': Expect end of expression."},
-		{name: "given an identifier after a valid expression, reports it", source: "1 foo", want: "1:3 Error at 'foo': Expect end of expression."},
+		{name: "given two expressions in a row, reports the missing semicolon at the second", source: "1 2", want: "1:3 Error at '2': Expect ';' after expression."},
+		{name: "given an extra closing paren, reports the missing semicolon at it", source: "(1))", want: "1:4 Error at ')': Expect ';' after expression."},
+		{name: "given an identifier after a valid expression, reports the missing semicolon at it", source: "1 foo", want: "1:3 Error at 'foo': Expect ';' after expression."},
+	})
+}
+
+// Exercise 8.3
+func TestParseExpressionStatement(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given an expression and a semicolon, builds an expression statement", source: "1 + 2;", want: "(expr (+ 1 2))"},
+		{name: "given a literal and a semicolon, builds an expression statement", source: "nil;", want: "(expr nil)"},
+	})
+}
+
+// Exercise 8.3
+func TestParsePrintStatement(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given print and a number, builds a print statement", source: "print 1;", want: "(print 1)"},
+		{name: "given print and a sum, prints the whole expression", source: "print 1 + 2;", want: "(print (+ 1 2))"},
+		{name: "given print and a string, builds a print statement", source: `print "hi";`, want: "(print hi)"},
+	})
+}
+
+// Exercise 8.3
+func TestParseProgram(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given empty source, returns no statements", source: "", want: ""},
+		{name: "given only a comment, returns no statements", source: "// nothing here", want: ""},
+		{name: "given two statements, returns them in source order", source: "print 1; 2;", want: "(print 1) (expr 2)"},
+		{name: "given statements on separate lines, returns them in source order", source: "print 1;\nprint 2;\nprint 3;", want: "(print 1) (print 2) (print 3)"},
+	})
+}
+
+// Exercise 8.3
+func TestParseStatementErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given print without a semicolon at end of input, reports it at end", source: "print 1", want: "1:8 Error at end: Expect ';' after value."},
+		{name: "given an expression without a semicolon at end of input, reports it at end", source: "1 + 2", want: "1:6 Error at end: Expect ';' after expression."},
+		{name: "given two prints on one line without a semicolon, reports the second print", source: "print 1 print 2;", want: "1:9 Error at 'print': Expect ';' after value."},
+		{name: "given print without an expression, reports expected expression at the semicolon", source: "print;", want: "1:6 Error at ';': Expect expression."},
 	})
 }
 
 // FuzzParse feeds the parser whatever the scanner makes of arbitrary text,
 // including the tokens that come back together with scan errors. The parser
-// must never panic, and its result must be either a printable tree or a
-// *parser.Error, never both and never neither.
+// must never panic, and its result must be either printable statements or a
+// *parser.Error with no statements.
 func FuzzParse(f *testing.F) {
 	seeds := []string{
-		"", "1", "1 + 2 * 3", "-1", "!!true", "((1))", "(1 + 2) * 3",
-		"(1", ")", "()", "-", "1 +", "1 ==", "1 2", "1 < 2 == 3 > 4",
-		`"abc`, "@", "var x = 1;",
+		"", "1;", "1 + 2 * 3;", "-1;", "!!true;", "((1));", "(1 + 2) * 3;",
+		"(1", ")", "()", "-", "1 +", "1 ==", "1 2", "1 < 2 == 3 > 4;",
+		`"abc`, "@", "var x = 1;", "print 1;", "print;", "print 1", "print 1; 2;",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)
@@ -257,19 +332,18 @@ func FuzzParse(f *testing.F) {
 	f.Fuzz(func(t *testing.T, source string) {
 		tokens, _ := scanner.Scan(source)
 
-		expr, err := parser.Parse(tokens)
+		statements, err := parser.Parse(tokens)
 
 		var syntaxError *parser.Error
 		if err != nil {
-			if !errors.As(err, &syntaxError) || expr != nil {
-				t.Fatalf("Parse(%q) = %v, %v: want a nil tree and a *parser.Error", source, expr, err)
+			if !errors.As(err, &syntaxError) || statements != nil {
+				t.Fatalf("Parse(%q) = %v, %v: want no statements and a *parser.Error", source, statements, err)
 			}
 			return
 		}
-		if expr == nil {
-			t.Fatalf("Parse(%q) returned neither a tree nor an error", source)
+		for _, statement := range statements {
+			ast.PrintStatement(statement)
 		}
-		ast.Print(expr)
 	})
 }
 
