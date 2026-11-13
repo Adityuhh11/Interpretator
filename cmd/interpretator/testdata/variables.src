@@ -1,0 +1,11 @@
+var a = 1;
+var b;
+print a;
+print b;
+a = a + 1;
+print a;
+var c = a = 5;
+print a;
+print c;
+var a = "again";
+print a;
