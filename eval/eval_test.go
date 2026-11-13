@@ -2,6 +2,7 @@ package eval_test
 
 import (
 	"errors"
+	"io"
 	"math"
 	"strings"
 	"testing"
@@ -68,9 +69,15 @@ type errorCase struct {
 // notNumbers is the message every operator that needs two numbers reports.
 const notNumbers = "Operands must be numbers."
 
+// evaluate runs one expression on an Interpreter. The expression tests never
+// print, so io.Discard is a dummy: it only satisfies the io.Writer parameter.
+func evaluate(expr ast.Expr) (any, error) {
+	return eval.NewInterpreter(io.Discard).Evaluate(expr)
+}
+
 func evaluateSource(t *testing.T, source string) (any, error) {
 	t.Helper()
-	return eval.Evaluate(parseExpression(t, source))
+	return evaluate(parseExpression(t, source))
 }
 
 // parseExpression parses source as one expression statement and returns its
@@ -149,7 +156,7 @@ func TestEvaluatePanicsOnNilExpression(t *testing.T) {
 			t.Error("Evaluate(nil) did not panic")
 		}
 	}()
-	_, _ = eval.Evaluate(nil)
+	_, _ = evaluate(nil)
 }
 
 func TestEvaluateUnaryMinus(t *testing.T) {
@@ -195,7 +202,7 @@ func TestEvaluatePanicsOnUnknownUnaryOperator(t *testing.T) {
 		Operator: token.Token{Type: token.Plus, Lexeme: "+", Line: 1, Column: 1},
 		Right:    &ast.Literal{Value: 1.0},
 	}
-	_, _ = eval.Evaluate(tree)
+	_, _ = evaluate(tree)
 }
 
 func TestEvaluateBinarySubtract(t *testing.T) {
@@ -277,7 +284,7 @@ func TestEvaluatePanicsOnUnknownBinaryOperator(t *testing.T) {
 		Operator: token.Token{Type: token.Comma, Lexeme: ",", Line: 1, Column: 2},
 		Right:    &ast.Literal{Value: 2.0},
 	}
-	_, _ = eval.Evaluate(tree)
+	_, _ = evaluate(tree)
 }
 
 func TestEvaluateBinaryAdd(t *testing.T) {
@@ -457,7 +464,7 @@ func FuzzEvaluate(f *testing.F) {
 			return
 		}
 
-		value, err := eval.Evaluate(statement.Expression)
+		value, err := evaluate(statement.Expression)
 
 		var runtimeError *eval.RuntimeError
 		if err != nil {

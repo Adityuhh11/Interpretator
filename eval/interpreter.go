@@ -34,10 +34,10 @@ func (i *Interpreter) execute(statement ast.Stmt) error {
 	switch node := statement.(type) {
 	case *ast.ExpressionStmt:
 		// The value is thrown away; only the effect and the error matter.
-		_, err := Evaluate(node.Expression)
+		_, err := i.Evaluate(node.Expression)
 		return err
 	case *ast.PrintStmt:
-		value, err := Evaluate(node.Expression)
+		value, err := i.Evaluate(node.Expression)
 		if err != nil {
 			return err
 		}
