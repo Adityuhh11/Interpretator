@@ -106,6 +106,31 @@ func finiteNumber(operator token.Token, result float64) (any, error) {
 	return result, nil
 }
 
+// arithmetic is the part - and * share: both operands must be numbers and the
+// result must not overflow. The operator itself is passed in as apply.
+func arithmetic(operator token.Token, left, right any, apply func(leftNumber, rightNumber float64) float64) (any, error) {
+	leftNumber, rightNumber, err := numberOperands(operator, left, right)
+	if err != nil {
+		return nil, err
+	}
+	return finiteNumber(operator, apply(leftNumber, rightNumber))
+}
+
+// divide has its own function because it must reject a zero divisor before
+// dividing, which apply in arithmetic cannot express.
+func divide(operator token.Token, left, right any) (any, error) {
+	leftNumber, rightNumber, err := numberOperands(operator, left, right)
+	if err != nil {
+		return nil, err
+	}
+	// Checked before dividing: float64 division by zero would give Inf or NaN
+	// without any error (D21).
+	if rightNumber == 0 {
+		return nil, &RuntimeError{Token: operator, Message: "Division by zero."}
+	}
+	return finiteNumber(operator, leftNumber/rightNumber)
+}
+
 func evaluateBinary(node *ast.Binary) (any, error) {
 	// Both operands are evaluated, left first, before their types are checked,
 	// so the order a program can observe is the order it is written in.
@@ -120,28 +145,15 @@ func evaluateBinary(node *ast.Binary) (any, error) {
 
 	switch node.Operator.Type {
 	case token.Minus:
-		leftNumber, rightNumber, err := numberOperands(node.Operator, left, right)
-		if err != nil {
-			return nil, err
-		}
-		return finiteNumber(node.Operator, leftNumber-rightNumber)
+		return arithmetic(node.Operator, left, right, func(leftNumber, rightNumber float64) float64 {
+			return leftNumber - rightNumber
+		})
 	case token.Star:
-		leftNumber, rightNumber, err := numberOperands(node.Operator, left, right)
-		if err != nil {
-			return nil, err
-		}
-		return finiteNumber(node.Operator, leftNumber*rightNumber)
+		return arithmetic(node.Operator, left, right, func(leftNumber, rightNumber float64) float64 {
+			return leftNumber * rightNumber
+		})
 	case token.Slash:
-		leftNumber, rightNumber, err := numberOperands(node.Operator, left, right)
-		if err != nil {
-			return nil, err
-		}
-		// Checked before dividing: float64 division by zero would give Inf or
-		// NaN without any error (D21).
-		if rightNumber == 0 {
-			return nil, &RuntimeError{Token: node.Operator, Message: "Division by zero."}
-		}
-		return finiteNumber(node.Operator, leftNumber/rightNumber)
+		return divide(node.Operator, left, right)
 	case token.Plus:
 		// Unlike the other arithmetic operators, + also joins strings, so it
 		// looks at the left type first and does not use numberOperands.
