@@ -135,6 +135,13 @@ func TestRun(t *testing.T) {
 			wantStderr: "1:7 Runtime error at 'a': Undefined variable 'a'.\n",
 		},
 		{
+			name:       "given several syntax errors, reports every one on stderr and exits 65",
+			args:       func(*testing.T) []string { return nil },
+			stdin:      "print;\nvar;\nprint 1;",
+			wantCode:   exitDataError,
+			wantStderr: "1:6 Error at ';': Expect expression.\n2:4 Error at ';': Expect variable name.\n",
+		},
+		{
 			name:       "given two arguments, prints usage on stderr and exits 64",
 			args:       func(*testing.T) []string { return []string{"a.src", "b.src"} },
 			wantCode:   exitUsage,

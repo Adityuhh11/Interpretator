@@ -2,6 +2,7 @@
 package parser
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/Adityuhh11/Interpretator/ast"
@@ -27,23 +28,27 @@ var _ error = (*Error)(nil)
 // Parser walks the token slice once, left to right. It is created per Parse
 // call, so there is no package-level state.
 type Parser struct {
-	tokens  []token.Token
-	current int // index of the next token to read
+	tokens       []token.Token
+	current      int     // index of the next token to read
+	syntaxErrors []error // every *Error found so far, see declaration
 }
 
-// Parse turns the scanner's tokens into the program's statements, or returns the
-// first syntax error as a *Error. An empty program is valid and gives no
-// statements. tokens must end with EOF, which the scanner always appends.
+// Parse turns the scanner's tokens into the program's statements. If the source
+// has syntax errors it returns no statements and ALL the errors joined with
+// errors.Join, each a *Error, like scanner.Scan does. An empty program is valid
+// and gives no statements. tokens must end with EOF, which the scanner always
+// appends.
 func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 	p := &Parser{tokens: tokens}
 	var statements []ast.Stmt
 	// The loop only stops at EOF, so no token can be silently left over (ADR-008).
 	for !p.isAtEnd() {
-		statement, err := p.declaration()
-		if err != nil {
-			return nil, err
+		if statement, ok := p.declaration(); ok {
+			statements = append(statements, statement)
 		}
-		statements = append(statements, statement)
+	}
+	if len(p.syntaxErrors) > 0 {
+		return nil, errors.Join(p.syntaxErrors...)
 	}
 	return statements, nil
 }
@@ -71,11 +76,43 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 // equality, comparison, term and factor differ only in their operators and
 // operand rule, so they share leftAssociative.
 
-func (p *Parser) declaration() (ast.Stmt, error) {
+// declaration is where the parser recovers from a syntax error (panic mode). The
+// rule functions below return the first error up the call stack; here it is
+// recorded instead, the parser skips ahead to a likely statement boundary, and
+// parsing goes on, so one run reports every independent mistake. The ok result
+// is false when the declaration was dropped because of an error.
+func (p *Parser) declaration() (statement ast.Stmt, ok bool) {
+	var err error
 	if p.match(token.Var) {
-		return p.varDeclaration()
+		statement, err = p.varDeclaration()
+	} else {
+		statement, err = p.statement()
 	}
-	return p.statement()
+	if err != nil {
+		p.syntaxErrors = append(p.syntaxErrors, err)
+		p.synchronize()
+		return nil, false
+	}
+	return statement, true
+}
+
+// synchronize throws tokens away until the start of what is probably the next
+// statement: just after a semicolon, or before a keyword that begins a
+// statement. It always consumes at least one token (unless at EOF), so the
+// parse loop cannot get stuck on the token that caused the error. Without it,
+// one mistake would be followed by a chain of confusing follow-up errors.
+func (p *Parser) synchronize() {
+	p.advance()
+	for !p.isAtEnd() {
+		if p.previous().Type == token.Semicolon {
+			return
+		}
+		switch p.peek().Type {
+		case token.Class, token.Fun, token.Var, token.For, token.If, token.While, token.Print, token.Return:
+			return
+		}
+		p.advance()
+	}
 }
 
 func (p *Parser) varDeclaration() (ast.Stmt, error) {
@@ -117,11 +154,9 @@ func (p *Parser) statement() (ast.Stmt, error) {
 func (p *Parser) block() ([]ast.Stmt, error) {
 	var statements []ast.Stmt
 	for !p.check(token.RightBrace) && !p.isAtEnd() {
-		statement, err := p.declaration()
-		if err != nil {
-			return nil, err
+		if statement, ok := p.declaration(); ok {
+			statements = append(statements, statement)
 		}
-		statements = append(statements, statement)
 	}
 	if _, err := p.consume(token.RightBrace, "Expect '}' after block."); err != nil {
 		return nil, err

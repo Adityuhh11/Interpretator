@@ -381,9 +381,59 @@ func TestParseBlockErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given an unclosed block at end of input, reports the missing brace at end", source: "{", want: "1:2 Error at end: Expect '}' after block."},
 		{name: "given a statement and no closing brace, reports the missing brace at end", source: "{ print 1;", want: "1:11 Error at end: Expect '}' after block."},
-		{name: "given a statement without a semicolon before the brace, reports it at the brace", source: "{ print 1 }", want: "1:11 Error at '}': Expect ';' after value."},
+		{name: "given an error inside a block, recovers per statement and reports the next one", source: "{ print; print 1; var; }", want: "1:8 Error at ';': Expect expression.\n1:22 Error at ';': Expect variable name."},
 		{name: "given a closing brace alone, reports expected expression at it", source: "}", want: "1:1 Error at '}': Expect expression."},
 		{name: "given an error inside a nested block, reports the inner error", source: "{ { print; } }", want: "1:10 Error at ';': Expect expression."},
+	})
+}
+
+// Exercise 8.14 (D26). The parser keeps going after an error, so all independent
+// mistakes come back together, one per line, in source order.
+func TestParseReportsEveryError(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{
+			name:   "given two bad statements, reports both",
+			source: "print;\nprint;",
+			want:   "1:6 Error at ';': Expect expression.\n2:6 Error at ';': Expect expression.",
+		},
+		{
+			name:   "given a good statement between two bad ones, reports only the bad ones",
+			source: "var;\nprint 1;\nvar 2;",
+			want:   "1:4 Error at ';': Expect variable name.\n3:5 Error at '2': Expect variable name.",
+		},
+		{
+			name:   "given an error before a statement keyword, resumes at that keyword",
+			source: "print 1 2 print;",
+			want:   "1:9 Error at '2': Expect ';' after value.\n1:16 Error at ';': Expect expression.",
+		},
+		{
+			name:   "given an error in the middle of a line, skips to the next semicolon",
+			source: "print 1 + * 2 3; print;",
+			want:   "1:11 Error at '*': Expect expression.\n1:23 Error at ';': Expect expression.",
+		},
+		{
+			name:   "given an invalid assignment target, reports it and carries on",
+			source: "1 = 2; print;",
+			want:   "1:3 Error at '=': Invalid assignment target.\n1:13 Error at ';': Expect expression.",
+		},
+		{
+			name:   "given a single error, reports just that one",
+			source: "print;",
+			want:   "1:6 Error at ';': Expect expression.",
+		},
+	})
+}
+
+// Exercise 8.14. Known limit of panic mode, shown on purpose: the error token
+// "}" is thrown away by synchronize, so the block then looks unclosed and a
+// second, follow-up error appears.
+func TestParseReportsTheKnownFollowUpErrorOfPanicMode(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{
+			name:   "given a missing semicolon right before a closing brace, also reports the unclosed block",
+			source: "{ print 1 }",
+			want:   "1:11 Error at '}': Expect ';' after value.\n1:12 Error at end: Expect '}' after block.",
+		},
 	})
 }
 
