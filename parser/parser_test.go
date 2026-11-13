@@ -305,6 +305,38 @@ func TestParseProgram(t *testing.T) {
 	})
 }
 
+// Exercise 8.5
+func TestParseVariableExpression(t *testing.T) {
+	assertTrees(t, []parseCase{
+		{name: "given an identifier, builds a variable read", source: "a", want: "a"},
+		{name: "given an identifier in a sum, uses it as an operand", source: "a + 1", want: "(+ a 1)"},
+		{name: "given an identifier with a longer name, keeps the whole name", source: "total_2", want: "total_2"},
+	})
+}
+
+// Exercise 8.5
+func TestParseVarDeclaration(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given var with an initializer, builds a declaration holding it", source: "var a = 1;", want: "(var a 1)"},
+		{name: "given var without an initializer, builds a declaration without one", source: "var a;", want: "(var a)"},
+		{name: "given an expression initializer, keeps the whole expression", source: "var a = 1 + 2;", want: "(var a (+ 1 2))"},
+		{name: "given an initializer that reads another variable, builds a variable read", source: "var a; var b = a;", want: "(var a) (var b a)"},
+		{name: "given a declaration between statements, keeps the source order", source: "print 1; var a = 2; print a;", want: "(print 1) (var a 2) (print a)"},
+	})
+}
+
+// Exercise 8.5
+func TestParseVarDeclarationErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given var without a name, reports expected variable name at the semicolon", source: "var;", want: "1:4 Error at ';': Expect variable name."},
+		{name: "given var with a number as name, reports expected variable name at it", source: "var 1;", want: "1:5 Error at '1': Expect variable name."},
+		{name: "given var with a keyword as name, reports expected variable name at it", source: "var print;", want: "1:5 Error at 'print': Expect variable name."},
+		{name: "given an equals sign without a value, reports expected expression at the semicolon", source: "var a = ;", want: "1:9 Error at ';': Expect expression."},
+		{name: "given a declaration without a semicolon at end of input, reports it at end", source: "var a = 1", want: "1:10 Error at end: Expect ';' after variable declaration."},
+		{name: "given a name followed by a number, reports the missing semicolon at the number", source: "var a 1;", want: "1:7 Error at '1': Expect ';' after variable declaration."},
+	})
+}
+
 // Exercise 8.3
 func TestParseStatementErrors(t *testing.T) {
 	assertErrors(t, []parseCase{

@@ -39,7 +39,7 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 	var statements []ast.Stmt
 	// The loop only stops at EOF, so no token can be silently left over (ADR-008).
 	for !p.isAtEnd() {
-		statement, err := p.statement()
+		statement, err := p.declaration()
 		if err != nil {
 			return nil, err
 		}
@@ -51,7 +51,9 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 // The grammar, one function per rule, lowest precedence first. Each rule calls
 // the next-higher one, so higher precedence ends up deeper in the tree.
 //
-//	program    → statement* EOF
+//	program    → declaration* EOF
+//	declaration → varDecl | statement
+//	varDecl    → "var" IDENTIFIER ( "=" expression )? ";"
 //	statement  → exprStmt | printStmt
 //	exprStmt   → expression ";"
 //	printStmt  → "print" expression ";"
@@ -61,10 +63,37 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 //	term       → factor ( ( "-" | "+" ) factor )*
 //	factor     → unary ( ( "/" | "*" ) unary )*
 //	unary      → ( "!" | "-" ) unary | primary
-//	primary    → NUMBER | STRING | "true" | "false" | "nil" | "(" expression ")"
+//	primary    → NUMBER | STRING | "true" | "false" | "nil" | IDENTIFIER
+//	           | "(" expression ")"
 //
 // equality, comparison, term and factor differ only in their operators and
 // operand rule, so they share leftAssociative.
+
+func (p *Parser) declaration() (ast.Stmt, error) {
+	if p.match(token.Var) {
+		return p.varDeclaration()
+	}
+	return p.statement()
+}
+
+func (p *Parser) varDeclaration() (ast.Stmt, error) {
+	name, err := p.consume(token.Identifier, "Expect variable name.")
+	if err != nil {
+		return nil, err
+	}
+	// Stays the nil interface when there is no "= ...": VarStmt relies on it.
+	var initializer ast.Expr
+	if p.match(token.Equal) {
+		initializer, err = p.expression()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if _, err := p.consume(token.Semicolon, "Expect ';' after variable declaration."); err != nil {
+		return nil, err
+	}
+	return &ast.VarStmt{Name: name, Initializer: initializer}, nil
+}
 
 func (p *Parser) statement() (ast.Stmt, error) {
 	if p.match(token.Print) {
@@ -201,6 +230,8 @@ func (p *Parser) primary() (ast.Expr, error) {
 		return &ast.Literal{Value: nil}, nil
 	case p.match(token.Number, token.String):
 		return &ast.Literal{Value: p.previous().Literal}, nil
+	case p.match(token.Identifier):
+		return &ast.Variable{Name: p.previous()}, nil
 	case p.match(token.LeftParen):
 		expr, err := p.expression()
 		if err != nil {
