@@ -1,0 +1,149 @@
+package eval_test
+
+import (
+	"bytes"
+	"errors"
+	"testing"
+
+	"github.com/Adityuhh11/Interpretator/ast"
+	"github.com/Adityuhh11/Interpretator/eval"
+	"github.com/Adityuhh11/Interpretator/parser"
+	"github.com/Adityuhh11/Interpretator/scanner"
+)
+
+// The Interpreter tests are sociable like the parser tests (D15): a source string
+// goes through the real scanner and parser, then Interpret runs it. Stdout is a
+// fake: an in-memory bytes.Buffer that records what the program printed.
+
+func parseProgram(t *testing.T, source string) []ast.Stmt {
+	t.Helper()
+	tokens, err := scanner.Scan(source)
+	if err != nil {
+		t.Fatalf("Scan(%q) failed: %v", source, err)
+	}
+	statements, err := parser.Parse(tokens)
+	if err != nil {
+		t.Fatalf("Parse(%q) failed: %v", source, err)
+	}
+	return statements
+}
+
+// interpretSource runs source and returns what it printed and the error.
+func interpretSource(t *testing.T, source string) (string, error) {
+	t.Helper()
+	var stdout bytes.Buffer
+	err := eval.NewInterpreter(&stdout).Interpret(parseProgram(t, source))
+	return stdout.String(), err
+}
+
+// programCase is a program with the exact output it should print. wantError is
+// empty when the program should succeed, else the exact runtime error text.
+type programCase struct {
+	name       string
+	source     string
+	wantOutput string
+	wantError  string
+}
+
+func assertPrograms(t *testing.T, tests []programCase) {
+	t.Helper()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			output, err := interpretSource(t, tt.source)
+
+			if output != tt.wantOutput {
+				t.Errorf("Interpret(%q) printed %q, want %q", tt.source, output, tt.wantOutput)
+			}
+			gotError := ""
+			if err != nil {
+				gotError = err.Error()
+			}
+			if gotError != tt.wantError {
+				t.Errorf("Interpret(%q) error = %q, want %q", tt.source, gotError, tt.wantError)
+			}
+		})
+	}
+}
+
+// Exercise 8.4
+func TestInterpretPrint(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a number, prints it on its own line", source: "print 1;", wantOutput: "1\n"},
+		{name: "given a string, prints its text without quotes", source: `print "hi";`, wantOutput: "hi\n"},
+		{name: "given true, prints true", source: "print true;", wantOutput: "true\n"},
+		{name: "given nil, prints nil", source: "print nil;", wantOutput: "nil\n"},
+		{name: "given an expression, prints its value", source: "print 1 + 2 * 3;", wantOutput: "7\n"},
+		{name: "given a fraction, prints it without an exponent", source: "print 7 / 2;", wantOutput: "3.5\n"},
+		{name: "given two prints, prints them in source order", source: "print 1; print 2;", wantOutput: "1\n2\n"},
+	})
+}
+
+// Exercise 8.4
+func TestInterpretStatementsWithoutOutput(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given an empty program, prints nothing", source: "", wantOutput: ""},
+		{name: "given an expression statement, evaluates it and prints nothing", source: "1 + 2;", wantOutput: ""},
+		{name: "given an expression statement between prints, prints only the prints", source: "print 1; 2 + 3; print 4;", wantOutput: "1\n4\n"},
+	})
+}
+
+// Exercise 8.4. A runtime error stops the program at that statement. What was
+// printed before it stays printed, and nothing after it runs.
+func TestInterpretRuntimeErrors(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:      "given a failing print, prints nothing and reports the error",
+			source:    `print -"a";`,
+			wantError: "1:7 Runtime error at '-': Operand must be a number.",
+		},
+		{
+			name:      "given a failing expression statement, reports the error",
+			source:    `-"a";`,
+			wantError: "1:1 Runtime error at '-': Operand must be a number.",
+		},
+		{
+			name:       "given a failure in the middle, keeps the earlier output and skips the later statements",
+			source:     `print 1; print -"a"; print 3;`,
+			wantOutput: "1\n",
+			wantError:  "1:16 Runtime error at '-': Operand must be a number.",
+		},
+	})
+}
+
+// errDiskFull is what the stub writer fails with, so the test can recognise it.
+var errDiskFull = errors.New("disk full")
+
+// failingWriter is a stub: whatever is written, it answers with errDiskFull.
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) {
+	return 0, errDiskFull
+}
+
+// Exercise 8.4 (D31). A failed write is not the user's mistake, so it must not
+// be a *RuntimeError, but the cause must stay reachable with errors.Is.
+func TestInterpretReportsWriteFailure(t *testing.T) {
+	statements := parseProgram(t, "print 1;")
+
+	err := eval.NewInterpreter(failingWriter{}).Interpret(statements)
+
+	if !errors.Is(err, errDiskFull) {
+		t.Errorf("Interpret error = %v, want it to wrap errDiskFull", err)
+	}
+	var runtimeError *eval.RuntimeError
+	if errors.As(err, &runtimeError) {
+		t.Errorf("Interpret error = %v, want a write error, not a *eval.RuntimeError", err)
+	}
+}
+
+// Exercise 8.4. A statement type the interpreter does not know is a bug in our
+// code, never the user's program (ADR-005), so Interpret must fail loudly.
+func TestInterpretPanicsOnNilStatement(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("Interpret with a nil statement did not panic")
+		}
+	}()
+
+	_ = eval.NewInterpreter(&bytes.Buffer{}).Interpret([]ast.Stmt{nil})
+}

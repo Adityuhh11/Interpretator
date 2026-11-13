@@ -19,7 +19,7 @@ func writeScript(t *testing.T, content string) string {
 	return path
 }
 
-// Exercise 4.11. The stdin is a fake (strings.Reader) and stdout and stderr are
+// Exercises 4.11 and 8.4. The stdin is a fake (strings.Reader) and stdout and stderr are
 // spies (bytes.Buffer) that record what run wrote, so no real console is used.
 func TestRun(t *testing.T) {
 	tests := []struct {
@@ -31,15 +31,15 @@ func TestRun(t *testing.T) {
 		wantStderr string
 	}{
 		{
-			name:       "given no arguments, evaluates stdin and prints the result",
+			name:       "given no arguments, runs stdin and prints what the program prints",
 			args:       func(*testing.T) []string { return nil },
-			stdin:      "1 + 2 * 3",
+			stdin:      "print 1 + 2 * 3;",
 			wantCode:   exitOK,
 			wantStdout: "7\n",
 		},
 		{
-			name:       "given a script path, evaluates that file and ignores stdin",
-			args:       func(t *testing.T) []string { return []string{writeScript(t, "(1 + 2) * 3")} },
+			name:       "given a script path, runs that file and ignores stdin",
+			args:       func(t *testing.T) []string { return []string{writeScript(t, "print (1 + 2) * 3;")} },
 			stdin:      "@",
 			wantCode:   exitOK,
 			wantStdout: "9\n",
@@ -47,51 +47,50 @@ func TestRun(t *testing.T) {
 		{
 			name:       "given string concatenation, prints the joined text without quotes",
 			args:       func(*testing.T) []string { return nil },
-			stdin:      `"con" + "cat"`,
+			stdin:      `print "con" + "cat";`,
 			wantCode:   exitOK,
 			wantStdout: "concat\n",
 		},
 		{
 			name:       "given a fraction, prints it without an exponent",
 			args:       func(*testing.T) []string { return nil },
-			stdin:      "7 / 2",
+			stdin:      "print 7 / 2;",
 			wantCode:   exitOK,
 			wantStdout: "3.5\n",
 		},
 		{
 			name:       "given nil, prints nil",
 			args:       func(*testing.T) []string { return nil },
-			stdin:      "nil",
+			stdin:      "print nil;",
 			wantCode:   exitOK,
 			wantStdout: "nil\n",
 		},
 		{
-			name:       "given a division by zero, reports it on stderr, prints no result and exits 70",
+			name:       "given a division by zero, reports it on stderr, prints nothing and exits 70",
 			args:       func(*testing.T) []string { return nil },
-			stdin:      "1 / 0",
+			stdin:      "print 1 / 0;",
 			wantCode:   exitRuntimeError,
-			wantStderr: "1:3 Runtime error at '/': Division by zero.\n",
+			wantStderr: "1:9 Runtime error at '/': Division by zero.\n",
 		},
 		{
 			name:       "given a type error, reports it with its position on stderr and exits 70",
 			args:       func(*testing.T) []string { return nil },
-			stdin:      `-"a"`,
+			stdin:      `print -"a";`,
 			wantCode:   exitRuntimeError,
-			wantStderr: "1:1 Runtime error at '-': Operand must be a number.\n",
+			wantStderr: "1:7 Runtime error at '-': Operand must be a number.\n",
 		},
 		{
-			name:       "given empty source, reports expected expression on stderr and exits 65",
-			args:       func(*testing.T) []string { return nil },
-			stdin:      "",
-			wantCode:   exitDataError,
-			wantStderr: "1:1 Error at end: Expect expression.\n",
+			name:     "given empty source, prints nothing and exits 0",
+			args:     func(*testing.T) []string { return nil },
+			stdin:    "",
+			wantCode: exitOK,
 		},
 		{
 			name:       "given a syntax error, reports it with its position on stderr, prints no tree and exits 65",
 			args:       func(*testing.T) []string { return nil },
-			stdin:      "(1 +",
+			stdin:      "print (1 +",
 			wantCode:   exitDataError,
-			wantStderr: "1:5 Error at end: Expect expression.\n",
+			wantStderr: "1:11 Error at end: Expect expression.\n",
 		},
 		{
 			name:       "given source with scan errors, reports them on stderr, skips parsing and exits 65",
@@ -99,6 +98,27 @@ func TestRun(t *testing.T) {
 			stdin:      "(@#",
 			wantCode:   exitDataError,
 			wantStderr: "1:2 Error: Unexpected character.\n1:3 Error: Unexpected character.\n",
+		},
+		{
+			name:       "given a missing semicolon, reports it on stderr, runs nothing and exits 65",
+			args:       func(*testing.T) []string { return nil },
+			stdin:      "print 1; print 2",
+			wantCode:   exitDataError,
+			wantStderr: "1:17 Error at end: Expect ';' after value.\n",
+		},
+		{
+			name:     "given an expression statement, prints nothing and exits 0",
+			args:     func(*testing.T) []string { return nil },
+			stdin:    "1 + 2;",
+			wantCode: exitOK,
+		},
+		{
+			name:       "given a runtime error after a print, keeps the earlier output, reports the error and exits 70",
+			args:       func(*testing.T) []string { return nil },
+			stdin:      "print 1;\nprint -\"a\";\nprint 3;",
+			wantCode:   exitRuntimeError,
+			wantStdout: "1\n",
+			wantStderr: "2:7 Runtime error at '-': Operand must be a number.\n",
 		},
 		{
 			name:       "given two arguments, prints usage on stderr and exits 64",

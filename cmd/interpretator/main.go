@@ -47,20 +47,17 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitDataError
 	}
 
-	expr, err := parser.Parse(tokens)
+	statements, err := parser.Parse(tokens)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitDataError
 	}
 
-	value, err := eval.Evaluate(expr)
-	if err != nil {
-		// Evaluate only returns *eval.RuntimeError, and every one means exit 70.
+	if err := eval.NewInterpreter(stdout).Interpret(statements); err != nil {
+		// A *eval.RuntimeError or a failed write to stdout (D31); both mean exit 70.
 		fmt.Fprintln(stderr, err)
 		return exitRuntimeError
 	}
-
-	fmt.Fprintln(stdout, eval.Stringify(value))
 	return exitOK
 }
 
