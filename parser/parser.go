@@ -59,7 +59,9 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 //	program     → declaration* EOF
 //	declaration → varDecl | statement
 //	varDecl     → "var" IDENTIFIER ( "=" expression )? ";"
-//	statement   → exprStmt | ifStmt | printStmt | whileStmt | block
+//	statement   → exprStmt | forStmt | ifStmt | printStmt | whileStmt | block
+//	forStmt     → "for" "(" ( varDecl | exprStmt | ";" )
+//	              expression? ";" expression? ")" statement
 //	ifStmt      → "if" "(" expression ")" statement ( "else" statement )?
 //	whileStmt   → "while" "(" expression ")" statement
 //	block       → "{" declaration* "}"
@@ -140,6 +142,9 @@ func (p *Parser) varDeclaration() (ast.Stmt, error) {
 }
 
 func (p *Parser) statement() (ast.Stmt, error) {
+	if p.match(token.For) {
+		return p.forStatement()
+	}
 	if p.match(token.If) {
 		return p.ifStatement()
 	}
@@ -189,6 +194,87 @@ func (p *Parser) ifStatement() (ast.Stmt, error) {
 		}
 	}
 	return &ast.IfStmt{Condition: condition, ThenBranch: thenBranch, ElseBranch: elseBranch}, nil
+}
+
+// forStatement parses the rest of a for statement after its "for" token. There
+// is no for node: the loop is rewritten into blocks and a while loop as soon as
+// its parts are known (D32), so the interpreter never sees a "for". Every
+// clause between the parentheses may be left out.
+func (p *Parser) forStatement() (ast.Stmt, error) {
+	if _, err := p.consume(token.LeftParen, "Expect '(' after 'for'."); err != nil {
+		return nil, err
+	}
+	initializer, err := p.forInitializer()
+	if err != nil {
+		return nil, err
+	}
+	condition, err := p.optionalExpression(token.Semicolon)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.Semicolon, "Expect ';' after loop condition."); err != nil {
+		return nil, err
+	}
+	increment, err := p.optionalExpression(token.RightParen)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.RightParen, "Expect ')' after for clauses."); err != nil {
+		return nil, err
+	}
+	body, err := p.statement()
+	if err != nil {
+		return nil, err
+	}
+	return desugarFor(initializer, condition, increment, body), nil
+}
+
+// forInitializer parses the first clause of a for: nothing, a variable
+// declaration, or an expression. All three end with their own ";", which is why
+// the clause is parsed with the statement rules. It returns a nil Stmt when the
+// clause is empty, and always a Stmt otherwise, so an expression is wrapped in
+// an ExpressionStmt.
+func (p *Parser) forInitializer() (ast.Stmt, error) {
+	switch {
+	case p.match(token.Semicolon):
+		return nil, nil
+	case p.match(token.Var):
+		return p.varDeclaration()
+	default:
+		return p.expressionStatement()
+	}
+}
+
+// optionalExpression parses an expression unless the next token is terminator,
+// which means the clause was left out. It returns a nil Expr in that case. It
+// does not consume the terminator.
+func (p *Parser) optionalExpression(terminator token.Type) (ast.Expr, error) {
+	if p.check(terminator) {
+		return nil, nil
+	}
+	return p.expression()
+}
+
+// desugarFor builds the statements that mean the same as the for loop:
+//
+//	for (init; cond; inc) body   →   { init; while (cond) { body; inc; } }
+//
+// The nil arguments are the omitted clauses. A missing condition becomes true,
+// so the loop runs forever. The outer block exists so a variable declared in the
+// initializer is visible only inside the loop. The result uses only nodes the
+// interpreter already runs.
+func desugarFor(initializer ast.Stmt, condition ast.Expr, increment ast.Expr, body ast.Stmt) ast.Stmt {
+	if increment != nil {
+		body = &ast.BlockStmt{Statements: []ast.Stmt{body, &ast.ExpressionStmt{Expression: increment}}}
+	}
+	if condition == nil {
+		condition = &ast.Literal{Value: true}
+	}
+	loop := &ast.WhileStmt{Condition: condition, Body: body}
+	if initializer == nil {
+		return loop
+	}
+	return &ast.BlockStmt{Statements: []ast.Stmt{initializer, loop}}
 }
 
 // whileStatement parses the rest of a while statement after its "while" token.

@@ -595,3 +595,70 @@ func TestParseWhileErrors(t *testing.T) {
 		{name: "given a declaration as body, reports it because only statements are allowed", source: "while (a) var b = 1;", want: "1:11 Error at 'var': Expect expression."},
 	})
 }
+
+// Exercise 9.9 (D32). A for loop has no node of its own: the parser rewrites it
+// into blocks and a while loop, so the expected text is the desugared tree.
+func TestParseFor(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{
+			name:   "given all three clauses, builds a block with the initializer and a while whose body ends with the increment",
+			source: "for (var i = 0; i < 3; i = i + 1) print i;",
+			want:   "(block (var i 0) (while (< i 3) (block (print i) (expr (= i (+ i 1))))))",
+		},
+		{
+			name:   "given an expression as initializer, wraps it in an expression statement",
+			source: "for (i = 0; i < 3; i = i + 1) print i;",
+			want:   "(block (expr (= i 0)) (while (< i 3) (block (print i) (expr (= i (+ i 1))))))",
+		},
+		{
+			name:   "given no initializer, builds the while without the outer block",
+			source: "for (; i < 3; i = i + 1) print i;",
+			want:   "(while (< i 3) (block (print i) (expr (= i (+ i 1)))))",
+		},
+		{
+			name:   "given no condition, loops on true",
+			source: "for (var i = 0; ; i = i + 1) print i;",
+			want:   "(block (var i 0) (while true (block (print i) (expr (= i (+ i 1))))))",
+		},
+		{
+			name:   "given no increment, leaves the body unwrapped",
+			source: "for (var i = 0; i < 3;) print i;",
+			want:   "(block (var i 0) (while (< i 3) (print i)))",
+		},
+		{name: "given every clause omitted, builds an endless while on true", source: "for (;;) print 1;", want: "(while true (print 1))"},
+		{
+			name:   "given a block body, nests the whole block before the increment",
+			source: "for (var i = 0; i < 2; i = i + 1) { print i; }",
+			want:   "(block (var i 0) (while (< i 2) (block (block (print i)) (expr (= i (+ i 1))))))",
+		},
+		{
+			name:   "given the book's fibonacci loop, builds the book's desugared form",
+			source: "for (var b = 1; a < 10000; b = temp + b) { print a; temp = a; a = b; }",
+			want:   "(block (var b 1) (while (< a 10000) (block (block (print a) (expr (= temp a)) (expr (= a b))) (expr (= b (+ temp b))))))",
+		},
+		{name: "given a for in a for, nests the inner loop in the body", source: "for (;;) for (;;) print 1;", want: "(while true (while true (print 1)))"},
+		{name: "given a statement after a for, keeps it outside the loop", source: "for (;;) print 1; print 2;", want: "(while true (print 1)) (print 2)"},
+		{
+			name:   "given an if as body, keeps it as the loop body",
+			source: "for (;;) if (a) print 1;",
+			want:   "(while true (if a (print 1)))",
+		},
+	})
+}
+
+// Exercise 9.9. Each source ends right after the mistake, so panic-mode recovery
+// has nothing left to trip over and exactly one error is reported.
+func TestParseForErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given no opening parenthesis, reports it at the next token", source: "for x;", want: "1:5 Error at 'x': Expect '(' after 'for'."},
+		{name: "given an empty parenthesis pair, reports expected expression at the closing one", source: "for ()", want: "1:6 Error at ')': Expect expression."},
+		{name: "given an initializer declaration without semicolon, reports it at the next token", source: "for (var i = 0 1", want: "1:16 Error at '1': Expect ';' after variable declaration."},
+		{name: "given an initializer expression without semicolon, reports it at the next token", source: "for (i = 0 1", want: "1:12 Error at '1': Expect ';' after expression."},
+		{name: "given a broken condition, reports the error of the expression", source: "for (; +", want: "1:8 Error at '+': Expect expression."},
+		{name: "given a broken increment, reports the error of the expression", source: "for (;; +", want: "1:9 Error at '+': Expect expression."},
+		{name: "given a condition without semicolon, reports it at the next token", source: "for (; i < 3 4", want: "1:14 Error at '4': Expect ';' after loop condition."},
+		{name: "given clauses without a closing parenthesis, reports it at the next token", source: "for (;; i = 1 2", want: "1:15 Error at '2': Expect ')' after for clauses."},
+		{name: "given no body, reports expected expression at end", source: "for (;;)", want: "1:9 Error at end: Expect expression."},
+		{name: "given a declaration as body, reports it because only statements are allowed", source: "for (;;) var a = 1;", want: "1:10 Error at 'var': Expect expression."},
+	})
+}
