@@ -486,3 +486,46 @@ func TestParseErrorPositions(t *testing.T) {
 		{name: "given a missing closer after a line break, reports the token on the next line", source: "(1\n2)", want: "2:1 Error at '2': Expect ')' after expression."},
 	})
 }
+
+// Exercise 9.3
+func TestParseLogical(t *testing.T) {
+	assertTrees(t, []parseCase{
+		{name: "given two operands and or, builds an or node", source: "a or b", want: "(or a b)"},
+		{name: "given two operands and and, builds an and node", source: "a and b", want: "(and a b)"},
+		{name: "given literals, accepts any expression as operand", source: "1 or 2", want: "(or 1 2)"},
+		{name: "given a unary operand, negates before combining", source: "!a or b", want: "(or (! a) b)"},
+		{name: "given a comparison operand, compares before combining", source: "a == 1 and b != 2", want: "(and (== a 1) (!= b 2))"},
+		{name: "given a grouping, keeps it as an operand", source: "(a or b) and c", want: "(and (group (or a b)) c)"},
+	})
+}
+
+// Exercise 9.3
+func TestParseLogicalPrecedence(t *testing.T) {
+	assertTrees(t, []parseCase{
+		{name: "given or then and, and binds tighter", source: "a or b and c", want: "(or a (and b c))"},
+		{name: "given and then or, and binds tighter", source: "a and b or c", want: "(or (and a b) c)"},
+		{name: "given an assignment of an or, assigns the whole or", source: "a = b or c", want: "(= a (or b c))"},
+		{name: "given an assignment of an and, assigns the whole and", source: "a = b and c", want: "(= a (and b c))"},
+		{name: "given a chained assignment of an or, stays right associative", source: "a = b = c or d", want: "(= a (= b (or c d)))"},
+		{name: "given parentheses around an or, overrides precedence", source: "a and (b or c)", want: "(and a (group (or b c)))"},
+	})
+}
+
+// Exercise 9.3
+func TestParseLogicalAssociativity(t *testing.T) {
+	assertTrees(t, []parseCase{
+		{name: "given a chain of ors, groups from the left", source: "a or b or c", want: "(or (or a b) c)"},
+		{name: "given a chain of ands, groups from the left", source: "a and b and c", want: "(and (and a b) c)"},
+		{name: "given a mixed chain, groups each level from the left", source: "a or b or c and d and e", want: "(or (or a b) (and (and c d) e))"},
+	})
+}
+
+// Exercise 9.3
+func TestParseLogicalErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given or without a right operand, reports expected expression at the semicolon", source: "a or;", want: "1:5 Error at ';': Expect expression."},
+		{name: "given and without a right operand, reports expected expression at the semicolon", source: "a and;", want: "1:6 Error at ';': Expect expression."},
+		{name: "given or without a left operand, reports expected expression at the keyword", source: "or a;", want: "1:1 Error at 'or': Expect expression."},
+		{name: "given an or as assignment target, reports invalid target", source: "a or b = c;", want: "1:8 Error at '=': Invalid assignment target."},
+	})
+}

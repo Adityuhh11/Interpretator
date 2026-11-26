@@ -64,7 +64,9 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 //	exprStmt    → expression ";"
 //	printStmt   → "print" expression ";"
 //	expression  → assignment
-//	assignment  → IDENTIFIER "=" assignment | equality
+//	assignment  → IDENTIFIER "=" assignment | logic_or
+//	logic_or    → logic_and ( "or" logic_and )*
+//	logic_and   → equality ( "and" equality )*
 //	equality    → comparison ( ( "!=" | "==" ) comparison )*
 //	comparison  → term ( ( ">" | ">=" | "<" | "<=" ) term )*
 //	term        → factor ( ( "-" | "+" ) factor )*
@@ -74,7 +76,8 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 //	              | "(" expression ")"
 //
 // equality, comparison, term and factor differ only in their operators and
-// operand rule, so they share leftAssociative.
+// operand rule, so they share leftAssociative. logic_or and logic_and build a
+// different node, so they have their own loops.
 
 // declaration is where the parser recovers from a syntax error (panic mode). The
 // rule functions below return the first error up the call stack; here it is
@@ -203,7 +206,7 @@ func (p *Parser) expression() (ast.Expr, error) {
 // start, but every valid target is also a valid expression, so the parser reads
 // the target as an expression and turns it into an Assign afterwards.
 func (p *Parser) assignment() (ast.Expr, error) {
-	target, err := p.equality()
+	target, err := p.or()
 	if err != nil {
 		return nil, err
 	}
@@ -224,6 +227,41 @@ func (p *Parser) assignment() (ast.Expr, error) {
 		return nil, &Error{Token: equals, Message: "Invalid assignment target."}
 	}
 	return &ast.Assign{Name: variable.Name, Value: value}, nil
+}
+
+// The rules for "or" and "and" use the loop of leftAssociative but build
+// *ast.Logical, not *ast.Binary: Logical is its own node because it must not
+// always evaluate its right side (D33). or calls and, so and binds tighter.
+func (p *Parser) or() (ast.Expr, error) {
+	expr, err := p.and()
+	if err != nil {
+		return nil, err
+	}
+	for p.match(token.Or) {
+		operator := p.previous()
+		right, err := p.and()
+		if err != nil {
+			return nil, err
+		}
+		expr = &ast.Logical{Left: expr, Operator: operator, Right: right}
+	}
+	return expr, nil
+}
+
+func (p *Parser) and() (ast.Expr, error) {
+	expr, err := p.equality()
+	if err != nil {
+		return nil, err
+	}
+	for p.match(token.And) {
+		operator := p.previous()
+		right, err := p.equality()
+		if err != nil {
+			return nil, err
+		}
+		expr = &ast.Logical{Left: expr, Operator: operator, Right: right}
+	}
+	return expr, nil
 }
 
 func (p *Parser) equality() (ast.Expr, error) {
