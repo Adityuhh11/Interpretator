@@ -79,9 +79,9 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 //	primary     → NUMBER | STRING | "true" | "false" | "nil" | IDENTIFIER
 //	              | "(" expression ")"
 //
-// equality, comparison, term and factor differ only in their operators and
-// operand rule, so they share leftAssociative. logic_or and logic_and build a
-// different node, so they have their own loops.
+// equality, comparison, term, factor, logic_or and logic_and differ only in
+// their operators, operand rule and the node they build, so they share
+// leftAssociative.
 
 // declaration is where the parser recovers from a syntax error (panic mode). The
 // rule functions below return the first error up the call stack; here it is
@@ -375,61 +375,49 @@ func (p *Parser) assignment() (ast.Expr, error) {
 	return &ast.Assign{Name: variable.Name, Value: value}, nil
 }
 
-// The rules for "or" and "and" use the loop of leftAssociative but build
-// *ast.Logical, not *ast.Binary: Logical is its own node because it must not
-// always evaluate its right side (D33). or calls and, so and binds tighter.
+// or calls and, so and binds tighter. Both build *ast.Logical: it is its own node
+// because it must not always evaluate its right side (D33).
 func (p *Parser) or() (ast.Expr, error) {
-	expr, err := p.and()
-	if err != nil {
-		return nil, err
-	}
-	for p.match(token.Or) {
-		operator := p.previous()
-		right, err := p.and()
-		if err != nil {
-			return nil, err
-		}
-		expr = &ast.Logical{Left: expr, Operator: operator, Right: right}
-	}
-	return expr, nil
+	return p.leftAssociative(logical, p.and, token.Or)
 }
 
 func (p *Parser) and() (ast.Expr, error) {
-	expr, err := p.equality()
-	if err != nil {
-		return nil, err
-	}
-	for p.match(token.And) {
-		operator := p.previous()
-		right, err := p.equality()
-		if err != nil {
-			return nil, err
-		}
-		expr = &ast.Logical{Left: expr, Operator: operator, Right: right}
-	}
-	return expr, nil
+	return p.leftAssociative(logical, p.equality, token.And)
 }
 
 func (p *Parser) equality() (ast.Expr, error) {
-	return p.leftAssociative(p.comparison, token.BangEqual, token.EqualEqual)
+	return p.leftAssociative(binary, p.comparison, token.BangEqual, token.EqualEqual)
 }
 
 func (p *Parser) comparison() (ast.Expr, error) {
-	return p.leftAssociative(p.term, token.Greater, token.GreaterEqual, token.Less, token.LessEqual)
+	return p.leftAssociative(binary, p.term, token.Greater, token.GreaterEqual, token.Less, token.LessEqual)
 }
 
 func (p *Parser) term() (ast.Expr, error) {
-	return p.leftAssociative(p.factor, token.Minus, token.Plus)
+	return p.leftAssociative(binary, p.factor, token.Minus, token.Plus)
 }
 
 func (p *Parser) factor() (ast.Expr, error) {
-	return p.leftAssociative(p.unary, token.Slash, token.Star)
+	return p.leftAssociative(binary, p.unary, token.Slash, token.Star)
+}
+
+// nodeBuilder makes the tree node for one "left operator right" step.
+type nodeBuilder func(left ast.Expr, operator token.Token, right ast.Expr) ast.Expr
+
+func binary(left ast.Expr, operator token.Token, right ast.Expr) ast.Expr {
+	return &ast.Binary{Left: left, Operator: operator, Right: right}
+}
+
+func logical(left ast.Expr, operator token.Token, right ast.Expr) ast.Expr {
+	return &ast.Logical{Left: left, Operator: operator, Right: right}
 }
 
 // leftAssociative parses "operand (operator operand)*" and nests the result to
 // the left, so 1 - 2 - 3 becomes (1 - 2) - 3. A loop is needed because the
-// grammar rule is left-recursive, which a recursive call cannot express.
-func (p *Parser) leftAssociative(operand func() (ast.Expr, error), operators ...token.Type) (ast.Expr, error) {
+// grammar rule is left-recursive, which a recursive call cannot express. build
+// decides which node each step makes, the only thing the binary and the logical
+// rules do differently.
+func (p *Parser) leftAssociative(build nodeBuilder, operand func() (ast.Expr, error), operators ...token.Type) (ast.Expr, error) {
 	expr, err := operand()
 	if err != nil {
 		return nil, err
@@ -440,7 +428,7 @@ func (p *Parser) leftAssociative(operand func() (ast.Expr, error), operators ...
 		if err != nil {
 			return nil, err
 		}
-		expr = &ast.Binary{Left: expr, Operator: operator, Right: right}
+		expr = build(expr, operator, right)
 	}
 	return expr, nil
 }
