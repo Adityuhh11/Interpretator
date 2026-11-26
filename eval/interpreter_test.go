@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"slices"
 	"testing"
 
 	"github.com/Adityuhh11/Interpretator/ast"
 	"github.com/Adityuhh11/Interpretator/eval"
 	"github.com/Adityuhh11/Interpretator/parser"
 	"github.com/Adityuhh11/Interpretator/scanner"
+	"github.com/Adityuhh11/Interpretator/token"
 )
 
 // The Interpreter tests are sociable like the parser tests (D15): a source string
@@ -319,11 +321,24 @@ func TestInterpretRestoresTheScopeAfterAFailure(t *testing.T) {
 	}
 }
 
+// containsLoop reports whether tokens hold a while or for keyword.
+func containsLoop(tokens []token.Token) bool {
+	return slices.ContainsFunc(tokens, func(tok token.Token) bool {
+		return tok.Type == token.While || tok.Type == token.For
+	})
+}
+
 // FuzzInterpret scans, parses and runs arbitrary text, so it exercises the whole
-// pipeline including variables, assignment and blocks. Interpret must never
-// panic, and with a writer that cannot fail its only possible error is a
-// *eval.RuntimeError. There are no loops in the language yet, so every program
-// terminates. Revisit when chapter 9 adds while and for.
+// pipeline including variables, assignment, blocks, if and and/or. Interpret
+// must never panic, and with a writer that cannot fail its only possible error
+// is a *eval.RuntimeError.
+//
+// Programs with a while or for are skipped (D36): "while (true) {}" is a valid
+// program that never stops, and a fuzz run that hangs finds nothing. Parsing
+// those programs is still fuzzed by FuzzParse, and each loop is tested with
+// terminating programs above. Without functions a program can only loop through
+// those two keywords, so this filter is enough for now; recursion in chapter 10
+// will need a real answer (a step limit in the Interpreter).
 func FuzzInterpret(f *testing.F) {
 	seeds := []string{
 		"", "print 1;", "1 + 2;", "print -\"a\";", "var a = 1; print a;", "var a; print a;",
@@ -332,6 +347,10 @@ func FuzzInterpret(f *testing.F) {
 		"{ var a = 1; } print a;", "{ print -nil; }", "{", "}", "{ }", "var;", "var 1;",
 		"print;", "1 = 2;", "(a) = 3;", "a = b = c = 4;", "{ { { { var a; } } } }",
 		"var a = \"x\"; var a = a + a; print a;", "print 1 +;\nprint 2;", "@",
+		"if (true) print 1; else print 2;", "if (nil) print 1;", "if (-nil) print 1;",
+		"if (true) if (false) print 1; else print 2;", "if (true) { var a = 1; } print a;",
+		"print \"hi\" or 2;", "print nil and 1 / 0;", "print 1 / 0 or true;", "var a; a or (a = 2);",
+		"if (a or b) print 1;", "if (", "if (true) var a;", "else print 1;",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)
@@ -339,6 +358,9 @@ func FuzzInterpret(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, source string) {
 		tokens, _ := scanner.Scan(source)
+		if containsLoop(tokens) {
+			return
+		}
 		statements, err := parser.Parse(tokens)
 		if err != nil {
 			return

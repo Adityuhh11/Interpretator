@@ -456,6 +456,10 @@ func FuzzParse(f *testing.F) {
 		"", "1;", "1 + 2 * 3;", "-1;", "!!true;", "((1));", "(1 + 2) * 3;",
 		"(1", ")", "()", "-", "1 +", "1 ==", "1 2", "1 < 2 == 3 > 4;",
 		`"abc`, "@", "var x = 1;", "print 1;", "print;", "print 1", "print 1; 2;",
+		"a or b and c;", "a or;", "or a;", "a or b = c;",
+		"if (a) print 1; else print 2;", "if (a) if (b) print 1; else print 2;", "if (", "if (a)", "else", "if (a) var b;",
+		"while (true) print 1;", "while (a) { print 1; }", "while (", "while (a)", "while (a) var b;",
+		"for (;;) print 1;", "for (var i = 0; i < 3; i = i + 1) print i;", "for (i = 0; ; ) {}", "for (", "for (;;", "for (var", "for (;;) var a;",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)
