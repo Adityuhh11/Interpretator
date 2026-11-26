@@ -46,12 +46,22 @@ type Assign struct {
 	Value Expr
 }
 
+// Logical is "left and right" or "left or right". It has the same fields as
+// Binary but is its own node (D33): it must not evaluate Right when Left already
+// decides the result, so the evaluator treats it differently from Binary.
+type Logical struct {
+	Left     Expr
+	Operator token.Token
+	Right    Expr
+}
+
 func (*Binary) exprNode()   {}
 func (*Grouping) exprNode() {}
 func (*Literal) exprNode()  {}
 func (*Unary) exprNode()    {}
 func (*Variable) exprNode() {}
 func (*Assign) exprNode()   {}
+func (*Logical) exprNode()  {}
 
 // Compile-time checks that every node is an Expr.
 var (
@@ -61,4 +71,5 @@ var (
 	_ Expr = (*Unary)(nil)
 	_ Expr = (*Variable)(nil)
 	_ Expr = (*Assign)(nil)
+	_ Expr = (*Logical)(nil)
 )
