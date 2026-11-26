@@ -369,3 +369,74 @@ func TestInterpretLogicalSideEffects(t *testing.T) {
 		{name: "given a variable that is nil, or supplies a default value", source: "var a = nil; var b = a or 5; print b;", wantOutput: "5\n"},
 	})
 }
+
+// Exercise 9.6
+func TestInterpretIf(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a true condition and no else, runs the then branch", source: "if (true) print 1;", wantOutput: "1\n"},
+		{name: "given a false condition and no else, prints nothing", source: "if (false) print 1;", wantOutput: ""},
+		{name: "given a true condition with else, runs only the then branch", source: "if (true) print 1; else print 2;", wantOutput: "1\n"},
+		{name: "given a false condition with else, runs only the else branch", source: "if (false) print 1; else print 2;", wantOutput: "2\n"},
+		{name: "given nil as condition, takes the else branch", source: "if (nil) print 1; else print 2;", wantOutput: "2\n"},
+		{name: "given zero as condition, takes the then branch because zero is truthy", source: "if (0) print 1; else print 2;", wantOutput: "1\n"},
+		{name: "given the empty string as condition, takes the then branch because it is truthy", source: `if ("") print 1; else print 2;`, wantOutput: "1\n"},
+		{name: "given a comparison as condition, uses its result", source: `var a = 1; if (a == 1) print "one";`, wantOutput: "one\n"},
+		{name: "given an else if chain and the first condition true, runs the first branch", source: "var a = 1; if (a == 1) print 1; else if (a == 2) print 2; else print 3;", wantOutput: "1\n"},
+		{name: "given an else if chain and the second condition true, runs the second branch", source: "var a = 2; if (a == 1) print 1; else if (a == 2) print 2; else print 3;", wantOutput: "2\n"},
+		{name: "given an else if chain and no condition true, runs the last else", source: "var a = 3; if (a == 1) print 1; else if (a == 2) print 2; else print 3;", wantOutput: "3\n"},
+		{name: "given a block as branch, runs every statement in it", source: "if (true) { print 1; print 2; }", wantOutput: "1\n2\n"},
+		{name: "given a statement after an if, runs it whichever branch was taken", source: "if (false) print 1; print 2;", wantOutput: "2\n"},
+	})
+}
+
+// Exercise 9.6 (D34). The dangling else binds to the nearest if, and that shows
+// at run time: the else of the inner if runs when only the inner condition is
+// false, and the outer if has no else at all.
+func TestInterpretDanglingElse(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given an outer true and an inner false, runs the else of the inner if", source: "if (true) if (false) print 1; else print 2;", wantOutput: "2\n"},
+		{name: "given an outer false, prints nothing because the else belongs to the inner if", source: "if (false) if (true) print 1; else print 2;", wantOutput: ""},
+		{name: "given braces around the inner if, the else belongs to the outer if", source: "if (false) { if (true) print 1; } else print 2;", wantOutput: "2\n"},
+	})
+}
+
+// Exercise 9.6. A branch that is not taken is never executed: no assignment, no
+// output and no runtime error.
+func TestInterpretIfSkipsTheOtherBranch(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a false condition, skips an assignment in the then branch", source: "var a = 1; if (false) a = 2; print a;", wantOutput: "1\n"},
+		{name: "given a true condition, skips an assignment in the else branch", source: "var a = 1; if (true) print 0; else a = 2; print a;", wantOutput: "0\n1\n"},
+		{name: "given a true condition, skips an error in the else branch", source: "if (true) print 1; else print -nil;", wantOutput: "1\n"},
+		{name: "given a false condition, skips an error in the then branch", source: "if (false) print -nil;", wantOutput: ""},
+	})
+}
+
+// Exercise 9.6
+func TestInterpretIfScopes(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:      "given a variable declared in a branch block, reading it after the if is an error",
+			source:    "if (true) { var a = 1; } print a;",
+			wantError: "1:32 Runtime error at 'a': Undefined variable 'a'.",
+		},
+		{
+			name:       "given a branch block that assigns an outer variable, changes it for later code",
+			source:     "var a = 1; if (true) { a = 2; } print a;",
+			wantOutput: "2\n",
+		},
+	})
+}
+
+// Exercise 9.6
+func TestInterpretIfErrors(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given an error in the condition, reports it and runs no branch", source: `if (-"a") print 1; else print 2;`, wantError: "1:5 Runtime error at '-': Operand must be a number."},
+		{name: "given an error in the taken branch, reports it", source: "if (true) print -nil;", wantError: "1:17 Runtime error at '-': Operand must be a number."},
+		{
+			name:       "given an error in the taken branch, keeps earlier output and skips later statements",
+			source:     "print 1; if (true) print -nil; print 3;",
+			wantOutput: "1\n",
+			wantError:  "1:26 Runtime error at '-': Operand must be a number.",
+		},
+	})
+}

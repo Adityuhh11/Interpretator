@@ -77,6 +77,24 @@ func (i *Interpreter) executeVar(node *ast.VarStmt) error {
 	return nil
 }
 
+// executeIf runs exactly one branch, or none. The branch that is not taken is
+// never executed, so its side effects and its runtime errors never happen: this
+// is the one place where a statement's subtree may be skipped on purpose.
+func (i *Interpreter) executeIf(node *ast.IfStmt) error {
+	condition, err := i.Evaluate(node.Condition)
+	if err != nil {
+		return err
+	}
+	if isTruthy(condition) {
+		return i.execute(node.ThenBranch)
+	}
+	// ElseBranch is nil when the source has no else (see ast.IfStmt).
+	if node.ElseBranch != nil {
+		return i.execute(node.ElseBranch)
+	}
+	return nil
+}
+
 func (i *Interpreter) execute(statement ast.Stmt) error {
 	switch node := statement.(type) {
 	case *ast.ExpressionStmt:
@@ -89,6 +107,8 @@ func (i *Interpreter) execute(statement ast.Stmt) error {
 		return i.executeVar(node)
 	case *ast.BlockStmt:
 		return i.executeBlock(node.Statements, NewEnclosedEnvironment(i.environment))
+	case *ast.IfStmt:
+		return i.executeIf(node)
 	default:
 		// Only a bug can reach this, never the user's program. See ADR-005.
 		panic(fmt.Sprintf("eval.Interpreter.execute: unknown statement %T", statement))
