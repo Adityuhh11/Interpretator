@@ -440,3 +440,62 @@ func TestInterpretIfErrors(t *testing.T) {
 		},
 	})
 }
+
+// Exercise 9.8. Every loop below ends: a program that never stops cannot be a
+// unit test, so the termination of each case is part of how it is written.
+func TestInterpretWhile(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a false condition, never runs the body", source: "while (false) print 1;", wantOutput: ""},
+		{name: "given a counter, runs the body until the condition turns false", source: "var i = 0; while (i < 3) { print i; i = i + 1; }", wantOutput: "0\n1\n2\n"},
+		{name: "given a body that is a single statement, runs it each time", source: "var i = 0; while (i < 2) i = i + 1; print i;", wantOutput: "2\n"},
+		{name: "given a condition that is false at the start, runs the body zero times", source: "var i = 5; while (i < 3) i = i + 1; print i;", wantOutput: "5\n"},
+		{name: "given a non-boolean truthy condition, keeps looping until it becomes nil", source: "var a = 3; while (a) { print a; a = nil; }", wantOutput: "3\n"},
+		{name: "given an accumulating loop, keeps its state between iterations", source: "var sum = 0; var i = 1; while (i <= 4) { sum = sum + i; i = i + 1; } print sum;", wantOutput: "10\n"},
+		{name: "given an and in the condition, stops when either side fails", source: "var i = 0; while (i < 10 and i != 3) i = i + 1; print i;", wantOutput: "3\n"},
+		{name: "given an if with else in the body, chooses a branch each time", source: `var i = 0; while (i < 4) { if (i == 2) print "two"; else print i; i = i + 1; }`, wantOutput: "0\n1\ntwo\n3\n"},
+		{name: "given a variable declared in the body, redeclares it freshly each iteration", source: "var i = 0; while (i < 2) { var x = i; print x; i = i + 1; } print i;", wantOutput: "0\n1\n2\n"},
+		{
+			name:       "given a while in a while, runs the inner loop completely for each outer pass",
+			source:     "var i = 0; while (i < 2) { var j = 0; while (j < 2) { print i * 10 + j; j = j + 1; } i = i + 1; }",
+			wantOutput: "0\n1\n10\n11\n",
+		},
+		{name: "given a statement after the loop, runs it once the loop is done", source: "var i = 0; while (i < 2) i = i + 1; print \"done\";", wantOutput: "done\n"},
+	})
+}
+
+// Exercise 9.8
+func TestInterpretWhileErrors(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given an error in the first condition, reports it and runs no body", source: `while (-"a") print 1;`, wantError: "1:8 Runtime error at '-': Operand must be a number."},
+		{name: "given an error in a later condition, keeps earlier output and reports it", source: "var i = 0; while (i < 2 or -nil) { print i; i = i + 1; }", wantOutput: "0\n1\n", wantError: "1:28 Runtime error at '-': Operand must be a number."},
+		{
+			name:       "given an error in the body, stops the loop and skips later statements",
+			source:     "var i = 0; while (i < 3) { print i; if (i == 1) print -nil; i = i + 1; } print 9;",
+			wantOutput: "0\n1\n",
+			wantError:  "1:55 Runtime error at '-': Operand must be a number.",
+		},
+	})
+}
+
+// Exercise 9.8. The same Interpreter runs two programs. The loop body is a block
+// that fails, so if the failure left the inner scope current, the second program
+// would see "local" instead of "global".
+func TestInterpretRestoresTheScopeAfterAFailureInALoop(t *testing.T) {
+	var stdout bytes.Buffer
+	interpreter := eval.NewInterpreter(&stdout)
+	failing := parseProgram(t, `var a = "global"; while (true) { var a = "local"; -nil; }`)
+	reading := parseProgram(t, "print a;")
+
+	failure := interpreter.Interpret(failing)
+	err := interpreter.Interpret(reading)
+
+	if failure == nil {
+		t.Fatal("the first program should fail inside the loop body")
+	}
+	if err != nil {
+		t.Fatalf("the second program failed: %v", err)
+	}
+	if got := stdout.String(); got != "global\n" {
+		t.Errorf("second program printed %q, want %q", got, "global\n")
+	}
+}
