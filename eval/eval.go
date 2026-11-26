@@ -43,6 +43,8 @@ func (i *Interpreter) Evaluate(expr ast.Expr) (any, error) {
 		return i.environment.Get(node.Name)
 	case *ast.Assign:
 		return i.evaluateAssign(node)
+	case *ast.Logical:
+		return i.evaluateLogical(node)
 	default:
 		// Only a bug can reach this (a nil tree, or a node type without a case
 		// here), never the user's program. Same rule as ast.Print, ADR-005.
@@ -74,6 +76,39 @@ func (i *Interpreter) evaluateAssign(node *ast.Assign) (any, error) {
 		return nil, err
 	}
 	return value, nil
+}
+
+// evaluateLogical is and/or. Unlike evaluateBinary it evaluates the left side
+// first and the right side only when the left value does not already decide the
+// result, so a skipped side has no effect the program can see (D33).
+//
+// The result is one of the two operand values, not a bool: "hi" or 2 is "hi" and
+// nil or "yes" is "yes". That keeps the "default value" idiom working, and the
+// value always has the truthiness the caller needs.
+func (i *Interpreter) evaluateLogical(node *ast.Logical) (any, error) {
+	left, err := i.Evaluate(node.Left)
+	if err != nil {
+		return nil, err
+	}
+
+	switch node.Operator.Type {
+	case token.Or:
+		if isTruthy(left) {
+			return left, nil
+		}
+	case token.And:
+		if !isTruthy(left) {
+			return left, nil
+		}
+	default:
+		// The parser only builds Logical nodes for or and and, so only a bug gets
+		// here.
+		panic(fmt.Sprintf("eval.evaluateLogical: unknown operator %q", node.Operator.Lexeme))
+	}
+
+	// Reached when the left value did not decide: or with a falsey left, and with
+	// a truthy left. The right side's value or error is then the whole result.
+	return i.Evaluate(node.Right)
 }
 
 func (i *Interpreter) evaluateUnary(node *ast.Unary) (any, error) {

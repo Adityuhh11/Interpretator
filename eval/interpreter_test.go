@@ -354,3 +354,18 @@ func FuzzInterpret(f *testing.F) {
 		}
 	})
 }
+
+// Exercise 9.4. The skipped side contains an assignment, so a program can see
+// whether it ran: the variable keeps or changes its value.
+func TestInterpretLogicalSideEffects(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a falsey left of and, skips the assignment on the right", source: "var a = 1; false and (a = 2); print a;", wantOutput: "1\n"},
+		{name: "given a truthy left of and, runs the assignment on the right", source: "var a = 1; true and (a = 2); print a;", wantOutput: "2\n"},
+		{name: "given a truthy left of or, skips the assignment on the right", source: "var a = 1; true or (a = 2); print a;", wantOutput: "1\n"},
+		{name: "given a falsey left of or, runs the assignment on the right", source: "var a = 1; false or (a = 2); print a;", wantOutput: "2\n"},
+		{name: "given an assignment on the left of or, runs it exactly once", source: "var a = 0; (a = a + 1) or (a = a + 10); print a;", wantOutput: "1\n"},
+		{name: "given print of an or with a truthy left, prints the left value", source: `print "hi" or 2;`, wantOutput: "hi\n"},
+		{name: "given print of an or with nil on the left, prints the right value", source: `print nil or "yes";`, wantOutput: "yes\n"},
+		{name: "given a variable that is nil, or supplies a default value", source: "var a = nil; var b = a or 5; print b;", wantOutput: "5\n"},
+	})
+}
