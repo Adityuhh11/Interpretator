@@ -482,3 +482,115 @@
   versus dynamic scope); stretch challenge 2 (error on uninitialized access);
   Mutable Data refactor of `Interpreter.environment`. Next: chapter 9, control
   flow (`if`, `while`, `for`), which also needs a step limit in the fuzz test.
+
+## 2026-11-26 · [decision] Control flow: and/or node, for desugaring, else, fuzz (D32–D37)
+- `and`/`or` are their own `*ast.Logical` node and return an operand, not a bool:
+  ADR-019 (D33). `for` is desugared in the parser into blocks and a `while`, no
+  `ForStmt`: ADR-020 (D32). A dangling `else` binds to the nearest `if`, and the
+  grammar stays ambiguous on paper: ADR-021 (D34). The interpreter fuzz target
+  skips programs with a loop: ADR-022 (D36), refined from "drop Interpret" to
+  "skip only the programs that can loop".
+- D35, no ADR: the `or`/`and` loops were written out first (`20ab13a`) and
+  refactored after the review (`af72de7`), as in chapter 6.
+- D37: `break` (challenge 3) stays a stretch task; it is the rehearsal for
+  `return` in chapter 10.
+- Small choice: the `while` error is "Expect ')' after while condition." for
+  symmetry with `if`; the book says "after condition.".
+- Concept: SE_03 — short-circuit evaluation, syntactic sugar, grammar ambiguity,
+  Turing-completeness. SE_08 — fewest elements. SE_10 — tests that must finish.
+
+## 2026-11-26 · [refactor] Parameterize Function in `leftAssociative`
+- Smell: Duplicate Code. `or()` and `and()` repeated the 13-line loop of
+  `leftAssociative`, differing only in operator, operand rule and the node built.
+- Refactoring: Parameterize Function. `leftAssociative` takes a `nodeBuilder`;
+  `binary` and `logical` are the two builders. All six precedence rules are now
+  one-liners.
+- Commits: 5b605c8 (before) → af72de7 (after). Net 12 lines fewer.
+- Why: a rule for a precedence level should only say which operators, which
+  operand rule and which node.
+- Protected by: `TestParseLogical`, `TestParseLogicalPrecedence`,
+  `TestParseLogicalAssociativity`, `TestParseAssociativity`,
+  `TestParsePrecedence`. No test was changed.
+- Concept: SE_08 — small step, tests green before and after.
+
+## 2026-11-26 · [bug] The golden files were never committed
+- `.gitignore` had `*.out`, which also matched `cmd/interpretator/testdata/*.out`.
+  The five golden files existed only in the working tree, so `TestEndToEnd` failed
+  on a clean checkout with "reading golden file: ... cannot find the file".
+  Running the suite in a clean `git worktree` of `HEAD` showed it.
+- Fix `50ab21c`: `!**/testdata/*.out` in `.gitignore` and the five files
+  committed. The repository has no CI workflow, so nothing had caught it.
+- Concept: SE_10 — a test that passes only with files one machine has; check
+  from a clean checkout. Open: add a CI workflow that runs `go test -race ./...`.
+
+## 2026-11-26 · [test] Control flow tests
+- Parser tests compare printed trees, with the real scanner (D15). A `for` is
+  compared as its desugared text, so the tests show the rewrite.
+- Every loop in the interpreter tests is a program that ends. Skipped branches
+  and skipped operands are probed with an assignment or a runtime error that
+  would show if they ran.
+- Mutation check for `for` (`desugarFor`): increment before the body, a missing
+  condition becoming `false`, and the initializer after the loop each made both
+  the parser and the eval tests fail.
+- `TestInterpretRestoresTheScopeAfterAFailure` now has a twin for a `while` body
+  and for a `for`: the same `Interpreter` runs a failing program and then a
+  reading one.
+- End to end: `control_flow`, `fibonacci` (the book's program), `loop_error` and
+  `control_flow_errors`, with output worked out by hand before the first run
+  (`59adbef`).
+- Fuzz: `FuzzInterpret` skips `while` and `for`; `FuzzParse` has seeds for every
+  new construct. Two 25-second runs: about 1.2 million and 1.3 million
+  executions, no failure.
+- Test doubles: `bytes.Buffer` (fake that records), `io.Discard` (dummy),
+  `failingWriter` (stub); no new ones.
+- Wrong expectation found while writing: a loop `for (i = 1; i < 4; ...)` prints
+  1, 2 and 3, and the `print i` after it prints 4, so the output is four lines,
+  not five.
+- Concept: SE_10 — a test is checked by breaking the code it protects; a test
+  that can run forever cannot be a unit test.
+
+## 2026-11-26 · [learned] Review findings and Go details (chapter 9)
+- Measured: three million nested `(` or `if(1)` end the process with
+  `fatal error: stack overflow` (exit 2). It is not a `*parser.Error` and cannot
+  be recovered. It was already true for parentheses, which chapter 8 had not
+  measured; `if` is one more recursive path. A depth limit that returns an error
+  would fix it; not done.
+- `ast.PrintRPN` has cases for `Literal`, `Grouping`, `Binary` and `Unary` only.
+  It panics on `Variable` and `Assign` (since chapter 8) and now `Logical`. Only
+  tests call it. The unexported method on `Expr` stops other packages from adding
+  nodes, but the compiler cannot tell that a type switch misses a case, so the
+  default panic (ADR-005) is the only net. This is the expression problem of
+  ADR-004 showing up in practice.
+- `forInitializer` and `optionalExpression` return `nil, nil` for an omitted
+  clause. The contract is in their comments; a nil interface means "left out".
+- The loop condition is evaluated inside a Go `for {}` and not in its header,
+  because evaluating can fail and the error must leave the loop.
+- `var elseBranch ast.Stmt` stays a nil interface until an `else` is parsed; the
+  printer and the interpreter test it with `== nil`.
+- Between `df83798` and `17bb5d8` a parsed `if` panicked in the interpreter
+  (`unknown statement *ast.IfStmt`), and between `415d6c5` and `34b1725` a
+  parsed `while` did. Tests and build were green at each commit because nothing
+  ran those programs yet.
+
+## 2026-11-26 · [session] Chapter 9, exercises 9.1–9.12, review and refactor
+- Done: `and`/`or` with short-circuiting, `if`/`else`, `while`, `for` by
+  desugaring, tests at all layers, review, one refactor, ADR-019 to ADR-022.
+- Commits: 946daab, eb99c55, 50ab21c, 20ab13a, d3f850b, df83798, 17bb5d8,
+  415d6c5, 34b1725, a8aec56, 613f9dd, 59adbef, 5b605c8, af72de7 (refactor),
+  d787ba6 (ADRs).
+- Coverage: ast 100.0%, scanner 100.0%, token 100.0%, eval 100.0%, parser
+  100.0%, cmd/interpretator 96.2%. `go test -race`, `go vet` and
+  `golangci-lint` (0 issues) pass.
+- Behaviour changes: `if`, `else`, `while`, `for`, `and` and `or` now parse and
+  run; before, they gave "Expect expression.". A program can now run forever.
+- Known limits: no step limit in the interpreter; deep nesting overflows the
+  stack; `PrintRPN` lags behind the node set.
+- Open: quiz (challenge 1 conditionals from first-class functions, challenge 2
+  loops and tail-call optimization, the syntactic sugar design note, the dangling
+  else); stretch challenge 3 (`break`, D37). Review candidates not done: Duplicate
+  Code in the `( expression )` part of `ifStatement` and `whileStatement`
+  (Extract Function); Duplicate Code in the printer's `"(" + Join + ")"` (Extract
+  Function); three near-identical restore-scope tests (Parameterize Function);
+  `PrintRPN`; a nesting depth limit; a CI workflow. Mutable Data of
+  `Interpreter.environment` is still open from chapter 8. Next: chapter 10,
+  functions, which needs a step or depth limit first.
