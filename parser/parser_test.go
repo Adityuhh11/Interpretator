@@ -568,3 +568,30 @@ func TestParseIfErrors(t *testing.T) {
 		{name: "given else without an if, reports expected expression at the else", source: "else print 1;", want: "1:1 Error at 'else': Expect expression."},
 	})
 }
+
+// Exercise 9.7
+func TestParseWhile(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given a while with a statement body, builds a while node", source: "while (a) print 1;", want: "(while a (print 1))"},
+		{name: "given a comparison as condition, keeps the whole expression", source: "while (a < 3) print a;", want: "(while (< a 3) (print a))"},
+		{name: "given a logical condition, keeps the whole expression", source: "while (a and b) print 1;", want: "(while (and a b) (print 1))"},
+		{name: "given a block body, keeps the block", source: "while (a) { print 1; a = 2; }", want: "(while a (block (print 1) (expr (= a 2))))"},
+		{name: "given an empty block body, builds an empty block", source: "while (a) {}", want: "(while a (block))"},
+		{name: "given a while in a while, nests the inner loop in the body", source: "while (a) while (b) print 1;", want: "(while a (while b (print 1)))"},
+		{name: "given an if with else as body, keeps both branches", source: "while (a) if (b) print 1; else print 2;", want: "(while a (if b (print 1) (print 2)))"},
+		{name: "given a while in an if branch, nests the loop in the branch", source: "if (a) while (b) print 1;", want: "(if a (while b (print 1)))"},
+		{name: "given a statement after a while, keeps it outside the loop", source: "while (a) print 1; print 2;", want: "(while a (print 1)) (print 2)"},
+		{name: "given a while over several lines, builds the same tree", source: "while (a)\n  print 1;", want: "(while a (print 1))"},
+	})
+}
+
+// Exercise 9.7
+func TestParseWhileErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given no opening parenthesis, reports it at the condition", source: "while a) print 1;", want: "1:7 Error at 'a': Expect '(' after 'while'."},
+		{name: "given no closing parenthesis, reports it at the next token", source: "while (a print 1;", want: "1:10 Error at 'print': Expect ')' after while condition."},
+		{name: "given an empty condition, reports expected expression at the parenthesis", source: "while () print 1;", want: "1:8 Error at ')': Expect expression."},
+		{name: "given no body, reports expected expression at end", source: "while (a)", want: "1:10 Error at end: Expect expression."},
+		{name: "given a declaration as body, reports it because only statements are allowed", source: "while (a) var b = 1;", want: "1:11 Error at 'var': Expect expression."},
+	})
+}

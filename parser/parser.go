@@ -59,8 +59,9 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 //	program     → declaration* EOF
 //	declaration → varDecl | statement
 //	varDecl     → "var" IDENTIFIER ( "=" expression )? ";"
-//	statement   → exprStmt | ifStmt | printStmt | block
+//	statement   → exprStmt | ifStmt | printStmt | whileStmt | block
 //	ifStmt      → "if" "(" expression ")" statement ( "else" statement )?
+//	whileStmt   → "while" "(" expression ")" statement
 //	block       → "{" declaration* "}"
 //	exprStmt    → expression ";"
 //	printStmt   → "print" expression ";"
@@ -145,6 +146,9 @@ func (p *Parser) statement() (ast.Stmt, error) {
 	if p.match(token.Print) {
 		return p.printStatement()
 	}
+	if p.match(token.While) {
+		return p.whileStatement()
+	}
 	if p.match(token.LeftBrace) {
 		statements, err := p.block()
 		if err != nil {
@@ -185,6 +189,26 @@ func (p *Parser) ifStatement() (ast.Stmt, error) {
 		}
 	}
 	return &ast.IfStmt{Condition: condition, ThenBranch: thenBranch, ElseBranch: elseBranch}, nil
+}
+
+// whileStatement parses the rest of a while statement after its "while" token.
+// Like the branches of an if, the body is a statement, not a declaration.
+func (p *Parser) whileStatement() (ast.Stmt, error) {
+	if _, err := p.consume(token.LeftParen, "Expect '(' after 'while'."); err != nil {
+		return nil, err
+	}
+	condition, err := p.expression()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.RightParen, "Expect ')' after while condition."); err != nil {
+		return nil, err
+	}
+	body, err := p.statement()
+	if err != nil {
+		return nil, err
+	}
+	return &ast.WhileStmt{Condition: condition, Body: body}, nil
 }
 
 // block parses the statements after an already consumed "{" up to the matching
