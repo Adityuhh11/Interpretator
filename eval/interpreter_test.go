@@ -499,3 +499,94 @@ func TestInterpretRestoresTheScopeAfterAFailureInALoop(t *testing.T) {
 		t.Errorf("second program printed %q, want %q", got, "global\n")
 	}
 }
+
+// Exercise 9.10. The parser rewrites for into blocks and a while loop (D32), so
+// these tests check the behaviour of that rewrite end to end: when each clause
+// runs, and what is visible where. Every loop ends.
+func TestInterpretFor(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given all three clauses, counts through the range", source: "for (var i = 0; i < 3; i = i + 1) print i;", wantOutput: "0\n1\n2\n"},
+		{name: "given an increment, runs it after the body, not before", source: "for (var i = 0; i < 2; i = i + 1) print i * 10;", wantOutput: "0\n10\n"},
+		{name: "given a condition that is false at the start, never runs the body", source: "for (var i = 5; i < 3; i = i + 1) print i;", wantOutput: ""},
+		{name: "given an expression as initializer, assigns an existing variable that outlives the loop", source: "var i; for (i = 1; i < 4; i = i + 1) print i; print i;", wantOutput: "1\n2\n3\n4\n"},
+		{name: "given no initializer, uses the variable declared before the loop", source: "var i = 0; for (; i < 2; i = i + 1) print i;", wantOutput: "0\n1\n"},
+		{name: "given no increment, lets the body advance the loop", source: "for (var i = 0; i < 2;) { print i; i = i + 1; }", wantOutput: "0\n1\n"},
+		{name: "given a block body, runs every statement of it each time", source: "for (var i = 0; i < 2; i = i + 1) { print i; print i; }", wantOutput: "0\n0\n1\n1\n"},
+		{name: "given a body that assigns an outer variable, keeps the result after the loop", source: "var sum = 0; for (var i = 1; i <= 4; i = i + 1) sum = sum + i; print sum;", wantOutput: "10\n"},
+		{name: "given a for in a for, runs the inner loop completely for each outer pass", source: "for (var i = 0; i < 2; i = i + 1) for (var j = 0; j < 2; j = j + 1) print i * 10 + j;", wantOutput: "0\n1\n10\n11\n"},
+		{name: "given a statement after the loop, runs it once the loop is done", source: `for (var i = 0; i < 1; i = i + 1) print i; print "done";`, wantOutput: "0\ndone\n"},
+	})
+}
+
+// Exercise 9.10. The initializer runs once before the loop; the condition runs
+// before every pass, including the one that ends the loop.
+func TestInterpretForRunsEachClauseTheRightNumberOfTimes(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given an initializer and a false condition, runs the initializer once and the body never", source: "var count = 0; for (count = count + 1; false; ) print 1; print count;", wantOutput: "1\n"},
+		{name: "given a loop of two passes, checks the condition three times", source: "var checks = 0; for (var i = 0; (checks = checks + 1) > 0 and i < 2; i = i + 1) print i; print checks;", wantOutput: "0\n1\n3\n"},
+		{name: "given a loop of two passes, runs the increment twice", source: "var steps = 0; for (var i = 0; i < 2; steps = steps + 1) i = i + 1; print steps;", wantOutput: "2\n"},
+	})
+}
+
+// Exercise 9.10. A variable declared in the initializer belongs to the loop only.
+func TestInterpretForScopesTheLoopVariable(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:       "given a variable declared in the initializer, reading it after the loop is an error",
+			source:     "for (var i = 0; i < 1; i = i + 1) print i; print i;",
+			wantOutput: "0\n",
+			wantError:  "1:50 Runtime error at 'i': Undefined variable 'i'.",
+		},
+		{
+			name:       "given a loop variable named like an outer variable, shadows it inside and leaves it alone",
+			source:     `var i = "outer"; for (var i = 0; i < 2; i = i + 1) print i; print i;`,
+			wantOutput: "0\n1\nouter\n",
+		},
+	})
+}
+
+// Exercise 9.10. A missing condition means true, so this loop only ends because
+// the body fails on the third pass.
+func TestInterpretForWithoutConditionLoopsUntilItFails(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:       "given no condition, keeps looping until a runtime error ends the program",
+			source:     "for (var i = 0; ; i = i + 1) { print i; if (i == 2) -nil; }",
+			wantOutput: "0\n1\n2\n",
+			wantError:  "1:53 Runtime error at '-': Operand must be a number.",
+		},
+	})
+}
+
+// Exercise 9.10
+func TestInterpretForErrors(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given an error in the initializer, reports it and runs nothing", source: "for (var i = -nil; i < 1; i = i + 1) print i;", wantError: "1:14 Runtime error at '-': Operand must be a number."},
+		{name: "given an error in the condition, reports it and runs no body", source: "for (var i = 0; -nil; i = i + 1) print i;", wantError: "1:17 Runtime error at '-': Operand must be a number."},
+		{name: "given an error in the increment, keeps the output of the first pass", source: "for (var i = 0; i < 3; -nil) print i;", wantOutput: "0\n", wantError: "1:24 Runtime error at '-': Operand must be a number."},
+		{name: "given an error in the body, stops at the first pass", source: "for (var i = 0; i < 3; i = i + 1) print -nil;", wantError: "1:41 Runtime error at '-': Operand must be a number."},
+	})
+}
+
+// Exercise 9.10. The loop's own scope (initializer and body) is left even when
+// the program fails inside it, so the next program on the same Interpreter sees
+// the global "i" again.
+func TestInterpretRestoresTheScopeAfterAFailureInAFor(t *testing.T) {
+	var stdout bytes.Buffer
+	interpreter := eval.NewInterpreter(&stdout)
+	failing := parseProgram(t, `var i = "global"; for (var i = "local"; ; ) -nil;`)
+	reading := parseProgram(t, "print i;")
+
+	failure := interpreter.Interpret(failing)
+	err := interpreter.Interpret(reading)
+
+	if failure == nil {
+		t.Fatal("the first program should fail inside the loop")
+	}
+	if err != nil {
+		t.Fatalf("the second program failed: %v", err)
+	}
+	if got := stdout.String(); got != "global\n" {
+		t.Errorf("second program printed %q, want %q", got, "global\n")
+	}
+}
