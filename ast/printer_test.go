@@ -249,3 +249,125 @@ func TestPrintStatementPanicsOnNilStatement(t *testing.T) {
 
 	ast.PrintStatement(nil)
 }
+
+// Exercise 9.2
+func TestPrintLogical(t *testing.T) {
+	tests := []struct {
+		name string
+		expr ast.Expr
+		want string
+	}{
+		{
+			name: "given an or, prints the keyword then both operands",
+			expr: &ast.Logical{Left: &ast.Variable{Name: identifier("a")}, Operator: operator(token.Or, "or"), Right: &ast.Variable{Name: identifier("b")}},
+			want: "(or a b)",
+		},
+		{
+			name: "given an and, prints the keyword then both operands",
+			expr: &ast.Logical{Left: &ast.Variable{Name: identifier("a")}, Operator: operator(token.And, "and"), Right: &ast.Variable{Name: identifier("b")}},
+			want: "(and a b)",
+		},
+		{
+			name: "given an and inside an or, the tree shape shows that and binds tighter",
+			expr: &ast.Logical{
+				Left:     &ast.Variable{Name: identifier("a")},
+				Operator: operator(token.Or, "or"),
+				Right: &ast.Logical{
+					Left:     &ast.Variable{Name: identifier("b")},
+					Operator: operator(token.And, "and"),
+					Right:    &ast.Variable{Name: identifier("c")},
+				},
+			},
+			want: "(or a (and b c))",
+		},
+		{
+			name: "given a binary as an operand, prints it in its own parentheses",
+			expr: &ast.Logical{
+				Left:     &ast.Binary{Left: number(1), Operator: operator(token.Less, "<"), Right: number(2)},
+				Operator: operator(token.And, "and"),
+				Right:    &ast.Literal{Value: true},
+			},
+			want: "(and (< 1 2) true)",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ast.Print(tt.expr); got != tt.want {
+				t.Errorf("Print = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// Exercise 9.2
+func TestPrintControlFlowStatements(t *testing.T) {
+	printOne := &ast.PrintStmt{Expression: number(1)}
+	printTwo := &ast.PrintStmt{Expression: number(2)}
+	variableA := &ast.Variable{Name: identifier("a")}
+
+	tests := []struct {
+		name string
+		stmt ast.Stmt
+		want string
+	}{
+		{
+			name: "given an if without else, prints the condition and the then branch only",
+			stmt: &ast.IfStmt{Condition: variableA, ThenBranch: printOne},
+			want: "(if a (print 1))",
+		},
+		{
+			name: "given an if with else, prints the condition, then branch and else branch",
+			stmt: &ast.IfStmt{Condition: variableA, ThenBranch: printOne, ElseBranch: printTwo},
+			want: "(if a (print 1) (print 2))",
+		},
+		{
+			name: "given a block as then branch, prints the whole block inside the if",
+			stmt: &ast.IfStmt{Condition: variableA, ThenBranch: &ast.BlockStmt{Statements: []ast.Stmt{printOne}}},
+			want: "(if a (block (print 1)))",
+		},
+		{
+			name: "given an if as else branch, nests it in the else position",
+			stmt: &ast.IfStmt{
+				Condition:  variableA,
+				ThenBranch: printOne,
+				ElseBranch: &ast.IfStmt{Condition: &ast.Literal{Value: true}, ThenBranch: printTwo},
+			},
+			want: "(if a (print 1) (if true (print 2)))",
+		},
+		{
+			name: "given a compound condition, prints it with Print in its own parentheses",
+			stmt: &ast.IfStmt{
+				Condition:  &ast.Binary{Left: variableA, Operator: operator(token.EqualEqual, "=="), Right: number(1)},
+				ThenBranch: printOne,
+			},
+			want: "(if (== a 1) (print 1))",
+		},
+		{
+			name: "given a while, prints the condition then the body",
+			stmt: &ast.WhileStmt{Condition: variableA, Body: printOne},
+			want: "(while a (print 1))",
+		},
+		{
+			name: "given a while with a block body, prints the whole block inside the while",
+			stmt: &ast.WhileStmt{
+				Condition: &ast.Binary{Left: variableA, Operator: operator(token.Less, "<"), Right: number(3)},
+				Body:      &ast.BlockStmt{Statements: []ast.Stmt{printOne, printTwo}},
+			},
+			want: "(while (< a 3) (block (print 1) (print 2)))",
+		},
+		{
+			name: "given a while inside an if, nests the loop in the then position",
+			stmt: &ast.IfStmt{Condition: variableA, ThenBranch: &ast.WhileStmt{Condition: variableA, Body: printOne}},
+			want: "(if a (while a (print 1)))",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ast.PrintStatement(tt.stmt); got != tt.want {
+				t.Errorf("PrintStatement = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
