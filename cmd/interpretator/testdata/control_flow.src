@@ -1,0 +1,23 @@
+// An else if chain: only the first true condition runs.
+var grade = 72;
+if (grade >= 90) print "A";
+else if (grade >= 70) print "C";
+else print "F";
+
+// A dangling else belongs to the nearest if.
+if (true) if (false) print "inner then"; else print "inner else";
+
+// A while loop with a block body.
+var n = 3;
+while (n > 0) {
+  print n;
+  n = n - 1;
+}
+
+// A for loop with all three clauses.
+for (var i = 0; i < 3; i = i + 1) print i * i;
+
+// and / or give back an operand and skip the right side when they can.
+print "hi" or 2;
+print nil or "default";
+print false and 1 / 0;
