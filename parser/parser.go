@@ -59,7 +59,8 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 //	program     → declaration* EOF
 //	declaration → varDecl | statement
 //	varDecl     → "var" IDENTIFIER ( "=" expression )? ";"
-//	statement   → exprStmt | printStmt | block
+//	statement   → exprStmt | ifStmt | printStmt | block
+//	ifStmt      → "if" "(" expression ")" statement ( "else" statement )?
 //	block       → "{" declaration* "}"
 //	exprStmt    → expression ";"
 //	printStmt   → "print" expression ";"
@@ -138,6 +139,9 @@ func (p *Parser) varDeclaration() (ast.Stmt, error) {
 }
 
 func (p *Parser) statement() (ast.Stmt, error) {
+	if p.match(token.If) {
+		return p.ifStatement()
+	}
 	if p.match(token.Print) {
 		return p.printStatement()
 	}
@@ -149,6 +153,38 @@ func (p *Parser) statement() (ast.Stmt, error) {
 		return &ast.BlockStmt{Statements: statements}, nil
 	}
 	return p.expressionStatement()
+}
+
+// ifStatement parses the rest of an if statement after its "if" token. The
+// branches are statements, not declarations, so "if (a) var b = 1;" is a syntax
+// error: a variable that lives only in one branch would make no sense.
+func (p *Parser) ifStatement() (ast.Stmt, error) {
+	if _, err := p.consume(token.LeftParen, "Expect '(' after 'if'."); err != nil {
+		return nil, err
+	}
+	condition, err := p.expression()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.RightParen, "Expect ')' after if condition."); err != nil {
+		return nil, err
+	}
+	thenBranch, err := p.statement()
+	if err != nil {
+		return nil, err
+	}
+	// Stays the nil interface when there is no else: PrintStatement and the
+	// interpreter rely on that.
+	var elseBranch ast.Stmt
+	// Looking for the else right here, before returning, is what binds a dangling
+	// else to the nearest if: the innermost call claims it first (D34).
+	if p.match(token.Else) {
+		elseBranch, err = p.statement()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &ast.IfStmt{Condition: condition, ThenBranch: thenBranch, ElseBranch: elseBranch}, nil
 }
 
 // block parses the statements after an already consumed "{" up to the matching

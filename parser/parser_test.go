@@ -529,3 +529,42 @@ func TestParseLogicalErrors(t *testing.T) {
 		{name: "given an or as assignment target, reports invalid target", source: "a or b = c;", want: "1:8 Error at '=': Invalid assignment target."},
 	})
 }
+
+// Exercise 9.5
+func TestParseIf(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given an if without else, builds an if with no else branch", source: "if (a) print 1;", want: "(if a (print 1))"},
+		{name: "given an if with else, builds both branches", source: "if (a) print 1; else print 2;", want: "(if a (print 1) (print 2))"},
+		{name: "given a compound condition, keeps the whole expression", source: "if (a == 1) print 1;", want: "(if (== a 1) (print 1))"},
+		{name: "given a logical condition, keeps the whole expression", source: "if (a or b and c) print 1;", want: "(if (or a (and b c)) (print 1))"},
+		{name: "given a block as then branch, keeps the block", source: "if (a) { print 1; print 2; }", want: "(if a (block (print 1) (print 2)))"},
+		{name: "given blocks in both branches, keeps both blocks", source: "if (a) { print 1; } else { print 2; }", want: "(if a (block (print 1)) (block (print 2)))"},
+		{name: "given an expression statement as then branch, keeps it", source: "if (a) b = 1;", want: "(if a (expr (= b 1)))"},
+		{name: "given an else if chain, nests each if in the else position", source: "if (a) print 1; else if (b) print 2; else print 3;", want: "(if a (print 1) (if b (print 2) (print 3)))"},
+		{name: "given a statement after an if, keeps it outside the if", source: "if (a) print 1; print 2;", want: "(if a (print 1)) (print 2)"},
+		{name: "given an if over several lines, builds the same tree", source: "if (a)\n  print 1;\nelse\n  print 2;", want: "(if a (print 1) (print 2))"},
+		{name: "given an if inside a block, builds it as a block statement", source: "{ if (a) print 1; }", want: "(block (if a (print 1)))"},
+	})
+}
+
+// Exercise 9.5 (D34). The else binds to the nearest if; braces change that.
+func TestParseDanglingElse(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given an else after two nested ifs, binds it to the inner if", source: "if (a) if (b) print 1; else print 2;", want: "(if a (if b (print 1) (print 2)))"},
+		{name: "given braces around the inner if, binds the else to the outer if", source: "if (a) { if (b) print 1; } else print 2;", want: "(if a (block (if b (print 1))) (print 2))"},
+		{name: "given an else for each of three nested ifs, binds each to the nearest free if", source: "if (a) if (b) print 1; else print 2; else print 3;", want: "(if a (if b (print 1) (print 2)) (print 3))"},
+	})
+}
+
+// Exercise 9.5
+func TestParseIfErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given no opening parenthesis, reports it at the condition", source: "if a) print 1;", want: "1:4 Error at 'a': Expect '(' after 'if'."},
+		{name: "given no closing parenthesis, reports it at the next token", source: "if (a print 1;", want: "1:7 Error at 'print': Expect ')' after if condition."},
+		{name: "given an empty condition, reports expected expression at the parenthesis", source: "if () print 1;", want: "1:5 Error at ')': Expect expression."},
+		{name: "given no then branch, reports expected expression at end", source: "if (a)", want: "1:7 Error at end: Expect expression."},
+		{name: "given else without a branch, reports expected expression at end", source: "if (a) print 1; else", want: "1:21 Error at end: Expect expression."},
+		{name: "given a declaration as then branch, reports it because only statements are allowed", source: "if (a) var b = 1;", want: "1:8 Error at 'var': Expect expression."},
+		{name: "given else without an if, reports expected expression at the else", source: "else print 1;", want: "1:1 Error at 'else': Expect expression."},
+	})
+}
