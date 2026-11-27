@@ -793,8 +793,8 @@ func TestInterpretFunctionCall(t *testing.T) {
 	})
 }
 
-// Exercise 10.10. The body's scope is the call's own. Until closures (10.16) its
-// parent is the global scope.
+// Exercise 10.10. The body's scope is the call's own. These cases only use
+// globals; the scopes between a function and the global one are 10.15.
 func TestInterpretFunctionScopes(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a global variable, the body reads it", source: `var g = "global"; fun show() { print g; } show();`, wantOutput: "global\n"},
