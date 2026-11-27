@@ -267,7 +267,8 @@ func (i *Interpreter) evaluateBinary(node *ast.Binary) (any, error) {
 }
 
 // Stringify returns the text a Lox user sees for a value: nil as "nil", strings
-// without quotes, and numbers without a trailing ".0".
+// without quotes, numbers without a trailing ".0", and functions as "<fn name>"
+// or "<native fn>".
 func Stringify(value any) string {
 	switch typed := value.(type) {
 	case nil:
@@ -280,6 +281,8 @@ func Stringify(value any) string {
 		// 'f' never uses an exponent (fmt would print 1234567 as 1.234567e+06) and
 		// -1 keeps the fewest digits that read back as the same number (D22).
 		return strconv.FormatFloat(typed, 'f', -1, 64)
+	case Callable:
+		return typed.String()
 	default:
 		// Only a bug can hand over another Go type; Evaluate never produces one.
 		panic(fmt.Sprintf("eval.Stringify: unsupported value %T", value))

@@ -400,6 +400,7 @@ func TestStringify(t *testing.T) {
 		{name: "given zero, shows 0", value: 0.0, want: "0"},
 		{name: "given a seven-digit number, shows no exponent", value: 1234567.0, want: "1234567"},
 		{name: "given a nine-digit number, shows no exponent", value: 100000000.0, want: "100000000"},
+		{name: "given a native function, shows <native fn>", value: eval.NewNativeFunction(0, nil), want: "<native fn>"},
 	}
 
 	for _, tt := range tests {
