@@ -203,6 +203,28 @@ func TestResolveReadOfLocalInItsOwnInitializer(t *testing.T) {
 	})
 }
 
+// Exercise 11.7. Two declarations of one name in the same local scope are almost
+// always a typo, so they are an error, reported at the second name. The scope
+// includes a function's parameters and body together. Globals are exempt: the
+// book allows redeclaring them, so a script can be pasted in twice (D30).
+func TestResolveDuplicateNameInOneScope(t *testing.T) {
+	const message = "Already a variable with this name in this scope."
+	assertErrors(t, []errorCase{
+		{name: "given two vars with one name in a block, reports the second", source: "{ var a; var a; }", wantError: "1:14 Error at 'a': " + message},
+		{name: "given a var and a function with one name in a block, reports the function", source: "{ var f; fun f() {} }", wantError: "1:14 Error at 'f': " + message},
+		{name: "given two local functions with one name, reports the second", source: "{ fun f() {} fun f() {} }", wantError: "1:18 Error at 'f': " + message},
+		{name: "given two parameters with one name, reports the second", source: "fun f(a, a) {}", wantError: "1:10 Error at 'a': " + message},
+		{name: "given a local with a parameter's name, reports the local", source: "fun f(a) { var a; }", wantError: "1:16 Error at 'a': " + message},
+		{name: "given three declarations, reports the second and the third", source: "{ var a; var a; var a; }", wantError: "1:14 Error at 'a': " + message + "\n1:21 Error at 'a': " + message},
+		{name: "given a global declared twice, is not an error", source: "var a; var a;", wantError: ""},
+		{name: "given a global function declared twice, is not an error", source: "fun f() {} fun f() {}", wantError: ""},
+		{name: "given an inner block that reuses a name, is not an error", source: "{ var a; { var a; } }", wantError: ""},
+		{name: "given two sibling blocks that use one name, is not an error", source: "{ { var a; } { var a; } }", wantError: ""},
+		{name: "given two functions with the same parameter name, is not an error", source: "fun f(a) {} fun g(a) {}", wantError: ""},
+		{name: "given a local with the name of a global, is not an error", source: "var a; { var a; }", wantError: ""},
+	})
+}
+
 // Exercise 11.2. One program with every kind of statement and expression the
 // parser can make. Resolve has to walk into all of them without failing; whether
 // each variable use gets the right depth is what the tests below check.

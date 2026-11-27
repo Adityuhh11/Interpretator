@@ -140,12 +140,18 @@ func (r *resolver) endScope() {
 }
 
 // declare adds the name to the innermost scope as "not defined yet". There is
-// nothing to do at top level: globals are not tracked.
+// nothing to do at top level: globals are not tracked, so declaring one twice is
+// allowed. A name that is already in the innermost scope is an error, reported at
+// the second one; the first declaration is replaced and the walk goes on.
 func (r *resolver) declare(name token.Token) {
 	if len(r.scopes) == 0 {
 		return
 	}
-	r.scopes[len(r.scopes)-1][name.Lexeme] = false
+	scope := r.scopes[len(r.scopes)-1]
+	if _, found := scope[name.Lexeme]; found {
+		r.report(name, "Already a variable with this name in this scope.")
+	}
+	scope[name.Lexeme] = false
 }
 
 // define marks the name as ready to use, once its initializer has been walked.
