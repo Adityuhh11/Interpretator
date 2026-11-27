@@ -3,6 +3,7 @@ package eval
 import (
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/Adityuhh11/Interpretator/ast"
 )
@@ -16,9 +17,23 @@ type Interpreter struct {
 }
 
 // NewInterpreter returns an Interpreter that prints to stdout and starts with
-// no variables.
-func NewInterpreter(stdout io.Writer) *Interpreter {
-	return &Interpreter{stdout: stdout, environment: NewEnvironment()}
+// one variable: clock, a native function that reads now. The clock is a
+// parameter so a test can hand in a fixed time and a run of the real binary can
+// hand in time.Now (D42); nothing in the interpreter calls time.Now itself.
+func NewInterpreter(stdout io.Writer, now func() time.Time) *Interpreter {
+	environment := NewEnvironment()
+	environment.Define("clock", newClock(now))
+	return &Interpreter{stdout: stdout, environment: environment}
+}
+
+// newClock is the native behind clock(): the time as seconds since the Unix
+// epoch, with the fraction, so a Lox program can measure how long something
+// took by subtracting two readings. Dividing by time.Second (one second as a
+// number of nanoseconds) turns nanoseconds into seconds without a magic 1e9.
+func newClock(now func() time.Time) *NativeFunction {
+	return NewNativeFunction(0, func([]any) (any, error) {
+		return float64(now().UnixNano()) / float64(time.Second), nil
+	})
 }
 
 // Interpret runs statements in order and stops at the first failure. What was

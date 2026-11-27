@@ -6,6 +6,7 @@ import (
 	"io"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/Adityuhh11/Interpretator/ast"
 	"github.com/Adityuhh11/Interpretator/eval"
@@ -17,6 +18,19 @@ import (
 // The Interpreter tests are sociable like the parser tests (D15): a source string
 // goes through the real scanner and parser, then Interpret runs it. Stdout is a
 // fake: an in-memory bytes.Buffer that records what the program printed.
+
+// stubClock is a stub, a test double that gives the same canned answer every
+// time: a clock that always reads at. It is what lets a test check clock() with
+// an exact number (D42).
+func stubClock(at time.Time) func() time.Time {
+	return func() time.Time { return at }
+}
+
+// newInterpreter is the interpreter under test: output to stdout, clock stopped
+// at the Unix epoch. Tests that care about the clock build their own.
+func newInterpreter(stdout io.Writer) *eval.Interpreter {
+	return eval.NewInterpreter(stdout, stubClock(time.Unix(0, 0)))
+}
 
 func parseProgram(t *testing.T, source string) []ast.Stmt {
 	t.Helper()
@@ -35,7 +49,7 @@ func parseProgram(t *testing.T, source string) []ast.Stmt {
 func interpretSource(t *testing.T, source string) (string, error) {
 	t.Helper()
 	var stdout bytes.Buffer
-	err := eval.NewInterpreter(&stdout).Interpret(parseProgram(t, source))
+	err := newInterpreter(&stdout).Interpret(parseProgram(t, source))
 	return stdout.String(), err
 }
 
@@ -170,7 +184,7 @@ func (failingWriter) Write([]byte) (int, error) {
 func TestInterpretReportsWriteFailure(t *testing.T) {
 	statements := parseProgram(t, "print 1;")
 
-	err := eval.NewInterpreter(failingWriter{}).Interpret(statements)
+	err := newInterpreter(failingWriter{}).Interpret(statements)
 
 	if !errors.Is(err, errDiskFull) {
 		t.Errorf("Interpret error = %v, want it to wrap errDiskFull", err)
@@ -190,7 +204,7 @@ func TestInterpretPanicsOnNilStatement(t *testing.T) {
 		}
 	}()
 
-	_ = eval.NewInterpreter(&bytes.Buffer{}).Interpret([]ast.Stmt{nil})
+	_ = newInterpreter(&bytes.Buffer{}).Interpret([]ast.Stmt{nil})
 }
 
 // Exercise 8.10
@@ -303,7 +317,7 @@ func TestInterpretBlockErrors(t *testing.T) {
 // block left the inner scope current, the second program would see "local".
 func TestInterpretRestoresTheScopeAfterAFailure(t *testing.T) {
 	var stdout bytes.Buffer
-	interpreter := eval.NewInterpreter(&stdout)
+	interpreter := newInterpreter(&stdout)
 	failing := parseProgram(t, `var a = "global"; { var a = "local"; -nil; }`)
 	reading := parseProgram(t, "print a;")
 
@@ -366,7 +380,7 @@ func FuzzInterpret(f *testing.F) {
 			return
 		}
 
-		err = eval.NewInterpreter(io.Discard).Interpret(statements)
+		err = newInterpreter(io.Discard).Interpret(statements)
 
 		if err == nil {
 			return
@@ -504,7 +518,7 @@ func TestInterpretWhileErrors(t *testing.T) {
 // would see "local" instead of "global".
 func TestInterpretRestoresTheScopeAfterAFailureInALoop(t *testing.T) {
 	var stdout bytes.Buffer
-	interpreter := eval.NewInterpreter(&stdout)
+	interpreter := newInterpreter(&stdout)
 	failing := parseProgram(t, `var a = "global"; while (true) { var a = "local"; -nil; }`)
 	reading := parseProgram(t, "print a;")
 
@@ -595,7 +609,7 @@ func TestInterpretForErrors(t *testing.T) {
 // the global "i" again.
 func TestInterpretRestoresTheScopeAfterAFailureInAFor(t *testing.T) {
 	var stdout bytes.Buffer
-	interpreter := eval.NewInterpreter(&stdout)
+	interpreter := newInterpreter(&stdout)
 	failing := parseProgram(t, `var i = "global"; for (var i = "local"; ; ) -nil;`)
 	reading := parseProgram(t, "print i;")
 
@@ -610,5 +624,82 @@ func TestInterpretRestoresTheScopeAfterAFailureInAFor(t *testing.T) {
 	}
 	if got := stdout.String(); got != "global\n" {
 		t.Errorf("second program printed %q, want %q", got, "global\n")
+	}
+}
+
+// clockFunction looks the global clock up and returns it as a Callable, with the
+// interpreter that owns it. The clock is reached through the variable, as a Lox
+// program would; calls from source come with evaluateCall (10.6).
+func clockFunction(t *testing.T, now func() time.Time) (eval.Callable, *eval.Interpreter) {
+	t.Helper()
+	interpreter := eval.NewInterpreter(io.Discard, now)
+	name := token.Token{Type: token.Identifier, Lexeme: "clock", Line: 1, Column: 1}
+	value, err := interpreter.Evaluate(&ast.Variable{Name: name})
+	if err != nil {
+		t.Fatalf("looking up clock failed: %v", err)
+	}
+	callable, ok := value.(eval.Callable)
+	if !ok {
+		t.Fatalf("clock is %T, want an eval.Callable", value)
+	}
+	return callable, interpreter
+}
+
+// Exercise 10.7 (D42). The reading comes from the injected clock, never from the
+// real time, so the expected values are exact.
+func TestClockReadsTheInjectedClock(t *testing.T) {
+	tests := []struct {
+		name string
+		now  time.Time
+		want float64
+	}{
+		{name: "given a clock at the Unix epoch, returns 0 seconds", now: time.Unix(0, 0), want: 0},
+		{name: "given a clock at 90 whole seconds, returns 90", now: time.Unix(90, 0), want: 90},
+		{name: "given a clock at 2.5 seconds, keeps the fraction", now: time.Unix(2, 500_000_000), want: 2.5},
+		{name: "given a clock before the epoch, returns a negative number", now: time.Unix(-3, 0), want: -3},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clock, interpreter := clockFunction(t, stubClock(tt.now))
+
+			got, err := clock.Call(interpreter, nil)
+
+			if err != nil {
+				t.Fatalf("Call() error: %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("Call() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// Exercise 10.7. Each call asks the clock again; a function that read the time
+// once at start-up would make every measurement 0.
+func TestClockAsksTheClockOnEveryCall(t *testing.T) {
+	readings := []time.Time{time.Unix(1, 0), time.Unix(4, 0)}
+	next := 0
+	advancing := func() time.Time {
+		reading := readings[next]
+		next++
+		return reading
+	}
+	clock, interpreter := clockFunction(t, advancing)
+
+	first, _ := clock.Call(interpreter, nil)
+	second, _ := clock.Call(interpreter, nil)
+
+	if first != 1.0 || second != 4.0 {
+		t.Errorf("two calls returned %v and %v, want 1 and 4", first, second)
+	}
+}
+
+// Exercise 10.7. clock takes no arguments; evaluateCall enforces that.
+func TestClockTakesNoArguments(t *testing.T) {
+	clock, _ := clockFunction(t, stubClock(time.Unix(0, 0)))
+
+	if got := clock.Arity(); got != 0 {
+		t.Errorf("Arity() = %d, want 0", got)
 	}
 }

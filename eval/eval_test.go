@@ -72,7 +72,7 @@ const notNumbers = "Operands must be numbers."
 // evaluate runs one expression on an Interpreter. The expression tests never
 // print, so io.Discard is a dummy: it only satisfies the io.Writer parameter.
 func evaluate(expr ast.Expr) (any, error) {
-	return eval.NewInterpreter(io.Discard).Evaluate(expr)
+	return newInterpreter(io.Discard).Evaluate(expr)
 }
 
 func evaluateSource(t *testing.T, source string) (any, error) {
