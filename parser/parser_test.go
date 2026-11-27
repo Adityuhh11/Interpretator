@@ -740,3 +740,44 @@ func TestParseCallErrors(t *testing.T) {
 		{name: "given a call as assignment target, rejects it", source: "f(a, b) = 1;", want: "1:9 Error at '=': Invalid assignment target."},
 	})
 }
+
+// callWithArguments returns source for a call of f with count arguments, each
+// the number 1: "f(1, 1, 1)". Argument k (counting from 1) starts at column
+// 3 + 3*(k-1), because "f(" takes two columns and each "1, " takes three.
+func callWithArguments(count int) string {
+	return "f(" + strings.TrimSuffix(strings.Repeat("1, ", count), ", ") + ")"
+}
+
+// Exercise 10.4 (D43). The limit is reported, not thrown: the parser is still in
+// a valid state, so it keeps parsing and later mistakes are reported as well.
+func TestParseCallArgumentLimit(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{
+			name:   "given 256 arguments, reports the 256th",
+			source: callWithArguments(256) + ";",
+			want:   "1:768 Error at '1': Can't have more than 255 arguments.",
+		},
+		{
+			name:   "given 257 arguments, reports every argument over the limit",
+			source: callWithArguments(257) + ";",
+			want:   "1:768 Error at '1': Can't have more than 255 arguments.\n1:771 Error at '1': Can't have more than 255 arguments.",
+		},
+		{
+			name:   "given too many arguments and a later mistake, reports both",
+			source: callWithArguments(256) + ";\nprint;",
+			want:   "1:768 Error at '1': Can't have more than 255 arguments.\n2:6 Error at ';': Expect expression.",
+		},
+	})
+}
+
+// Exercise 10.4. 255 is the largest allowed count.
+func TestParseCallAtTheArgumentLimit(t *testing.T) {
+	statements, err := parseSource(t, callWithArguments(255)+";")
+	if err != nil {
+		t.Fatalf("Parse with 255 arguments error: %v", err)
+	}
+	call := statements[0].(*ast.ExpressionStmt).Expression.(*ast.Call)
+	if got := len(call.Arguments); got != 255 {
+		t.Errorf("len(Arguments) = %d, want 255", got)
+	}
+}

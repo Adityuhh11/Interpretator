@@ -9,6 +9,11 @@ import (
 	"github.com/Adityuhh11/Interpretator/token"
 )
 
+// maxCallArguments is the most arguments a call may have. The limit comes from
+// the book, so that the bytecode interpreter later in it can keep an argument
+// count in one byte.
+const maxCallArguments = 255
+
 // Error is a syntax problem in the source program, reported as a value.
 type Error struct {
 	Token   token.Token
@@ -472,6 +477,14 @@ func (p *Parser) finishCall(callee ast.Expr) (ast.Expr, error) {
 	var arguments []ast.Expr
 	if !p.check(token.RightParen) {
 		for {
+			// Reported, not returned: the parser is not confused, only the program
+			// is over the limit, so parsing goes on and finds later mistakes too (D43).
+			if len(arguments) >= maxCallArguments {
+				p.syntaxErrors = append(p.syntaxErrors, &Error{
+					Token:   p.peek(),
+					Message: fmt.Sprintf("Can't have more than %d arguments.", maxCallArguments),
+				})
+			}
 			argument, err := p.expression()
 			if err != nil {
 				return nil, err
