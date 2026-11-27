@@ -45,6 +45,8 @@ func (i *Interpreter) Evaluate(expr ast.Expr) (any, error) {
 		return i.evaluateAssign(node)
 	case *ast.Logical:
 		return i.evaluateLogical(node)
+	case *ast.Call:
+		return i.evaluateCall(node)
 	default:
 		// Only a bug can reach this (a nil tree, or a node type without a case
 		// here), never the user's program. Same rule as ast.Print, ADR-005.
@@ -109,6 +111,61 @@ func (i *Interpreter) evaluateLogical(node *ast.Logical) (any, error) {
 	// Reached when the left value did not decide: or with a falsey left, and with
 	// a truthy left. The right side's value or error is then the whole result.
 	return i.Evaluate(node.Right)
+}
+
+// evaluateCall runs a call in a fixed order: the callee, then the arguments from
+// left to right, then the checks, then the call. An error in an earlier step wins
+// over a mistake in a later one, so "missing(-nil)" reports the undefined
+// callee. The checks come after the arguments because the book does it that way
+// (Scheme and C leave the order open, so a program must not depend on it).
+//
+// The checks and the depth limit are reported at the closing ")" (node.Paren).
+// The arity is checked here, once, and not inside every Callable, so no
+// implementation can forget it and Call may assume it gets exactly Arity()
+// arguments.
+func (i *Interpreter) evaluateCall(node *ast.Call) (any, error) {
+	callee, err := i.Evaluate(node.Callee)
+	if err != nil {
+		return nil, err
+	}
+
+	arguments, err := i.evaluateArguments(node.Arguments)
+	if err != nil {
+		return nil, err
+	}
+
+	function, isCallable := callee.(Callable)
+	if !isCallable {
+		return nil, &RuntimeError{Token: node.Paren, Message: "Can only call functions and classes."}
+	}
+	if len(arguments) != function.Arity() {
+		return nil, &RuntimeError{
+			Token:   node.Paren,
+			Message: fmt.Sprintf("Expected %d arguments but got %d.", function.Arity(), len(arguments)),
+		}
+	}
+	if i.callDepth >= maxCallDepth {
+		return nil, &RuntimeError{Token: node.Paren, Message: "Stack overflow."}
+	}
+	i.callDepth++
+	// Deferred so the count also goes back down when the call fails or returns.
+	defer func() { i.callDepth-- }()
+	return function.Call(i, arguments)
+}
+
+// evaluateArguments evaluates the argument expressions from left to right and
+// returns their values in the same order. It stops at the first error, so later
+// arguments are not evaluated.
+func (i *Interpreter) evaluateArguments(expressions []ast.Expr) ([]any, error) {
+	values := make([]any, 0, len(expressions))
+	for _, expression := range expressions {
+		value, err := i.Evaluate(expression)
+		if err != nil {
+			return nil, err
+		}
+		values = append(values, value)
+	}
+	return values, nil
 }
 
 func (i *Interpreter) evaluateUnary(node *ast.Unary) (any, error) {
@@ -267,7 +324,8 @@ func (i *Interpreter) evaluateBinary(node *ast.Binary) (any, error) {
 }
 
 // Stringify returns the text a Lox user sees for a value: nil as "nil", strings
-// without quotes, and numbers without a trailing ".0".
+// without quotes, numbers without a trailing ".0", and functions as "<fn name>"
+// or "<native fn>".
 func Stringify(value any) string {
 	switch typed := value.(type) {
 	case nil:
@@ -280,6 +338,8 @@ func Stringify(value any) string {
 		// 'f' never uses an exponent (fmt would print 1234567 as 1.234567e+06) and
 		// -1 keeps the fewest digits that read back as the same number (D22).
 		return strconv.FormatFloat(typed, 'f', -1, 64)
+	case Callable:
+		return typed.String()
 	default:
 		// Only a bug can hand over another Go type; Evaluate never produces one.
 		panic(fmt.Sprintf("eval.Stringify: unsupported value %T", value))

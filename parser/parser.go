@@ -9,6 +9,15 @@ import (
 	"github.com/Adityuhh11/Interpretator/token"
 )
 
+// maxCallArguments is the most arguments a call may have. The limit comes from
+// the book, so that the bytecode interpreter later in it can keep an argument
+// count in one byte.
+const maxCallArguments = 255
+
+// maxParameters is the most parameters a function may declare. It equals
+// maxCallArguments because a call must be able to pass one argument for each.
+const maxParameters = maxCallArguments
+
 // Error is a syntax problem in the source program, reported as a value.
 type Error struct {
 	Token   token.Token
@@ -57,9 +66,12 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 // the next-higher one, so higher precedence ends up deeper in the tree.
 //
 //	program     → declaration* EOF
-//	declaration → varDecl | statement
+//	declaration → funDecl | varDecl | statement
+//	funDecl     → "fun" IDENTIFIER "(" parameters? ")" block
+//	parameters  → IDENTIFIER ( "," IDENTIFIER )*
 //	varDecl     → "var" IDENTIFIER ( "=" expression )? ";"
-//	statement   → exprStmt | forStmt | ifStmt | printStmt | whileStmt | block
+//	statement   → exprStmt | forStmt | ifStmt | printStmt | returnStmt | whileStmt
+//	              | block
 //	forStmt     → "for" "(" ( varDecl | exprStmt | ";" )
 //	              expression? ";" expression? ")" statement
 //	ifStmt      → "if" "(" expression ")" statement ( "else" statement )?
@@ -67,6 +79,7 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 //	block       → "{" declaration* "}"
 //	exprStmt    → expression ";"
 //	printStmt   → "print" expression ";"
+//	returnStmt  → "return" expression? ";"
 //	expression  → assignment
 //	assignment  → IDENTIFIER "=" assignment | logic_or
 //	logic_or    → logic_and ( "or" logic_and )*
@@ -75,7 +88,9 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 //	comparison  → term ( ( ">" | ">=" | "<" | "<=" ) term )*
 //	term        → factor ( ( "-" | "+" ) factor )*
 //	factor      → unary ( ( "/" | "*" ) unary )*
-//	unary       → ( "!" | "-" ) unary | primary
+//	unary       → ( "!" | "-" ) unary | call
+//	call        → primary ( "(" arguments? ")" )*
+//	arguments   → expression ( "," expression )*
 //	primary     → NUMBER | STRING | "true" | "false" | "nil" | IDENTIFIER
 //	              | "(" expression ")"
 //
@@ -90,7 +105,9 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 // is false when the declaration was dropped because of an error.
 func (p *Parser) declaration() (statement ast.Stmt, ok bool) {
 	var err error
-	if p.match(token.Var) {
+	if p.match(token.Fun) {
+		statement, err = p.functionDeclaration()
+	} else if p.match(token.Var) {
 		statement, err = p.varDeclaration()
 	} else {
 		statement, err = p.statement()
@@ -122,6 +139,73 @@ func (p *Parser) synchronize() {
 	}
 }
 
+// functionDeclaration parses the rest of a function after its "fun" token. The
+// body goes through block, which also reads the closing "}"; the "{" is consumed
+// here first so a missing one gets its own message instead of "Expect
+// expression.". A function is a declaration and not a statement, so "if (a) fun
+// f() {}" is a syntax error, like the same position for var.
+func (p *Parser) functionDeclaration() (ast.Stmt, error) {
+	name, err := p.consume(token.Identifier, "Expect function name.")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.LeftParen, "Expect '(' after function name."); err != nil {
+		return nil, err
+	}
+	params, err := p.parameters()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.RightParen, "Expect ')' after parameters."); err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.LeftBrace, "Expect '{' before function body."); err != nil {
+		return nil, err
+	}
+	body, err := p.block()
+	if err != nil {
+		return nil, err
+	}
+	return &ast.FunctionStmt{Name: name, Params: params, Body: body}, nil
+}
+
+// reportIfAtLimit records an error when count items have already been parsed and
+// another one starts at the next token, which is the one over the limit. noun
+// names the items in the message ("arguments", "parameters"). The error is
+// recorded, not returned: the parser is not confused, only the program is over
+// the limit, so parsing goes on and finds later mistakes too (D43).
+func (p *Parser) reportIfAtLimit(count, limit int, noun string) {
+	if count < limit {
+		return
+	}
+	p.syntaxErrors = append(p.syntaxErrors, &Error{
+		Token:   p.peek(),
+		Message: fmt.Sprintf("Can't have more than %d %s.", limit, noun),
+	})
+}
+
+// parameters parses the comma-separated names between the parentheses of a
+// function, up to but not including the ")". An empty list returns nil. The
+// loop has the same shape as the one in finishCall.
+func (p *Parser) parameters() ([]token.Token, error) {
+	var params []token.Token
+	if p.check(token.RightParen) {
+		return nil, nil
+	}
+	for {
+		p.reportIfAtLimit(len(params), maxParameters, "parameters")
+		param, err := p.consume(token.Identifier, "Expect parameter name.")
+		if err != nil {
+			return nil, err
+		}
+		params = append(params, param)
+		if !p.match(token.Comma) {
+			break
+		}
+	}
+	return params, nil
+}
+
 func (p *Parser) varDeclaration() (ast.Stmt, error) {
 	name, err := p.consume(token.Identifier, "Expect variable name.")
 	if err != nil {
@@ -150,6 +234,9 @@ func (p *Parser) statement() (ast.Stmt, error) {
 	}
 	if p.match(token.Print) {
 		return p.printStatement()
+	}
+	if p.match(token.Return) {
+		return p.returnStatement()
 	}
 	if p.match(token.While) {
 		return p.whileStatement()
@@ -321,6 +408,27 @@ func (p *Parser) printStatement() (ast.Stmt, error) {
 	return &ast.PrintStmt{Expression: value}, nil
 }
 
+// returnStatement parses the rest of a return after its "return" token. A ";"
+// right after the keyword means there is no value: ";" cannot start an
+// expression, so the check is unambiguous. The keyword token is kept so a
+// runtime error about the return can point at it.
+func (p *Parser) returnStatement() (ast.Stmt, error) {
+	keyword := p.previous()
+	// Stays the nil interface for a bare "return;": ReturnStmt relies on it.
+	var value ast.Expr
+	if !p.check(token.Semicolon) {
+		var err error
+		value, err = p.expression()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if _, err := p.consume(token.Semicolon, "Expect ';' after return value."); err != nil {
+		return nil, err
+	}
+	return &ast.ReturnStmt{Keyword: keyword, Value: value}, nil
+}
+
 func (p *Parser) expressionStatement() (ast.Stmt, error) {
 	expr, err := p.expressionThenSemicolon("Expect ';' after expression.")
 	if err != nil {
@@ -442,7 +550,52 @@ func (p *Parser) unary() (ast.Expr, error) {
 		}
 		return &ast.Unary{Operator: operator, Right: right}, nil
 	}
-	return p.primary()
+	return p.call()
+}
+
+// call parses a primary followed by any number of "(...)" suffixes. The callee
+// is any expression, so each suffix wraps everything parsed so far: f(1)(2) is a
+// call whose callee is the call f(1). The loop (not recursion) nests to the
+// left, like the binary operators. Binding tighter than unary comes from unary
+// calling call instead of primary.
+func (p *Parser) call() (ast.Expr, error) {
+	expr, err := p.primary()
+	if err != nil {
+		return nil, err
+	}
+	for p.match(token.LeftParen) {
+		expr, err = p.finishCall(expr)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return expr, nil
+}
+
+// finishCall parses the arguments after an already consumed "(" up to the
+// closing ")". The ")" is kept on the node: it is where runtime errors about the
+// call are reported. Go has no do-while, so the loop runs the body first and
+// stops when no "," follows.
+func (p *Parser) finishCall(callee ast.Expr) (ast.Expr, error) {
+	var arguments []ast.Expr
+	if !p.check(token.RightParen) {
+		for {
+			p.reportIfAtLimit(len(arguments), maxCallArguments, "arguments")
+			argument, err := p.expression()
+			if err != nil {
+				return nil, err
+			}
+			arguments = append(arguments, argument)
+			if !p.match(token.Comma) {
+				break
+			}
+		}
+	}
+	paren, err := p.consume(token.RightParen, "Expect ')' after arguments.")
+	if err != nil {
+		return nil, err
+	}
+	return &ast.Call{Callee: callee, Paren: paren, Arguments: arguments}, nil
 }
 
 func (p *Parser) peek() token.Token {

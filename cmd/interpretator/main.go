@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/Adityuhh11/Interpretator/eval"
 	"github.com/Adityuhh11/Interpretator/parser"
@@ -53,7 +54,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitDataError
 	}
 
-	if err := eval.NewInterpreter(stdout).Interpret(statements); err != nil {
+	if err := eval.NewInterpreter(stdout, time.Now).Interpret(statements); err != nil {
 		// A *eval.RuntimeError or a failed write to stdout (D31); both mean exit 70.
 		fmt.Fprintln(stderr, err)
 		return exitRuntimeError

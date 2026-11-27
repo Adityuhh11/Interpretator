@@ -371,3 +371,122 @@ func TestPrintControlFlowStatements(t *testing.T) {
 		})
 	}
 }
+
+// Exercise 10.2
+func TestPrintCall(t *testing.T) {
+	paren := operator(token.RightParen, ")")
+	variableF := &ast.Variable{Name: identifier("f")}
+
+	tests := []struct {
+		name string
+		expr ast.Expr
+		want string
+	}{
+		{
+			name: "given a call without arguments, prints only the callee",
+			expr: &ast.Call{Callee: variableF, Paren: paren},
+			want: "(call f)",
+		},
+		{
+			name: "given a call with arguments, prints the callee then each argument in order",
+			expr: &ast.Call{Callee: variableF, Paren: paren, Arguments: []ast.Expr{number(1), number(2)}},
+			want: "(call f 1 2)",
+		},
+		{
+			name: "given a call whose callee is a call, nests it in the callee position",
+			expr: &ast.Call{
+				Callee:    &ast.Call{Callee: variableF, Paren: paren, Arguments: []ast.Expr{number(1)}},
+				Paren:     paren,
+				Arguments: []ast.Expr{number(2)},
+			},
+			want: "(call (call f 1) 2)",
+		},
+		{
+			name: "given a call as an argument, prints it inside the argument list",
+			expr: &ast.Call{Callee: variableF, Paren: paren, Arguments: []ast.Expr{&ast.Call{Callee: variableF, Paren: paren}}},
+			want: "(call f (call f))",
+		},
+		{
+			name: "given a compound argument, prints it with Print in its own parentheses",
+			expr: &ast.Call{
+				Callee:    variableF,
+				Paren:     paren,
+				Arguments: []ast.Expr{&ast.Binary{Left: number(1), Operator: operator(token.Plus, "+"), Right: number(2)}},
+			},
+			want: "(call f (+ 1 2))",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ast.Print(tt.expr); got != tt.want {
+				t.Errorf("Print = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// Exercise 10.2
+func TestPrintFunctionAndReturnStatements(t *testing.T) {
+	printA := &ast.PrintStmt{Expression: &ast.Variable{Name: identifier("a")}}
+
+	tests := []struct {
+		name string
+		stmt ast.Stmt
+		want string
+	}{
+		{
+			name: "given a function without parameters and body, prints empty parentheses",
+			stmt: &ast.FunctionStmt{Name: identifier("f")},
+			want: "(fun f ())",
+		},
+		{
+			name: "given parameters, prints their names in order inside one pair of parentheses",
+			stmt: &ast.FunctionStmt{Name: identifier("add"), Params: []token.Token{identifier("a"), identifier("b")}},
+			want: "(fun add (a b))",
+		},
+		{
+			name: "given a body, prints each statement after the parameters",
+			stmt: &ast.FunctionStmt{
+				Name:   identifier("show"),
+				Params: []token.Token{identifier("a")},
+				Body:   []ast.Stmt{printA, printA},
+			},
+			want: "(fun show (a) (print a) (print a))",
+		},
+		{
+			name: "given a function inside a function, nests it in the body",
+			stmt: &ast.FunctionStmt{
+				Name: identifier("outer"),
+				Body: []ast.Stmt{&ast.FunctionStmt{Name: identifier("inner"), Body: []ast.Stmt{printA}}},
+			},
+			want: "(fun outer () (fun inner () (print a)))",
+		},
+		{
+			name: "given a return without a value, prints no operand",
+			stmt: &ast.ReturnStmt{Keyword: identifier("return")},
+			want: "(return)",
+		},
+		{
+			name: "given a return with a value, prints the value",
+			stmt: &ast.ReturnStmt{Keyword: identifier("return"), Value: number(1)},
+			want: "(return 1)",
+		},
+		{
+			name: "given a return of a call, prints the call as the value",
+			stmt: &ast.ReturnStmt{
+				Keyword: identifier("return"),
+				Value:   &ast.Call{Callee: &ast.Variable{Name: identifier("f")}, Paren: operator(token.RightParen, ")")},
+			},
+			want: "(return (call f))",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ast.PrintStatement(tt.stmt); got != tt.want {
+				t.Errorf("PrintStatement = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

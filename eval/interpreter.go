@@ -1,8 +1,10 @@
 package eval
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/Adityuhh11/Interpretator/ast"
 )
@@ -13,19 +15,54 @@ import (
 type Interpreter struct {
 	stdout      io.Writer
 	environment *Environment
+	// callDepth is the number of calls that are running right now. It is mutable
+	// state like environment, and for the same reason it lives on the interpreter
+	// (D28): evaluateCall changes it on the way in and back on the way out.
+	callDepth int
 }
 
+// maxCallDepth is the most calls that may be running at once. Every Lox call
+// uses several Go stack frames, and a Go program that runs out of stack ends
+// with a fatal error that cannot be recovered, so a runaway recursion has to
+// become a runtime error before that happens (D41). 1000 is far below the Go
+// limit and far above what a sensible program needs.
+const maxCallDepth = 1000
+
 // NewInterpreter returns an Interpreter that prints to stdout and starts with
-// no variables.
-func NewInterpreter(stdout io.Writer) *Interpreter {
-	return &Interpreter{stdout: stdout, environment: NewEnvironment()}
+// one variable: clock, a native function that reads now. The clock is a
+// parameter so a test can hand in a fixed time and a run of the real binary can
+// hand in time.Now (D42); nothing in the interpreter calls time.Now itself.
+func NewInterpreter(stdout io.Writer, now func() time.Time) *Interpreter {
+	globals := NewEnvironment()
+	globals.Define("clock", newClock(now))
+	return &Interpreter{stdout: stdout, environment: globals}
+}
+
+// newClock is the native behind clock(): the time as seconds since the Unix
+// epoch, with the fraction, so a Lox program can measure how long something
+// took by subtracting two readings. Dividing by time.Second (one second as a
+// number of nanoseconds) turns nanoseconds into seconds without a magic 1e9.
+func newClock(now func() time.Time) *NativeFunction {
+	return NewNativeFunction(0, func([]any) (any, error) {
+		return float64(now().UnixNano()) / float64(time.Second), nil
+	})
 }
 
 // Interpret runs statements in order and stops at the first failure. What was
 // printed before the failure stays printed. The error is a *RuntimeError, or the
 // write error from stdout wrapped with %w (D31).
+//
+// A *returnSignal that reaches this point was not caught by any function, so the
+// program wrote "return" outside one. It becomes a *RuntimeError at the "return"
+// keyword (D40). This is a stand-in: chapter 11's resolver rejects it before the
+// program runs, and this conversion goes away.
 func (i *Interpreter) Interpret(statements []ast.Stmt) error {
-	return i.executeAll(statements)
+	err := i.executeAll(statements)
+	var stray *returnSignal
+	if errors.As(err, &stray) {
+		return &RuntimeError{Token: stray.keyword, Message: stray.Error()}
+	}
+	return err
 }
 
 func (i *Interpreter) executeAll(statements []ast.Stmt) error {
@@ -115,6 +152,23 @@ func (i *Interpreter) executeWhile(node *ast.WhileStmt) error {
 	}
 }
 
+// executeReturn evaluates the value, if there is one, and hands it up as a
+// *returnSignal. A bare "return;" returns nil, the same as falling off the end of
+// the body. A failing value is an ordinary error and no signal is sent.
+func (i *Interpreter) executeReturn(node *ast.ReturnStmt) error {
+	// Without a value the result stays nil, which is also what a function that
+	// never returns gives.
+	var value any
+	if node.Value != nil {
+		var err error
+		value, err = i.Evaluate(node.Value)
+		if err != nil {
+			return err
+		}
+	}
+	return &returnSignal{keyword: node.Keyword, value: value}
+}
+
 func (i *Interpreter) execute(statement ast.Stmt) error {
 	switch node := statement.(type) {
 	case *ast.ExpressionStmt:
@@ -131,6 +185,14 @@ func (i *Interpreter) execute(statement ast.Stmt) error {
 		return i.executeIf(node)
 	case *ast.WhileStmt:
 		return i.executeWhile(node)
+	case *ast.ReturnStmt:
+		return i.executeReturn(node)
+	case *ast.FunctionStmt:
+		// Only the function value is made here; the body runs at each call. The
+		// name is defined in the current scope, so a function declared in a block
+		// belongs to that block, and the function keeps that scope as its closure.
+		i.environment.Define(node.Name.Lexeme, newFunction(node, i.environment))
+		return nil
 	default:
 		// Only a bug can reach this, never the user's program. See ADR-005.
 		panic(fmt.Sprintf("eval.Interpreter.execute: unknown statement %T", statement))

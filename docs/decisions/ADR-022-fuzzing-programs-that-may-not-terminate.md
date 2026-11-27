@@ -44,3 +44,13 @@ that hangs on such an input finds nothing and blocks the fuzzer.
 SE_10 — non-terminating and non-deterministic tests; a fuzz target must always
 finish. SE_03 — Turing-completeness and the halting problem, the chapter's
 opening point.
+
+## Update 2026-11-27
+
+Chapter 10 added `fun`, and with it recursion. ADR-025 adds a call depth limit, so
+endless recursion is now a runtime error. The depth limit does not bound time, so
+the filter was extended: `containsLoop` became `mayNotTerminate` and also skips
+programs with `fun`. Without `while`, `for` and `fun` a program can only call
+`clock` or something that is not callable, so it always stops. Two 25-second
+runs after the change: about 5.2 million executions of `FuzzInterpret` and 6.9
+million of `FuzzParse`, no failure.

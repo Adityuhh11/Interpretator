@@ -55,6 +55,17 @@ type Logical struct {
 	Right    Expr
 }
 
+// Call is "callee(arguments)", for example f(1, 2) or makeCounter()(). Callee is
+// any expression, not just a name, because it only has to evaluate to something
+// callable. Paren is the closing ")": runtime errors about the call are reported
+// at it, since a callee can span several lines and the ")" is where the call
+// happens. Arguments is empty (possibly nil) for a call like f().
+type Call struct {
+	Callee    Expr
+	Paren     token.Token
+	Arguments []Expr
+}
+
 func (*Binary) exprNode()   {}
 func (*Grouping) exprNode() {}
 func (*Literal) exprNode()  {}
@@ -62,6 +73,7 @@ func (*Unary) exprNode()    {}
 func (*Variable) exprNode() {}
 func (*Assign) exprNode()   {}
 func (*Logical) exprNode()  {}
+func (*Call) exprNode()     {}
 
 // Compile-time checks that every node is an Expr.
 var (
@@ -72,4 +84,5 @@ var (
 	_ Expr = (*Variable)(nil)
 	_ Expr = (*Assign)(nil)
 	_ Expr = (*Logical)(nil)
+	_ Expr = (*Call)(nil)
 )
