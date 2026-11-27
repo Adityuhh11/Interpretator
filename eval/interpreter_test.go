@@ -1166,3 +1166,22 @@ func TestInterpretGlobalsAreLateBoundAndLocalsAreNot(t *testing.T) {
 		},
 	})
 }
+
+// Exercise 11.10 (review). Interpret adds the new depths to the ones it has, it
+// does not replace them. The function f is made by the first program and called
+// by the second: its "a" is a local, and its depth is only in the first program's
+// table. Without the merge the call would look "a" up as a global and fail.
+func TestInterpretKeepsTheDepthsOfAnEarlierProgram(t *testing.T) {
+	var stdout bytes.Buffer
+	interpreter := newInterpreter(&stdout)
+
+	first := interpret(t, interpreter, "var g; { var a = 1; fun f() { return a; } g = f; }")
+	second := interpret(t, interpreter, "print g();")
+
+	if first != nil || second != nil {
+		t.Fatalf("Interpret errors = %v and %v, want nil and nil", first, second)
+	}
+	if got, want := stdout.String(), "1\n"; got != want {
+		t.Errorf("second program printed %q, want %q", got, want)
+	}
+}
