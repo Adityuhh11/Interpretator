@@ -836,3 +836,25 @@ func TestInterpretRestoresTheScopeAfterAFailureInACall(t *testing.T) {
 		t.Errorf("second program printed %q, want %q", got, "global\n")
 	}
 }
+
+// Exercise 10.12 (D39). return unwinds out of every statement it is nested in, up
+// to the call that is running the function.
+func TestInterpretReturn(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a value, the call has that value", source: "fun f() { return 1; } print f();", wantOutput: "1\n"},
+		{name: "given a compound value, evaluates it first", source: "fun f(a) { return a * 2; } print f(4);", wantOutput: "8\n"},
+		{name: "given no value, the call is nil", source: "fun f() { return; } print f();", wantOutput: "nil\n"},
+		{name: "given an explicit nil, the call is nil", source: "fun f() { return nil; } print f();", wantOutput: "nil\n"},
+		{name: "given statements after the return, does not run them", source: "fun f() { print 1; return 2; print 3; } print f();", wantOutput: "1\n2\n"},
+		{name: "given a return in an if, leaves the function from the branch", source: `fun f(n) { if (n > 0) return "pos"; return "non"; } print f(1); print f(0);`, wantOutput: "pos\nnon\n"},
+		{name: "given a return in a nested block, leaves every block", source: `fun f() { { { return "deep"; } } } print f();`, wantOutput: "deep\n"},
+		{name: "given a return in a while, leaves the loop and the function (the book's example)", source: "fun count(n) { while (n < 100) { if (n == 3) return n; print n; n = n + 1; } } print count(1);", wantOutput: "1\n2\n3\n"},
+		{name: "given a return in a for, leaves the loop", source: "fun f() { for (var i = 0; i < 10; i = i + 1) { if (i == 2) return i; } } print f();", wantOutput: "2\n"},
+		{name: "given the book's fib, returns the right numbers", source: "fun fib(n) { if (n <= 1) return n; return fib(n - 2) + fib(n - 1); } print fib(10);", wantOutput: "55\n"},
+		{name: "given a call as the returned value, returns its result", source: "fun id(x) { return x; } fun f() { return id(7); } print f();", wantOutput: "7\n"},
+		{name: "given a function as the returned value, returns the function", source: "fun f() { fun g() {} return g; } print f();", wantOutput: "<fn g>\n"},
+		{name: "given a return in the inner call, ends only the inner call", source: `fun inner() { return 1; } fun outer() { inner(); print "after"; return 2; } print outer();`, wantOutput: "after\n2\n"},
+		{name: "given a return from a nested block, puts the caller's scope back", source: `var a = "global"; fun f() { { var a = "local"; return a; } } print f(); print a;`, wantOutput: "local\nglobal\n"},
+		{name: "given a failing return value, reports the error and does not return", source: "fun f() { return -nil; } f();", wantError: "1:18 Runtime error at '-': Operand must be a number."},
+	})
+}

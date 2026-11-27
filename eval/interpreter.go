@@ -135,6 +135,23 @@ func (i *Interpreter) executeWhile(node *ast.WhileStmt) error {
 	}
 }
 
+// executeReturn evaluates the value, if there is one, and hands it up as a
+// *returnSignal. A bare "return;" returns nil, the same as falling off the end of
+// the body. A failing value is an ordinary error and no signal is sent.
+func (i *Interpreter) executeReturn(node *ast.ReturnStmt) error {
+	// Without a value the result stays nil, which is also what a function that
+	// never returns gives.
+	var value any
+	if node.Value != nil {
+		var err error
+		value, err = i.Evaluate(node.Value)
+		if err != nil {
+			return err
+		}
+	}
+	return &returnSignal{keyword: node.Keyword, value: value}
+}
+
 func (i *Interpreter) execute(statement ast.Stmt) error {
 	switch node := statement.(type) {
 	case *ast.ExpressionStmt:
@@ -151,6 +168,8 @@ func (i *Interpreter) execute(statement ast.Stmt) error {
 		return i.executeIf(node)
 	case *ast.WhileStmt:
 		return i.executeWhile(node)
+	case *ast.ReturnStmt:
+		return i.executeReturn(node)
 	case *ast.FunctionStmt:
 		// Only the function value is made here; the body runs at each call. The
 		// name is defined in the current scope, so a function declared in a block

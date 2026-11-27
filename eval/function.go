@@ -1,6 +1,10 @@
 package eval
 
-import "github.com/Adityuhh11/Interpretator/ast"
+import (
+	"errors"
+
+	"github.com/Adityuhh11/Interpretator/ast"
+)
 
 // Function is a function declared in the Lox program: a Callable that wraps the
 // syntax node it came from. The node (package ast) stays pure data, and this type
@@ -32,16 +36,20 @@ func (f *Function) Arity() int {
 // a replaces it, as redeclaring does anywhere else (D30).
 //
 // evaluateCall has already checked the count, so arguments has exactly one
-// value per parameter. Without return (10.12) every call gives nil.
+// value per parameter. A return statement in the body arrives here as a
+// *returnSignal error and becomes the call's value (D39); a body that ends
+// without one gives nil.
 func (f *Function) Call(interpreter *Interpreter, arguments []any) (any, error) {
 	environment := NewEnclosedEnvironment(interpreter.globals)
 	for index, parameter := range f.declaration.Params {
 		environment.Define(parameter.Lexeme, arguments[index])
 	}
-	if err := interpreter.executeBlock(f.declaration.Body, environment); err != nil {
-		return nil, err
+	err := interpreter.executeBlock(f.declaration.Body, environment)
+	var returned *returnSignal
+	if errors.As(err, &returned) {
+		return returned.value, nil
 	}
-	return nil, nil
+	return nil, err
 }
 
 // String is what print shows for a function: its name, so "print f;" gives
