@@ -1030,3 +1030,65 @@ func TestInterpretKnownScopingLeakOfClosures(t *testing.T) {
 		},
 	})
 }
+
+// Exercise 10.17. Functions are values like numbers: they can be compared,
+// stored, reassigned and tested for truth. Equality is identity (D38): a
+// function equals only itself, and each execution of a declaration makes a new
+// function.
+func TestInterpretFunctionValues(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a function compared with itself, is equal", source: "fun f() {} print f == f;", wantOutput: "true\n"},
+		{name: "given two different functions, is not equal", source: "fun f() {} fun g() {} print f == g;", wantOutput: "false\n"},
+		{name: "given a function and a copy in a variable, is equal", source: "fun f() {} var g = f; print f == g;", wantOutput: "true\n"},
+		{name: "given a name declared again, the old function is not equal to the new one", source: "fun f() {} var old = f; fun f() {} print old == f;", wantOutput: "false\n"},
+		{name: "given the same declaration run twice, makes two different functions", source: "fun make() { fun inner() {} return inner; } print make() == make();", wantOutput: "false\n"},
+		{name: "given a function and a number, is not equal", source: "fun f() {} print f == 1;", wantOutput: "false\n"},
+		{name: "given a function and nil, is different", source: "fun f() {} print f != nil;", wantOutput: "true\n"},
+		{name: "given a native and a declared function, is not equal", source: "fun f() {} print clock == f;", wantOutput: "false\n"},
+		{name: "given a native compared with itself, is equal", source: "print clock == clock;", wantOutput: "true\n"},
+		{name: "given a function as a condition, is truthy", source: `fun f() {} if (f) print "yes";`, wantOutput: "yes\n"},
+		{name: "given a function in arithmetic, reports it at the operator", source: "fun f() {} print f + 1;", wantError: "1:20 Runtime error at '+': Operands must be two numbers or two strings."},
+		{name: "given the function name assigned something else, calls the new value", source: "fun f() { print 1; } f = nil; f();", wantError: "1:33 Runtime error at ')': Can only call functions and classes."},
+		{name: "given the function name assigned another function, calls that one", source: `fun f() { print "f"; } fun g() { print "g"; } f = g; f();`, wantOutput: "g\n"},
+	})
+}
+
+// Exercise 10.17. A function can take functions and give functions back, because
+// they are ordinary values and a callee is any expression.
+func TestInterpretHigherOrderFunctions(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a function applied twice, feeds the first result to the second call", source: "fun twice(fn, x) { return fn(fn(x)); } fun inc(n) { return n + 1; } print twice(inc, 5);", wantOutput: "7\n"},
+		{name: "given a call on the result of a call, calls the returned function", source: "fun adder(a) { fun add(b) { return a + b; } return add; } print adder(1)(2);", wantOutput: "3\n"},
+		{name: "given two functions composed, applies the right one first", source: "fun compose(f, g) { fun h(x) { return f(g(x)); } return h; } fun inc(n) { return n + 1; } fun dbl(n) { return n * 2; } print compose(inc, dbl)(5);", wantOutput: "11\n"},
+		{name: "given a native returned from a function, calls it", source: "fun f() { return clock; } print f()();", wantOutput: "0\n"},
+		{name: "given mutual recursion, each function finds the other at call time", source: "fun isEven(n) { if (n == 0) return true; return isOdd(n - 1); } fun isOdd(n) { if (n == 0) return false; return isEven(n - 1); } print isEven(10); print isOdd(7);", wantOutput: "true\ntrue\n"},
+	})
+}
+
+// Exercise 10.17. say prints its argument, so the output shows the order in which
+// the interpreter evaluated the parts of a call.
+func TestInterpretCallOrderWithSideEffects(t *testing.T) {
+	const say = `fun say(x) { print x; return x; } `
+	assertPrograms(t, []programCase{
+		{name: "given three arguments with side effects, evaluates them left to right", source: say + "fun f(a, b, c) {} f(say(1), say(2), say(3));", wantOutput: "1\n2\n3\n"},
+		{name: "given a callee that is itself a call, evaluates it before the arguments", source: say + `fun getF() { print "callee"; fun f(a) {} return f; } getF()(say("arg"));`, wantOutput: "callee\narg\n"},
+		{
+			name:       "given the wrong number of arguments, has already evaluated them all",
+			source:     say + `fun f(a) {} f(say("x"), say("y"));`,
+			wantOutput: "x\ny\n",
+			wantError:  "1:67 Runtime error at ')': Expected 1 arguments but got 2.",
+		},
+	})
+}
+
+// Exercise 10.17 (challenge 3). The parameters and the body's variables share ONE
+// scope, so declaring a variable with a parameter's name is not an error: it
+// replaces the parameter (D30). The initializer is evaluated before the name is
+// redefined, so it still reads the parameter.
+func TestInterpretParameterAndLocalShareAScope(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a local with a parameter's name, the local replaces it", source: `fun scope(a) { var a = "local"; print a; } scope("param");`, wantOutput: "local\n"},
+		{name: "given a local whose initializer reads the parameter, reads the parameter", source: "fun scope(a) { var a = a + 1; print a; } scope(1);", wantOutput: "2\n"},
+		{name: "given a block in the body, a variable there shadows the parameter only inside the block", source: `fun scope(a) { { var a = "inner"; print a; } print a; } scope("param");`, wantOutput: "inner\nparam\n"},
+	})
+}
