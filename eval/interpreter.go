@@ -1,7 +1,6 @@
 package eval
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -66,18 +65,12 @@ func newClock(now func() time.Time) *NativeFunction {
 // runs it. The keys are node pointers, so two programs never collide. Without
 // it every variable would be looked up as a global.
 //
-// A *returnSignal that reaches this point was not caught by any function, so the
-// program wrote "return" outside one. It becomes a *RuntimeError at the "return"
-// keyword (D40). This is a stand-in: chapter 11's resolver rejects it before the
-// program runs, and this conversion goes away.
+// A "return" outside every function is rejected by the resolver, so it never
+// gets here; if a caller skips the resolver, the *returnSignal comes back as the
+// error.
 func (i *Interpreter) Interpret(statements []ast.Stmt, locals map[ast.Expr]int) error {
 	maps.Copy(i.locals, locals)
-	err := i.executeAll(statements)
-	var stray *returnSignal
-	if errors.As(err, &stray) {
-		return &RuntimeError{Token: stray.keyword, Message: stray.Error()}
-	}
-	return err
+	return i.executeAll(statements)
 }
 
 func (i *Interpreter) executeAll(statements []ast.Stmt) error {
@@ -181,7 +174,7 @@ func (i *Interpreter) executeReturn(node *ast.ReturnStmt) error {
 			return err
 		}
 	}
-	return &returnSignal{keyword: node.Keyword, value: value}
+	return &returnSignal{value: value}
 }
 
 func (i *Interpreter) execute(statement ast.Stmt) error {

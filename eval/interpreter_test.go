@@ -1045,3 +1045,24 @@ func TestInterpretBlockInAFunctionShadowsTheParameter(t *testing.T) {
 		{name: "given a block in the body, a variable there shadows the parameter only inside the block", source: `fun scope(a) { { var a = "inner"; print a; } print a; } scope("param");`, wantOutput: "inner\nparam\n"},
 	})
 }
+
+// Exercise 11.11 (D40 is gone, D51). A return outside every function never gets
+// this far: the resolver rejects it first. If a caller skips the resolver, the
+// signal comes back as an ordinary error and stays distinguishable from a
+// *RuntimeError, instead of being turned into a user-facing runtime error.
+func TestInterpretReturnThatTheResolverDidNotReject(t *testing.T) {
+	statements := parseProgram(t, "return 1;")
+
+	err := newInterpreter(io.Discard).Interpret(statements, nil)
+
+	if err == nil {
+		t.Fatal("Interpret error = nil, want the return signal")
+	}
+	if _, isRuntimeError := errors.AsType[*eval.RuntimeError](err); isRuntimeError {
+		t.Errorf("Interpret error = %v, want something that is not a *eval.RuntimeError", err)
+	}
+	const want = "return outside a function: the resolver should have rejected it"
+	if err.Error() != want {
+		t.Errorf("Interpret error = %q, want %q", err.Error(), want)
+	}
+}
