@@ -137,6 +137,7 @@ func TestResolveFunctionDepth(t *testing.T) {
 		{name: "given a local of the enclosing block read in the body, depth counts the function scope", source: "{ var a; fun f() { a; } }", want: map[string]int{"1:20": 1}},
 		{name: "given a parameter with the name of an outer local, the use refers to the parameter", source: "{ var a; { fun f(a) { a; } } }", want: map[string]int{"1:23": 0}},
 		{name: "given a local function that calls itself, finds its own name one scope out", source: "{ fun f() { f(); } }", want: map[string]int{"1:13": 1}},
+		{name: "given a use in a return value, is recorded", source: "{ var a; fun f() { return a; } }", want: map[string]int{"1:27": 1}},
 		{name: "given a global read in a global function, records nothing", source: "var a; fun f() { a; }", want: map[string]int{}},
 		{name: "given a parameter name used after the function, refers to the global", source: "fun f(a) {} { a; }", want: map[string]int{}},
 	})
@@ -222,6 +223,27 @@ func TestResolveDuplicateNameInOneScope(t *testing.T) {
 		{name: "given two sibling blocks that use one name, is not an error", source: "{ { var a; } { var a; } }", wantError: ""},
 		{name: "given two functions with the same parameter name, is not an error", source: "fun f(a) {} fun g(a) {}", wantError: ""},
 		{name: "given a local with the name of a global, is not an error", source: "var a; { var a; }", wantError: ""},
+	})
+}
+
+// Exercise 11.8. A return outside every function has nowhere to return to, so it
+// is caught here, before the program runs, at the "return" keyword. Chapter 10
+// only found it at run time, when the statement was reached. The checks after a
+// function ends show that "inside a function" is put back when the body is left.
+func TestResolveReturnOutsideAFunction(t *testing.T) {
+	const message = "Can't return from top-level code."
+	assertErrors(t, []errorCase{
+		{name: "given a bare return at top level, reports it", source: "return;", wantError: "1:1 Error at 'return': " + message},
+		{name: "given a return with a value at top level, reports it", source: "return 1;", wantError: "1:1 Error at 'return': " + message},
+		{name: "given a return in a top-level block, reports it", source: "{ return; }", wantError: "1:3 Error at 'return': " + message},
+		{name: "given a return in a top-level if, reports it", source: "if (true) return;", wantError: "1:11 Error at 'return': " + message},
+		{name: "given a return in a top-level loop, reports it", source: "while (true) return;", wantError: "1:14 Error at 'return': " + message},
+		{name: "given a return after a function ended, reports it", source: "fun f() {} return;", wantError: "1:12 Error at 'return': " + message},
+		{name: "given two top-level returns, reports both", source: "return; return;", wantError: "1:1 Error at 'return': " + message + "\n1:9 Error at 'return': " + message},
+		{name: "given a return in a function, is not an error", source: "fun f() { return 1; }", wantError: ""},
+		{name: "given a return in a block of a function, is not an error", source: "fun f() { { return; } }", wantError: ""},
+		{name: "given a return in a function inside a block, is not an error", source: "{ fun f() { return; } }", wantError: ""},
+		{name: "given a return after a nested function ended, is still inside the outer one", source: "fun f() { fun g() {} return 1; }", wantError: ""},
 	})
 }
 

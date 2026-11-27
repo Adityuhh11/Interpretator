@@ -30,6 +30,11 @@ type resolver struct {
 	// errs are the mistakes found so far. The walk goes on after one, so a single
 	// run reports them all (D48).
 	errs []error
+
+	// insideFunction is true while a function body is being walked. It is a bool
+	// because "return" only needs to know whether there is any function around it
+	// (D49); chapter 12 needs more kinds and turns it into a type.
+	insideFunction bool
 }
 
 // Resolve walks statements and returns the table of depths for the variable uses
@@ -85,6 +90,9 @@ func (r *resolver) resolveStatement(statement ast.Stmt) {
 		r.define(node.Name)
 		r.resolveFunction(node)
 	case *ast.ReturnStmt:
+		if !r.insideFunction {
+			r.report(node.Keyword, "Can't return from top-level code.")
+		}
 		if node.Value != nil {
 			r.resolveExpression(node.Value)
 		}
@@ -178,7 +186,14 @@ func (r *resolver) resolveLocal(use ast.Expr, name token.Token) {
 // same single scope the interpreter makes for each call. Unlike the interpreter,
 // which runs the body only when the function is called, the resolver walks it
 // right away, once.
+//
+// The previous value of insideFunction is put back at the end, not set to false:
+// a function inside a function must leave the outer body still inside a function.
 func (r *resolver) resolveFunction(function *ast.FunctionStmt) {
+	enclosing := r.insideFunction
+	r.insideFunction = true
+	defer func() { r.insideFunction = enclosing }()
+
 	r.beginScope()
 	for _, parameter := range function.Params {
 		r.declare(parameter)
