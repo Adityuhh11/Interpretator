@@ -119,9 +119,10 @@ func (i *Interpreter) evaluateLogical(node *ast.Logical) (any, error) {
 // callee. The checks come after the arguments because the book does it that way
 // (Scheme and C leave the order open, so a program must not depend on it).
 //
-// Both checks are reported at the closing ")" (node.Paren). The arity is checked
-// here, once, and not inside every Callable, so no implementation can forget it
-// and Call may assume it gets exactly Arity() arguments.
+// The checks and the depth limit are reported at the closing ")" (node.Paren).
+// The arity is checked here, once, and not inside every Callable, so no
+// implementation can forget it and Call may assume it gets exactly Arity()
+// arguments.
 func (i *Interpreter) evaluateCall(node *ast.Call) (any, error) {
 	callee, err := i.Evaluate(node.Callee)
 	if err != nil {
@@ -147,6 +148,12 @@ func (i *Interpreter) evaluateCall(node *ast.Call) (any, error) {
 			Message: fmt.Sprintf("Expected %d arguments but got %d.", function.Arity(), len(arguments)),
 		}
 	}
+	if i.callDepth >= maxCallDepth {
+		return nil, &RuntimeError{Token: node.Paren, Message: "Stack overflow."}
+	}
+	i.callDepth++
+	// Deferred so the count also goes back down when the call fails or returns.
+	defer func() { i.callDepth-- }()
 	return function.Call(i, arguments)
 }
 

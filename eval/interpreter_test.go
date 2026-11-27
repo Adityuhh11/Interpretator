@@ -896,3 +896,58 @@ func TestInterpretRestoresTheScopeAfterATopLevelReturn(t *testing.T) {
 		t.Errorf("second program printed %q, want %q", got, "global\n")
 	}
 }
+
+// Exercise 10.14 (D41). Without a limit, a function that calls itself forever
+// would overflow the Go stack, which ends the whole process and cannot be
+// recovered from. The limit is 1000 active calls (maxCallDepth), so these
+// programs sit exactly on both sides of it: count(999) makes 1000 nested calls
+// (n = 999 down to 0), count(1000) makes 1001.
+func TestInterpretCallDepthLimit(t *testing.T) {
+	const countDown = "fun count(n) { if (n > 0) count(n - 1); } "
+	assertPrograms(t, []programCase{
+		{name: "given exactly 1000 nested calls, runs them", source: countDown + "count(999); print 1;", wantOutput: "1\n"},
+		{name: "given 1001 nested calls, reports a stack overflow at the call that crosses the limit", source: countDown + "count(1000);", wantError: "1:38 Runtime error at ')': Stack overflow."},
+		{name: "given a function that calls itself forever, reports a stack overflow", source: "fun f() { f(); } f();", wantError: "1:13 Runtime error at ')': Stack overflow."},
+		{name: "given two functions calling each other forever, reports a stack overflow", source: "fun a() { b(); } fun b() { a(); } a();", wantError: "1:30 Runtime error at ')': Stack overflow."},
+		{name: "given output before the overflow, keeps it", source: `print "start"; fun f() { f(); } f();`, wantOutput: "start\n", wantError: "1:28 Runtime error at ')': Stack overflow."},
+	})
+}
+
+// Exercise 10.14. The depth counts calls that are active now, not calls made so
+// far: a program may make any number of calls one after another.
+func TestInterpretCallDepthIsNotTheNumberOfCalls(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:       "given 3000 calls one after another, runs them all",
+			source:     "fun f() {} for (var i = 0; i < 3000; i = i + 1) f(); print \"done\";",
+			wantOutput: "done\n",
+		},
+		{
+			name:       "given 3000 returning calls one after another, runs them all",
+			source:     "fun f() { return 1; } var sum = 0; for (var i = 0; i < 3000; i = i + 1) sum = sum + f(); print sum;",
+			wantOutput: "3000\n",
+		},
+	})
+}
+
+// Exercise 10.14. The same Interpreter runs two programs. If an overflow left the
+// depth at its limit, every call in the second program would fail too.
+func TestInterpretIsUsableAfterAStackOverflow(t *testing.T) {
+	var stdout bytes.Buffer
+	interpreter := newInterpreter(&stdout)
+	overflowing := parseProgram(t, "fun f() { f(); } f();")
+	working := parseProgram(t, `fun g() { print "ok"; } g();`)
+
+	failure := interpreter.Interpret(overflowing)
+	err := interpreter.Interpret(working)
+
+	if failure == nil {
+		t.Fatal("the first program should overflow")
+	}
+	if err != nil {
+		t.Fatalf("the second program failed: %v", err)
+	}
+	if got := stdout.String(); got != "ok\n" {
+		t.Errorf("second program printed %q, want %q", got, "ok\n")
+	}
+}

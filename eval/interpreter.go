@@ -20,7 +20,18 @@ type Interpreter struct {
 	// of their call environment.
 	globals     *Environment
 	environment *Environment
+	// callDepth is the number of calls that are running right now. It is mutable
+	// state like environment, and for the same reason it lives on the interpreter
+	// (D28): evaluateCall changes it on the way in and back on the way out.
+	callDepth int
 }
+
+// maxCallDepth is the most calls that may be running at once. Every Lox call
+// uses several Go stack frames, and a Go program that runs out of stack ends
+// with a fatal error that cannot be recovered, so a runaway recursion has to
+// become a runtime error before that happens (D41). 1000 is far below the Go
+// limit and far above what a sensible program needs.
+const maxCallDepth = 1000
 
 // NewInterpreter returns an Interpreter that prints to stdout and starts with
 // one variable: clock, a native function that reads now. The clock is a
