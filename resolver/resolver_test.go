@@ -126,6 +126,36 @@ func TestResolveAssignmentDepth(t *testing.T) {
 	})
 }
 
+// Exercise 11.5. A function body is one scope that holds the parameters and the
+// body's own variables, the same scope the interpreter makes for each call. The
+// function's name belongs to the scope around the declaration.
+func TestResolveFunctionDepth(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{name: "given a parameter read in the body, depth is 0", source: "fun f(a) { a; }", want: map[string]int{"1:12": 0}},
+		{name: "given a local of the body read in the body, depth is 0", source: "fun f() { var a; a; }", want: map[string]int{"1:18": 0}},
+		{name: "given a parameter read in a block of the body, depth is 1", source: "fun f(a) { { a; } }", want: map[string]int{"1:14": 1}},
+		{name: "given a local of the enclosing block read in the body, depth counts the function scope", source: "{ var a; fun f() { a; } }", want: map[string]int{"1:20": 1}},
+		{name: "given a parameter with the name of an outer local, the use refers to the parameter", source: "{ var a; { fun f(a) { a; } } }", want: map[string]int{"1:23": 0}},
+		{name: "given a local function that calls itself, finds its own name one scope out", source: "{ fun f() { f(); } }", want: map[string]int{"1:13": 1}},
+		{name: "given a global read in a global function, records nothing", source: "var a; fun f() { a; }", want: map[string]int{}},
+		{name: "given a parameter name used after the function, refers to the global", source: "fun f(a) {} { a; }", want: map[string]int{}},
+	})
+}
+
+// Exercise 11.5. The book's bug, and the reason for this chapter. showA is written
+// before the block's "var a", so its "a" is the global one, however many times it
+// runs. The resolver decides that from the text: "a" inside showA is not recorded
+// (global), and the two calls of showA are local uses at depth 0.
+func TestResolveFunctionIgnoresVariableDeclaredAfterIt(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{
+			name:   "given a variable declared after the function in the same block, the function's use stays global",
+			source: `var a = "global"; { fun showA() { print a; } showA(); var a = "block"; showA(); }`,
+			want:   map[string]int{"1:46": 0, "1:72": 0},
+		},
+	})
+}
+
 // Exercise 11.2. One program with every kind of statement and expression the
 // parser can make. Resolve has to walk into all of them without failing; whether
 // each variable use gets the right depth is what the tests below check.

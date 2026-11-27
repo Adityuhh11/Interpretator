@@ -68,7 +68,12 @@ func (r *resolver) resolveStatement(statement ast.Stmt) {
 		r.resolveExpression(node.Condition)
 		r.resolveStatement(node.Body)
 	case *ast.FunctionStmt:
-		r.resolveStatements(node.Body)
+		// The name is defined before the body is walked, so a function can call
+		// itself. That is safe where "var a = a;" is not: the body does not run
+		// until the function is called, after the name exists.
+		r.declare(node.Name)
+		r.define(node.Name)
+		r.resolveFunction(node)
 	case *ast.ReturnStmt:
 		if node.Value != nil {
 			r.resolveExpression(node.Value)
@@ -148,4 +153,18 @@ func (r *resolver) resolveLocal(use ast.Expr, name token.Token) {
 			return
 		}
 	}
+}
+
+// resolveFunction opens one scope for the parameters and the body together, the
+// same single scope the interpreter makes for each call. Unlike the interpreter,
+// which runs the body only when the function is called, the resolver walks it
+// right away, once.
+func (r *resolver) resolveFunction(function *ast.FunctionStmt) {
+	r.beginScope()
+	for _, parameter := range function.Params {
+		r.declare(parameter)
+		r.define(parameter)
+	}
+	r.resolveStatements(function.Body)
+	r.endScope()
 }
