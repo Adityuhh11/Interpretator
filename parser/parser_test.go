@@ -460,6 +460,10 @@ func FuzzParse(f *testing.F) {
 		"if (a) print 1; else print 2;", "if (a) if (b) print 1; else print 2;", "if (", "if (a)", "else", "if (a) var b;",
 		"while (true) print 1;", "while (a) { print 1; }", "while (", "while (a)", "while (a) var b;",
 		"for (;;) print 1;", "for (var i = 0; i < 3; i = i + 1) print i;", "for (i = 0; ; ) {}", "for (", "for (;;", "for (var", "for (;;) var a;",
+		"f();", "f(1, 2)(3);", "f(", "f(1,", "f(,)", "f(1 2)", "-f(1) * g(2);", "f(1) = 2;",
+		"fun f() {}", "fun f(a, b) { return a + b; }", "fun", "fun f", "fun f(", "fun f(a,", "fun f(a,)", "fun f() {", "fun f() print 1;",
+		"fun outer() { fun inner() { return 1; } return inner; }", "if (a) fun f() {}",
+		"return;", "return 1;", "return", "return 1", "return 1 2;", "fun f() { return f(f); }",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)

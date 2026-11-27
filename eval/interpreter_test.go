@@ -335,10 +335,11 @@ func TestInterpretRestoresTheScopeAfterAFailure(t *testing.T) {
 	}
 }
 
-// containsLoop reports whether tokens hold a while or for keyword.
-func containsLoop(tokens []token.Token) bool {
+// mayNotTerminate reports whether tokens hold a keyword that lets a program run
+// for ever or for an astronomical time: while and for (loops) and fun (recursion).
+func mayNotTerminate(tokens []token.Token) bool {
 	return slices.ContainsFunc(tokens, func(tok token.Token) bool {
-		return tok.Type == token.While || tok.Type == token.For
+		return tok.Type == token.While || tok.Type == token.For || tok.Type == token.Fun
 	})
 }
 
@@ -347,12 +348,16 @@ func containsLoop(tokens []token.Token) bool {
 // must never panic, and with a writer that cannot fail its only possible error
 // is a *eval.RuntimeError.
 //
-// Programs with a while or for are skipped (D36): "while (true) {}" is a valid
-// program that never stops, and a fuzz run that hangs finds nothing. Parsing
-// those programs is still fuzzed by FuzzParse, and each loop is tested with
-// terminating programs above. Without functions a program can only loop through
-// those two keywords, so this filter is enough for now; recursion in chapter 10
-// will need a real answer (a step limit in the Interpreter).
+// Programs with a while, for or fun are skipped (D36, D41). "while (true) {}" is
+// a valid program that never stops. The call depth limit turns endless recursion
+// into an error, but it does not bound the time: with fun a, a program can make
+// an exponential number of calls (two recursive calls per call, 60 levels deep),
+// and a fuzz run that hangs finds nothing. Parsing those programs is still
+// fuzzed by FuzzParse, and loops and functions are tested with terminating
+// programs above and end to end. Without those three keywords a program can only
+// call clock or something that is not callable, so it always stops. Ceiling:
+// function and loop execution never sees random input; a step budget in the
+// Interpreter would change that.
 func FuzzInterpret(f *testing.F) {
 	seeds := []string{
 		"", "print 1;", "1 + 2;", "print -\"a\";", "var a = 1; print a;", "var a; print a;",
@@ -365,6 +370,10 @@ func FuzzInterpret(f *testing.F) {
 		"if (true) if (false) print 1; else print 2;", "if (true) { var a = 1; } print a;",
 		"print \"hi\" or 2;", "print nil and 1 / 0;", "print 1 / 0 or true;", "var a; a or (a = 2);",
 		"if (a or b) print 1;", "if (", "if (true) var a;", "else print 1;",
+		"print clock;", "print clock();", "clock(1);", "clock()();", "print clock() > 0;",
+		"\"text\"();", "1();", "nil();", "var a; a();", "clock(-nil);", "missing(1);",
+		"return;", "return 1;", "{ return nil; }", "if (true) return 1;", "return -nil;",
+		"print clock == clock;", "print clock + 1;", "var f = clock; print f();",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)
@@ -372,7 +381,7 @@ func FuzzInterpret(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, source string) {
 		tokens, _ := scanner.Scan(source)
-		if containsLoop(tokens) {
+		if mayNotTerminate(tokens) {
 			return
 		}
 		statements, err := parser.Parse(tokens)
