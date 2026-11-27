@@ -1066,3 +1066,96 @@ func TestInterpretReturnThatTheResolverDidNotReject(t *testing.T) {
 		t.Errorf("Interpret error = %q, want %q", err.Error(), want)
 	}
 }
+
+// Exercise 11.13. Static scope through the whole pipeline: which variable a name
+// means is fixed by where it is written, not by where or when the function runs.
+// Each case runs real source through scanner, parser, resolver and interpreter.
+func TestInterpretStaticScope(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:       "given a function called from a block that shadows its global, the function still reads the global",
+			source:     `var a = "global"; fun show() { print a; } { var a = "block"; show(); }`,
+			wantOutput: "global\n",
+		},
+		{
+			name:       "given a variable declared after a nested function in the same function, both calls read the global",
+			source:     `var a = "global"; fun outer() { fun show() { print a; } show(); var a = "outer"; show(); } outer();`,
+			wantOutput: "global\nglobal\n",
+		},
+		{
+			name:       "given a parameter with the name of a global, the closure reads the parameter",
+			source:     `var a = "global"; fun f(a) { fun g() { print a; } g(); } f("param");`,
+			wantOutput: "param\n",
+		},
+		{
+			name:       "given a variable three functions out, reads it from the right scope",
+			source:     `fun a() { var x = "x"; fun b() { fun c() { print x; } c(); } b(); } a();`,
+			wantOutput: "x\n",
+		},
+		{
+			name:       "given a closure that outlives its block, still reads the block's variable",
+			source:     `var f; { var i = 1; fun g() { print i; } f = g; } var i = 2; f();`,
+			wantOutput: "1\n",
+		},
+		{
+			name:       "given a function made in a loop body, reads the one loop variable as it is after the loop",
+			source:     `var f; for (var i = 0; i < 2; i = i + 1) { fun g() { print i; } f = g; } f();`,
+			wantOutput: "2\n",
+		},
+	})
+}
+
+// Exercise 11.13. Assignment goes to the variable the resolver chose: a captured
+// local, a global, or one of two closures that share a variable.
+func TestInterpretAssignmentThroughClosures(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:       "given a closure that assigns a captured local, the block sees the change",
+			source:     `{ var a = 1; fun inc() { a = a + 1; } inc(); inc(); print a; }`,
+			wantOutput: "3\n",
+		},
+		{
+			name:       "given a function that assigns a global, the change is visible at top level",
+			source:     `var a = 1; fun set() { a = 2; } set(); print a;`,
+			wantOutput: "2\n",
+		},
+		{
+			name:       "given two closures over one variable, a change by one is seen by the other",
+			source:     `fun make() { var n = 0; fun inc() { n = n + 1; } fun get() { return n; } inc(); inc(); return get; } print make()();`,
+			wantOutput: "2\n",
+		},
+		{
+			name:      "given an assignment to a name that is declared nowhere, reports an undefined variable",
+			source:    `fun f() { missing = 1; } f();`,
+			wantError: "1:11 Runtime error at 'missing': Undefined variable 'missing'.",
+		},
+	})
+}
+
+// Exercise 11.13. Globals are looked up by name when the use runs, locals are
+// fixed when the program is read. That is why a global may read a global declared
+// later, and why a local function cannot call a local function declared after it.
+func TestInterpretGlobalsAreLateBoundAndLocalsAreNot(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:       "given a global read in its own initializer after an earlier declaration, reads the earlier value",
+			source:     `var a = 1; var a = a + 1; print a;`,
+			wantOutput: "2\n",
+		},
+		{
+			name:      "given a global read in its own initializer with no earlier declaration, fails at run time",
+			source:    `var a = a;`,
+			wantError: "1:9 Runtime error at 'a': Undefined variable 'a'.",
+		},
+		{
+			name:       "given two global functions that call each other, finds the later one when it runs",
+			source:     `fun isEven(n) { if (n == 0) return true; return isOdd(n - 1); } fun isOdd(n) { if (n == 0) return false; return isEven(n - 1); } print isEven(4);`,
+			wantOutput: "true\n",
+		},
+		{
+			name:      "given two local functions that call each other, the first cannot see the second",
+			source:    `{ fun isEven(n) { if (n == 0) return true; return isOdd(n - 1); } fun isOdd(n) { if (n == 0) return false; return isEven(n - 1); } print isEven(4); }`,
+			wantError: "1:51 Runtime error at 'isOdd': Undefined variable 'isOdd'.",
+		},
+	})
+}
