@@ -1,12 +1,15 @@
 package resolver_test
 
 import (
+	"fmt"
+	"maps"
 	"testing"
 
 	"github.com/Adityuhh11/Interpretator/ast"
 	"github.com/Adityuhh11/Interpretator/parser"
 	"github.com/Adityuhh11/Interpretator/resolver"
 	"github.com/Adityuhh11/Interpretator/scanner"
+	"github.com/Adityuhh11/Interpretator/token"
 )
 
 // The resolver tests are sociable like the parser and interpreter tests (D15): a
@@ -24,6 +27,87 @@ func parseProgram(t *testing.T, source string) []ast.Stmt {
 		t.Fatalf("Parse(%q) failed: %v", source, err)
 	}
 	return statements
+}
+
+// resolveDepths resolves source and returns the table in a form a test can write
+// down: each recorded variable use as "line:column" of its name, mapped to its
+// depth. The table itself is keyed by node pointers, which a test cannot write
+// out (D50). A use that is not in the result refers to a global.
+func resolveDepths(t *testing.T, source string) map[string]int {
+	t.Helper()
+	locals, err := resolver.Resolve(parseProgram(t, source))
+	if err != nil {
+		t.Fatalf("Resolve(%q) failed: %v", source, err)
+	}
+	depths := make(map[string]int)
+	for expression, depth := range locals {
+		var name token.Token
+		switch node := expression.(type) {
+		case *ast.Variable:
+			name = node.Name
+		default:
+			t.Fatalf("Resolve(%q) recorded a %T, want a variable use", source, expression)
+		}
+		depths[fmt.Sprintf("%d:%d", name.Line, name.Column)] = depth
+	}
+	return depths
+}
+
+type depthCase struct {
+	name   string
+	source string
+	want   map[string]int
+}
+
+func assertDepths(t *testing.T, tests []depthCase) {
+	t.Helper()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := resolveDepths(t, tt.source)
+			if !maps.Equal(got, tt.want) {
+				t.Errorf("Resolve(%q) depths = %v, want %v", tt.source, got, tt.want)
+			}
+		})
+	}
+}
+
+// Exercise 11.3. The depth is the number of scopes between the use and the
+// declaration it refers to: 0 is the same scope, 1 the one around it, and so on.
+// The key is where the variable use is written. Globals are not recorded.
+func TestResolveVariableDepth(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{name: "given a global used at top level, records nothing", source: "var a; a;", want: map[string]int{}},
+		{name: "given a global used in a block, records nothing", source: "var a; { a; }", want: map[string]int{}},
+		{name: "given a name declared nowhere, records nothing", source: "{ a; }", want: map[string]int{}},
+		{name: "given a local used in its own scope, depth is 0", source: "{ var a; a; }", want: map[string]int{"1:10": 0}},
+		{name: "given a local used one block deeper, depth is 1", source: "{ var a; { a; } }", want: map[string]int{"1:12": 1}},
+		{name: "given a local used two blocks deeper, depth is 2", source: "{ var a; { { a; } } }", want: map[string]int{"1:14": 2}},
+		{name: "given an inner variable with the same name, the use refers to the inner one", source: "{ var a; { var a; a; } }", want: map[string]int{"1:19": 0}},
+		{name: "given a use after an inner block ended, the inner scope is gone", source: "{ var a; { var b; } a; }", want: map[string]int{"1:21": 0}},
+		{name: "given a use before the declaration in an outer block, refers to the global", source: "{ { a; } var a; }", want: map[string]int{}},
+		{name: "given two uses, records each one at its own position", source: "{ var a; a; a; }", want: map[string]int{"1:10": 0, "1:13": 0}},
+		{name: "given an initializer that reads an outer local, depth counts from the inner scope", source: "{ var a; { var b = a; } }", want: map[string]int{"1:20": 1}},
+	})
+}
+
+// Exercise 11.3. The walk has to reach a variable use wherever the grammar allows
+// one, or its depth is silently missing and the interpreter would look it up as a
+// global. Each case has the use in a different kind of node.
+func TestResolveReachesVariableUseInEveryNodeKind(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{name: "given a use in an expression statement, is recorded", source: "{ var a; a; }", want: map[string]int{"1:10": 0}},
+		{name: "given a use in a print, is recorded", source: "{ var a; print a; }", want: map[string]int{"1:16": 0}},
+		{name: "given a use in a var initializer, is recorded", source: "{ var a; var b = a; }", want: map[string]int{"1:18": 0}},
+		{name: "given a use in an if condition, is recorded", source: "{ var a; if (a) 1; }", want: map[string]int{"1:14": 0}},
+		{name: "given a use in an else branch, is recorded", source: "{ var a; if (true) 1; else a; }", want: map[string]int{"1:28": 0}},
+		{name: "given a use in a while body, is recorded", source: "{ var a; while (true) a; }", want: map[string]int{"1:23": 0}},
+		{name: "given a use in a binary operand, is recorded", source: "{ var a; 1 + a; }", want: map[string]int{"1:14": 0}},
+		{name: "given a use in a unary operand, is recorded", source: "{ var a; -a; }", want: map[string]int{"1:11": 0}},
+		{name: "given a use in a grouping, is recorded", source: "{ var a; (a); }", want: map[string]int{"1:11": 0}},
+		{name: "given a use in a logical operand, is recorded", source: "{ var a; true and a; }", want: map[string]int{"1:19": 0}},
+		{name: "given a use as a callee, is recorded", source: "{ var f; f(); }", want: map[string]int{"1:10": 0}},
+		{name: "given a use as a call argument, is recorded", source: "{ var a; f(a); }", want: map[string]int{"1:12": 0}},
+	})
 }
 
 // Exercise 11.2. One program with every kind of statement and expression the

@@ -9,11 +9,18 @@ import (
 	"fmt"
 
 	"github.com/Adityuhh11/Interpretator/ast"
+	"github.com/Adityuhh11/Interpretator/token"
 )
 
 // resolver is the state of one Resolve call. It is created per call, so there is
 // no package-level state.
 type resolver struct {
+	// scopes is a stack with the innermost block scope last. Each scope maps a
+	// variable name to whether its declaration is finished. Only block scopes are
+	// here: a name that is in none of them is taken to be a global, which the
+	// interpreter looks up by name at run time.
+	scopes []map[string]bool
+
 	// locals is the result: for each variable use that refers to a local, the
 	// number of scopes between the use and its declaration. A use that refers to a
 	// global is not in the table (D47).
@@ -42,11 +49,15 @@ func (r *resolver) resolveStatement(statement ast.Stmt) {
 	case *ast.PrintStmt:
 		r.resolveExpression(node.Expression)
 	case *ast.VarStmt:
+		r.declare(node.Name)
 		if node.Initializer != nil {
 			r.resolveExpression(node.Initializer)
 		}
+		r.define(node.Name)
 	case *ast.BlockStmt:
+		r.beginScope()
 		r.resolveStatements(node.Statements)
+		r.endScope()
 	case *ast.IfStmt:
 		r.resolveExpression(node.Condition)
 		r.resolveStatement(node.ThenBranch)
@@ -70,8 +81,10 @@ func (r *resolver) resolveStatement(statement ast.Stmt) {
 
 func (r *resolver) resolveExpression(expression ast.Expr) {
 	switch node := expression.(type) {
-	case *ast.Literal, *ast.Variable:
-		// Nothing below them to walk into.
+	case *ast.Literal:
+		// Nothing below it to walk into.
+	case *ast.Variable:
+		r.resolveLocal(node, node.Name)
 	case *ast.Grouping:
 		r.resolveExpression(node.Expression)
 	case *ast.Unary:
@@ -94,5 +107,42 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 	default:
 		// Only a bug can reach this, never the user's program. See ADR-005.
 		panic(fmt.Sprintf("resolver.resolveExpression: unknown expression %T", expression))
+	}
+}
+
+func (r *resolver) beginScope() {
+	r.scopes = append(r.scopes, make(map[string]bool))
+}
+
+func (r *resolver) endScope() {
+	r.scopes = r.scopes[:len(r.scopes)-1]
+}
+
+// declare adds the name to the innermost scope as "not defined yet". There is
+// nothing to do at top level: globals are not tracked.
+func (r *resolver) declare(name token.Token) {
+	if len(r.scopes) == 0 {
+		return
+	}
+	r.scopes[len(r.scopes)-1][name.Lexeme] = false
+}
+
+// define marks the name as ready to use, once its initializer has been walked.
+func (r *resolver) define(name token.Token) {
+	if len(r.scopes) == 0 {
+		return
+	}
+	r.scopes[len(r.scopes)-1][name.Lexeme] = true
+}
+
+// resolveLocal looks for name from the innermost scope outward and records how
+// many scopes it had to step over to find it. If no scope has it the use is left
+// out of the table, which is how a global is told apart from a local.
+func (r *resolver) resolveLocal(use ast.Expr, name token.Token) {
+	for index := len(r.scopes) - 1; index >= 0; index-- {
+		if _, found := r.scopes[index][name.Lexeme]; found {
+			r.locals[use] = len(r.scopes) - 1 - index
+			return
+		}
 	}
 }
