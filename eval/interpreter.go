@@ -12,7 +12,12 @@ import (
 // in a buffer instead of the real console, and the environment that holds the
 // variables (D29).
 type Interpreter struct {
-	stdout      io.Writer
+	stdout io.Writer
+	// globals is the outermost environment, where clock and the program's
+	// top-level declarations live. environment starts as the same one and moves
+	// inward and back as blocks and calls run. Functions need globals as the parent
+	// of their call environment.
+	globals     *Environment
 	environment *Environment
 }
 
@@ -21,9 +26,9 @@ type Interpreter struct {
 // parameter so a test can hand in a fixed time and a run of the real binary can
 // hand in time.Now (D42); nothing in the interpreter calls time.Now itself.
 func NewInterpreter(stdout io.Writer, now func() time.Time) *Interpreter {
-	environment := NewEnvironment()
-	environment.Define("clock", newClock(now))
-	return &Interpreter{stdout: stdout, environment: environment}
+	globals := NewEnvironment()
+	globals.Define("clock", newClock(now))
+	return &Interpreter{stdout: stdout, globals: globals, environment: globals}
 }
 
 // newClock is the native behind clock(): the time as seconds since the Unix
@@ -146,6 +151,12 @@ func (i *Interpreter) execute(statement ast.Stmt) error {
 		return i.executeIf(node)
 	case *ast.WhileStmt:
 		return i.executeWhile(node)
+	case *ast.FunctionStmt:
+		// Only the function value is made here; the body runs at each call. The
+		// name is defined in the current scope, so a function declared in a block
+		// belongs to that block.
+		i.environment.Define(node.Name.Lexeme, newFunction(node))
+		return nil
 	default:
 		// Only a bug can reach this, never the user's program. See ADR-005.
 		panic(fmt.Sprintf("eval.Interpreter.execute: unknown statement %T", statement))

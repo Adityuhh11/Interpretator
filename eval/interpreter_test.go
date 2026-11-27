@@ -762,3 +762,77 @@ func TestInterpretCallEvaluationOrder(t *testing.T) {
 		},
 	})
 }
+
+// Exercise 10.9. Declaring a function only creates the value and binds the name;
+// the body does not run until a call.
+func TestInterpretFunctionDeclaration(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a function, shows it as <fn name>", source: "fun f() {} print f;", wantOutput: "<fn f>\n"},
+		{name: "given a function with a body, runs nothing at declaration", source: "fun f() { print 1; }", wantOutput: ""},
+		{name: "given a function in a variable, shows the same function", source: "fun f() {} var g = f; print g;", wantOutput: "<fn f>\n"},
+		{name: "given a function declared twice, uses the later one", source: "fun f() { print 1; } fun f() { print 2; } f();", wantOutput: "2\n"},
+		{name: "given a function declared in a block, is not visible after the block", source: "{ fun f() {} } f();", wantError: "1:16 Runtime error at 'f': Undefined variable 'f'."},
+	})
+}
+
+// Exercise 10.10. Each call gets its own environment with the parameters
+// defined in it, then runs the body in that environment.
+func TestInterpretFunctionCall(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given no parameters, runs the body", source: `fun hi() { print "hi"; } hi();`, wantOutput: "hi\n"},
+		{name: "given two calls, runs the body each time", source: "fun f() { print 1; } f(); f();", wantOutput: "1\n1\n"},
+		{name: "given parameters, binds the arguments in order", source: "fun subtract(a, b) { print a - b; } subtract(5, 2);", wantOutput: "3\n"},
+		{name: "given a compound argument, passes its value", source: "var x = 1; fun show(v) { print v; } show(x + 1);", wantOutput: "2\n"},
+		{name: "given the book's example, prints the greeting", source: `fun sayHi(first, last) { print "Hi, " + first + " " + last + "!"; } sayHi("Dear", "Reader");`, wantOutput: "Hi, Dear Reader!\n"},
+		{name: "given a function without return, the call is nil", source: "fun f() {} print f();", wantOutput: "nil\n"},
+		{name: "given a function called inside another, runs the inner one", source: `fun inner() { print "inner"; } fun outer() { inner(); } outer();`, wantOutput: "inner\n"},
+		{name: "given a function used before the one it calls is declared, finds it at call time", source: `fun a() { b(); } fun b() { print "b"; } a();`, wantOutput: "b\n"},
+		{name: "given a function passed as an argument, calls it through the parameter", source: `fun apply(fn) { fn(); } fun hi() { print "hi"; } apply(hi);`, wantOutput: "hi\n"},
+		{name: "given the book's count example, recurses with a fresh n per call", source: "fun count(n) { if (n > 1) count(n - 1); print n; } count(3);", wantOutput: "1\n2\n3\n"},
+		{name: "given a recursive call before the print, keeps each call's own parameter", source: "fun f(n) { if (n > 0) { f(n - 1); } print n; } f(2);", wantOutput: "0\n1\n2\n"},
+	})
+}
+
+// Exercise 10.10. The body's scope is the call's own. Until closures (10.16) its
+// parent is the global scope.
+func TestInterpretFunctionScopes(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a global variable, the body reads it", source: `var g = "global"; fun show() { print g; } show();`, wantOutput: "global\n"},
+		{name: "given a global defined after the function, the body reads it at call time", source: "fun f() { print g; } var g = 1; f();", wantOutput: "1\n"},
+		{name: "given a global assigned in the body, the assignment is visible after the call", source: "var g = 1; fun f() { g = 2; } f(); print g;", wantOutput: "2\n"},
+		{name: "given a parameter named like a global, shadows it only inside the call", source: `var a = "global"; fun f(a) { print a; } f("param"); print a;`, wantOutput: "param\nglobal\n"},
+		{name: "given a parameter assigned in the body, leaves the caller's variable alone", source: "fun f(a) { a = 2; } var x = 1; f(x); print x;", wantOutput: "1\n"},
+		{name: "given a local in the body, it is gone after the call", source: "fun f() { var local = 1; } f(); print local;", wantError: "1:39 Runtime error at 'local': Undefined variable 'local'."},
+	})
+}
+
+// Exercise 10.10. Arity is checked in evaluateCall (10.6) for user functions too.
+func TestInterpretFunctionArityErrors(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given too few arguments, reports the expected and actual count", source: "fun f(a, b) {} f(1);", wantError: "1:19 Runtime error at ')': Expected 2 arguments but got 1."},
+		{name: "given too many arguments, reports the expected and actual count", source: "fun f() {} f(1);", wantError: "1:15 Runtime error at ')': Expected 0 arguments but got 1."},
+		{name: "given a failed call, runs no part of the body", source: `fun f(a) { print "ran"; } f();`, wantError: "1:29 Runtime error at ')': Expected 1 arguments but got 0."},
+	})
+}
+
+// Exercise 10.10. The same Interpreter runs two programs. If a failure inside a
+// call left the call's scope current, the second program would see "local".
+func TestInterpretRestoresTheScopeAfterAFailureInACall(t *testing.T) {
+	var stdout bytes.Buffer
+	interpreter := newInterpreter(&stdout)
+	failing := parseProgram(t, `var a = "global"; fun f() { var a = "local"; -nil; } f();`)
+	reading := parseProgram(t, "print a;")
+
+	failure := interpreter.Interpret(failing)
+	err := interpreter.Interpret(reading)
+
+	if failure == nil {
+		t.Fatal("the first program should fail inside the call")
+	}
+	if err != nil {
+		t.Fatalf("the second program failed: %v", err)
+	}
+	if got := stdout.String(); got != "global\n" {
+		t.Errorf("second program printed %q, want %q", got, "global\n")
+	}
+}
