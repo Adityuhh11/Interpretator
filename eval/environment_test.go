@@ -290,3 +290,108 @@ func TestEnclosedEnvironmentUndefined(t *testing.T) {
 		t.Errorf("Assign error = %v, want %q", assignErr, want)
 	}
 }
+
+// threeScopes is a chain of environments like the one three nested blocks make,
+// and returns the innermost. The names are chosen so a wrong distance gives a
+// different answer: "a" exists in the global and the middle scope with different
+// values, "n" is defined as nil in the middle one.
+//
+//	inner   c = 100
+//	middle  a = 10, n = nil
+//	global  a = 1,  b = 2
+func threeScopes() *eval.Environment {
+	global := eval.NewEnvironment()
+	global.Define("a", 1.0)
+	global.Define("b", 2.0)
+	middle := eval.NewEnclosedEnvironment(global)
+	middle.Define("a", 10.0)
+	middle.Define("n", nil)
+	inner := eval.NewEnclosedEnvironment(middle)
+	inner.Define("c", 100.0)
+	return inner
+}
+
+// Exercise 11.9. GetAt goes exactly distance scopes outward and reads the name
+// there. It does not search: the resolver already worked out which scope holds it.
+func TestEnvironmentGetAt(t *testing.T) {
+	tests := []struct {
+		name     string
+		distance int
+		variable string
+		want     any
+	}{
+		{name: "given distance 0, reads the scope itself", distance: 0, variable: "c", want: 100.0},
+		{name: "given distance 1, reads the enclosing scope", distance: 1, variable: "a", want: 10.0},
+		{name: "given distance 2, reads the global scope", distance: 2, variable: "a", want: 1.0},
+		{name: "given a name only the global scope has, reads it at distance 2", distance: 2, variable: "b", want: 2.0},
+		{name: "given a variable that holds nil, returns nil", distance: 1, variable: "n", want: nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := threeScopes().GetAt(tt.distance, tt.variable); got != tt.want {
+				t.Errorf("GetAt(%d, %q) = %v, want %v", tt.distance, tt.variable, got, tt.want)
+			}
+		})
+	}
+}
+
+// Exercise 11.9. A distance that does not lead to the name means the resolver and
+// the interpreter disagree. That is a bug in our code, not the user's program, so
+// it panics instead of returning an error (D51). Note the second case: "b" exists,
+// but not in the scope one step out, and GetAt must not go on searching.
+func TestEnvironmentAtPanicsWhenTheDistanceIsWrong(t *testing.T) {
+	tests := []struct {
+		name string
+		call func(*eval.Environment)
+	}{
+		{name: "given a distance longer than the chain, GetAt panics", call: func(e *eval.Environment) { e.GetAt(3, "a") }},
+		{name: "given a name missing at that distance, GetAt panics", call: func(e *eval.Environment) { e.GetAt(1, "b") }},
+		{name: "given a name missing in the scope itself, GetAt panics", call: func(e *eval.Environment) { e.GetAt(0, "a") }},
+		{name: "given a distance longer than the chain, AssignAt panics", call: func(e *eval.Environment) { e.AssignAt(3, "a", 0.0) }},
+		{name: "given a name missing at that distance, AssignAt panics and creates nothing", call: func(e *eval.Environment) { e.AssignAt(0, "a", 0.0) }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Error("did not panic")
+				}
+			}()
+
+			tt.call(threeScopes())
+		})
+	}
+}
+
+// Exercise 11.9. AssignAt changes the variable at exactly that distance and no
+// other one with the same name.
+func TestEnvironmentAssignAt(t *testing.T) {
+	tests := []struct {
+		name           string
+		distance       int
+		value          any
+		otherDistance  int
+		otherUnchanged any
+	}{
+		{name: "given distance 1, changes the middle a and leaves the global a", distance: 1, value: 99.0, otherDistance: 2, otherUnchanged: 1.0},
+		{name: "given distance 2, changes the global a and leaves the middle a", distance: 2, value: 99.0, otherDistance: 1, otherUnchanged: 10.0},
+		{name: "given the value nil, stores nil", distance: 1, value: nil, otherDistance: 2, otherUnchanged: 1.0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			environment := threeScopes()
+
+			environment.AssignAt(tt.distance, "a", tt.value)
+
+			if got := environment.GetAt(tt.distance, "a"); got != tt.value {
+				t.Errorf("after AssignAt(%d, \"a\", %v), GetAt = %v", tt.distance, tt.value, got)
+			}
+			if got := environment.GetAt(tt.otherDistance, "a"); got != tt.otherUnchanged {
+				t.Errorf("the a at distance %d changed to %v, want %v", tt.otherDistance, got, tt.otherUnchanged)
+			}
+		})
+	}
+}

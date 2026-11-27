@@ -1,6 +1,10 @@
 package eval
 
-import "github.com/Adityuhh11/Interpretator/token"
+import (
+	"fmt"
+
+	"github.com/Adityuhh11/Interpretator/token"
+)
 
 // Environment stores the value of each variable by name. Each block gets its own
 // Environment whose enclosing field points at the surrounding one, so the
@@ -60,4 +64,43 @@ func (e *Environment) Assign(name token.Token, value any) error {
 
 func undefinedVariable(name token.Token) *RuntimeError {
 	return &RuntimeError{Token: name, Message: "Undefined variable '" + name.Lexeme + "'."}
+}
+
+// GetAt returns the variable name from the scope exactly distance steps out from
+// this one (0 is this scope). It never searches: the resolver already worked out
+// which scope holds the variable, and this is what makes a use mean the same
+// declaration every time. A distance that does not lead to the name is a bug in
+// our code, not in the user's program, so it panics (D51).
+func (e *Environment) GetAt(distance int, name string) any {
+	return e.ancestorHolding(distance, name).values[name]
+}
+
+// AssignAt gives the variable name in the scope distance steps out a new value.
+// Like Assign it never creates a variable, and like GetAt it panics when the
+// distance is wrong (D51). The name is a string, not a token: nothing here can
+// fail for the user, so there is no position to report.
+func (e *Environment) AssignAt(distance int, name string, value any) {
+	e.ancestorHolding(distance, name).values[name] = value
+}
+
+// ancestorHolding walks distance steps outward and checks that name is there. The
+// comma-ok check matters because nil is a real value: a missing name and a
+// variable holding nil must not look the same.
+func (e *Environment) ancestorHolding(distance int, name string) *Environment {
+	environment := e.ancestor(distance)
+	if _, defined := environment.values[name]; !defined {
+		panic(fmt.Sprintf("eval.Environment: no variable %q at distance %d", name, distance))
+	}
+	return environment
+}
+
+func (e *Environment) ancestor(distance int) *Environment {
+	environment := e
+	for range distance {
+		if environment.enclosing == nil {
+			panic(fmt.Sprintf("eval.Environment: distance %d is longer than the chain", distance))
+		}
+		environment = environment.enclosing
+	}
+	return environment
 }
