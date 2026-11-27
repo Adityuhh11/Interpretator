@@ -45,6 +45,8 @@ func (i *Interpreter) Evaluate(expr ast.Expr) (any, error) {
 		return i.evaluateAssign(node)
 	case *ast.Logical:
 		return i.evaluateLogical(node)
+	case *ast.Call:
+		return i.evaluateCall(node)
 	default:
 		// Only a bug can reach this (a nil tree, or a node type without a case
 		// here), never the user's program. Same rule as ast.Print, ADR-005.
@@ -109,6 +111,43 @@ func (i *Interpreter) evaluateLogical(node *ast.Logical) (any, error) {
 	// Reached when the left value did not decide: or with a falsey left, and with
 	// a truthy left. The right side's value or error is then the whole result.
 	return i.Evaluate(node.Right)
+}
+
+// evaluateCall runs a call in a fixed order: the callee, then the arguments from
+// left to right, then the checks, then the call. An error in an earlier step wins
+// over a mistake in a later one, so "missing(-nil)" reports the undefined
+// callee. The checks come after the arguments because the book does it that way
+// (Scheme and C leave the order open, so a program must not depend on it).
+//
+// Both checks are reported at the closing ")" (node.Paren). The arity is checked
+// here, once, and not inside every Callable, so no implementation can forget it
+// and Call may assume it gets exactly Arity() arguments.
+func (i *Interpreter) evaluateCall(node *ast.Call) (any, error) {
+	callee, err := i.Evaluate(node.Callee)
+	if err != nil {
+		return nil, err
+	}
+
+	arguments := make([]any, 0, len(node.Arguments))
+	for _, argument := range node.Arguments {
+		value, err := i.Evaluate(argument)
+		if err != nil {
+			return nil, err
+		}
+		arguments = append(arguments, value)
+	}
+
+	function, isCallable := callee.(Callable)
+	if !isCallable {
+		return nil, &RuntimeError{Token: node.Paren, Message: "Can only call functions and classes."}
+	}
+	if len(arguments) != function.Arity() {
+		return nil, &RuntimeError{
+			Token:   node.Paren,
+			Message: fmt.Sprintf("Expected %d arguments but got %d.", function.Arity(), len(arguments)),
+		}
+	}
+	return function.Call(i, arguments)
 }
 
 func (i *Interpreter) evaluateUnary(node *ast.Unary) (any, error) {

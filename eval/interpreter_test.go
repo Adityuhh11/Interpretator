@@ -703,3 +703,62 @@ func TestClockTakesNoArguments(t *testing.T) {
 		t.Errorf("Arity() = %d, want 0", got)
 	}
 }
+
+// Exercise 10.6. clock is the only callable that exists so far, so these
+// programs call it or call things that are not callable. The position of every
+// error is the closing ")" of the call (ast.Call.Paren).
+func TestInterpretCall(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a call of clock, returns the reading of the clock", source: "print clock();", wantOutput: "0\n"},
+		{name: "given a call used in arithmetic, uses its result as a value", source: "print clock() + 1;", wantOutput: "1\n"},
+		{name: "given clock without a call, shows the function itself", source: "print clock;", wantOutput: "<native fn>\n"},
+		{name: "given a function stored in a variable, calls it through the variable", source: "var f = clock; print f();", wantOutput: "0\n"},
+		{name: "given a call as an expression statement, runs it and prints nothing", source: "clock();", wantOutput: ""},
+	})
+}
+
+// Exercise 10.6. Only functions can be called. The error is reported at the
+// ")" so a callee spanning several lines still points at the call.
+func TestInterpretCallOfANonCallable(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a string, reports it at the closing parenthesis", source: `"text"();`, wantError: "1:8 Runtime error at ')': Can only call functions and classes."},
+		{name: "given a number, reports it", source: "1();", wantError: "1:3 Runtime error at ')': Can only call functions and classes."},
+		{name: "given true, reports it", source: "true();", wantError: "1:6 Runtime error at ')': Can only call functions and classes."},
+		{name: "given a variable holding nil, reports it", source: "var a; a();", wantError: "1:10 Runtime error at ')': Can only call functions and classes."},
+		{name: "given the result of a call that is not a function, reports the second call", source: "clock()();", wantError: "1:9 Runtime error at ')': Can only call functions and classes."},
+		{name: "given a call over several lines, reports the line of the closing parenthesis", source: "var a;\na(\n1\n);", wantError: "4:1 Runtime error at ')': Can only call functions and classes."},
+	})
+}
+
+// Exercise 10.6. The count is checked once, in evaluateCall, before the callable
+// runs. "Expected 0 arguments but got 1." says what the function wants first.
+func TestInterpretCallWithTheWrongNumberOfArguments(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given one argument for a function that takes none, reports it", source: "clock(1);", wantError: "1:8 Runtime error at ')': Expected 0 arguments but got 1."},
+		{name: "given two arguments for a function that takes none, reports the count", source: "clock(1, 2);", wantError: "1:11 Runtime error at ')': Expected 0 arguments but got 2."},
+		{name: "given an error, keeps the output printed before the call", source: "print 1; clock(1);", wantOutput: "1\n", wantError: "1:17 Runtime error at ')': Expected 0 arguments but got 1."},
+	})
+}
+
+// Exercise 10.6. The order is: callee, then the arguments left to right, then the
+// "is it callable" and arity checks. Each case has two mistakes; the error that
+// is reported shows which step ran first.
+func TestInterpretCallEvaluationOrder(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:      "given a failing callee and a failing argument, reports the callee",
+			source:    "missing(-nil);",
+			wantError: "1:1 Runtime error at 'missing': Undefined variable 'missing'.",
+		},
+		{
+			name:      "given a failing argument and a callee that is not callable, reports the argument",
+			source:    `"text"(-nil);`,
+			wantError: "1:8 Runtime error at '-': Operand must be a number.",
+		},
+		{
+			name:      "given a failing argument and a wrong argument count, reports the argument",
+			source:    "clock(-nil);",
+			wantError: "1:7 Runtime error at '-': Operand must be a number.",
+		},
+	})
+}
