@@ -1,6 +1,7 @@
 package eval
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -44,8 +45,18 @@ func newClock(now func() time.Time) *NativeFunction {
 // Interpret runs statements in order and stops at the first failure. What was
 // printed before the failure stays printed. The error is a *RuntimeError, or the
 // write error from stdout wrapped with %w (D31).
+//
+// A *returnSignal that reaches this point was not caught by any function, so the
+// program wrote "return" outside one. It becomes a *RuntimeError at the "return"
+// keyword (D40). This is a stand-in: chapter 11's resolver rejects it before the
+// program runs, and this conversion goes away.
 func (i *Interpreter) Interpret(statements []ast.Stmt) error {
-	return i.executeAll(statements)
+	err := i.executeAll(statements)
+	var stray *returnSignal
+	if errors.As(err, &stray) {
+		return &RuntimeError{Token: stray.keyword, Message: stray.Error()}
+	}
+	return err
 }
 
 func (i *Interpreter) executeAll(statements []ast.Stmt) error {

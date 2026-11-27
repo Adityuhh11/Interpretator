@@ -858,3 +858,41 @@ func TestInterpretReturn(t *testing.T) {
 		{name: "given a failing return value, reports the error and does not return", source: "fun f() { return -nil; } f();", wantError: "1:18 Runtime error at '-': Operand must be a number."},
 	})
 }
+
+// Exercise 10.13 (D40). A return outside every function has nothing to return
+// to. It is reported as a runtime error at the "return" keyword; chapter 11
+// moves this check into the resolver, before the program runs.
+func TestInterpretReturnAtTopLevel(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a return with a value, reports it at the keyword", source: "return 1;", wantError: "1:1 Runtime error at 'return': Can't return from top-level code."},
+		{name: "given a bare return, reports it at the keyword", source: "return;", wantError: "1:1 Runtime error at 'return': Can't return from top-level code."},
+		{name: "given earlier output, keeps it and skips the later statements", source: "print 1; return; print 2;", wantOutput: "1\n", wantError: "1:10 Runtime error at 'return': Can't return from top-level code."},
+		{name: "given a return in a block, reports it", source: "{ return 2; }", wantError: "1:3 Runtime error at 'return': Can't return from top-level code."},
+		{name: "given a return in an if, reports it", source: "if (true) return;", wantError: "1:11 Runtime error at 'return': Can't return from top-level code."},
+		{name: "given a return in a loop, reports it", source: "while (true) return 1;", wantError: "1:14 Runtime error at 'return': Can't return from top-level code."},
+		{name: "given a failing value, reports the failing value and not the return", source: "return -nil;", wantError: "1:8 Runtime error at '-': Operand must be a number."},
+		{name: "given a return in a function that is called, is not an error", source: "fun f() { return 1; } print f();", wantOutput: "1\n"},
+	})
+}
+
+// Exercise 10.13. The same Interpreter runs two programs. A stray return must put
+// the scope back like any other failure.
+func TestInterpretRestoresTheScopeAfterATopLevelReturn(t *testing.T) {
+	var stdout bytes.Buffer
+	interpreter := newInterpreter(&stdout)
+	failing := parseProgram(t, `var a = "global"; { var a = "local"; return; }`)
+	reading := parseProgram(t, "print a;")
+
+	failure := interpreter.Interpret(failing)
+	err := interpreter.Interpret(reading)
+
+	if failure == nil {
+		t.Fatal("the first program should fail at the return")
+	}
+	if err != nil {
+		t.Fatalf("the second program failed: %v", err)
+	}
+	if got := stdout.String(); got != "global\n" {
+		t.Errorf("second program printed %q, want %q", got, "global\n")
+	}
+}
