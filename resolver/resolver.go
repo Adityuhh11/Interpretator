@@ -186,7 +186,9 @@ func (r *resolver) resolveLocal(use ast.Expr, name token.Token) {
 }
 
 // resolveFunction opens one scope for the parameters and the body together, the
-// same single scope the interpreter makes for each call. Unlike the interpreter,
+// same single scope the interpreter makes for each call (Function.Call in eval
+// builds it; the two must change together, for example when methods get a scope
+// for "this"). Unlike the interpreter,
 // which runs the body only when the function is called, the resolver walks it
 // right away, once.
 //
@@ -207,10 +209,11 @@ func (r *resolver) resolveFunction(function *ast.FunctionStmt) {
 }
 
 // isBeingDeclared reports whether name is in the innermost scope but not defined
-// yet, which means the read is inside the initializer of that very variable. Only
-// the innermost scope is checked: a variable of an outer scope that is still
-// being declared cannot be in view here, since an initializer cannot contain a
-// block.
+// yet, which means the use is inside the initializer of that very variable. Only
+// the innermost scope is checked on purpose: a use inside a function body in the
+// initializer is in the function's own, newer scope, and it is legal, because the
+// body runs later, after the variable is defined. Checking every scope would
+// reject that once functions can appear in initializers.
 func (r *resolver) isBeingDeclared(name token.Token) bool {
 	if len(r.scopes) == 0 {
 		return false

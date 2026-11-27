@@ -40,8 +40,9 @@ func (f *Function) Arity() int {
 //
 // The body runs through executeBlock, the same code as a block, so a runtime
 // error inside it puts the caller's environment back. The parameters and the
-// body's own variables share one scope, so "var a" in the body with a parameter
-// a replaces it, as redeclaring does anywhere else (D30).
+// body's own variables share one scope, and the resolver builds the same single
+// scope (resolveFunction), so "var a" in the body with a parameter a is rejected
+// before the program runs (D52).
 //
 // evaluateCall has already checked the count, so arguments has exactly one
 // value per parameter. A return statement in the body arrives here as a
