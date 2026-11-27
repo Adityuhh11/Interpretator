@@ -76,6 +76,29 @@ func TestEndToEnd(t *testing.T) {
 		{name: "scopes", wantCode: exitOK},
 		{name: "control_flow", wantCode: exitOK},
 		{name: "fibonacci", wantCode: exitOK},
+		{name: "functions", wantCode: exitOK},
+		{name: "closures", wantCode: exitOK},
+		{name: "native", wantCode: exitOK},
+		{
+			name:       "wrong_arity",
+			wantCode:   exitRuntimeError,
+			wantStderr: "5:12 Runtime error at ')': Expected 2 arguments but got 1.\n",
+		},
+		{
+			name:       "stack_overflow",
+			wantCode:   exitRuntimeError,
+			wantStderr: "3:11 Runtime error at ')': Stack overflow.\n",
+		},
+		{
+			name:       "top_level_return",
+			wantCode:   exitRuntimeError,
+			wantStderr: "2:1 Runtime error at 'return': Can't return from top-level code.\n",
+		},
+		{
+			name:       "function_errors",
+			wantCode:   exitDataError,
+			wantStderr: "1:5 Error at '1': Expect function name.\n2:9 Error at ')': Expect parameter name.\n",
+		},
 		{
 			name:       "loop_error",
 			wantCode:   exitRuntimeError,

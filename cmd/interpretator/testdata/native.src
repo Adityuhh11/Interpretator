@@ -1,0 +1,4 @@
+print clock;
+print clock() > 0;
+var start = clock();
+print clock() - start >= 0;

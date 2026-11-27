@@ -1,0 +1,5 @@
+print "start";
+fun forever() {
+  forever();
+}
+forever();
