@@ -781,3 +781,77 @@ func TestParseCallAtTheArgumentLimit(t *testing.T) {
 		t.Errorf("len(Arguments) = %d, want 255", got)
 	}
 }
+
+// Exercise 10.8. A function declaration is a declaration, so it is allowed
+// wherever var is: at the top level, in a block and in another function.
+func TestParseFunction(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given no parameters and an empty body, builds an empty function", source: "fun f() {}", want: "(fun f ())"},
+		{name: "given one parameter, keeps its name", source: "fun f(a) {}", want: "(fun f (a))"},
+		{name: "given several parameters, keeps them in source order", source: "fun add(a, b, c) {}", want: "(fun add (a b c))"},
+		{name: "given a body, keeps its statements as the body", source: "fun f() { print 1; print 2; }", want: "(fun f () (print 1) (print 2))"},
+		{name: "given a body with a variable and an expression, keeps both", source: "fun f(a) { var b = a; b = 2; }", want: "(fun f (a) (var b a) (expr (= b 2)))"},
+		{name: "given a function inside a function, nests it in the body", source: "fun outer() { fun inner() {} }", want: "(fun outer () (fun inner ()))"},
+		{name: "given a function inside a block, nests it in the block", source: "{ fun f() {} }", want: "(block (fun f ()))"},
+		{name: "given a statement after the function, keeps it outside the body", source: "fun f() {} print 1;", want: "(fun f ()) (print 1)"},
+		{name: "given two functions, keeps both in order", source: "fun f() {} fun g() {}", want: "(fun f ()) (fun g ())"},
+		{name: "given a call in the body, parses it as an expression", source: "fun f(a) { print a; } f(1);", want: "(fun f (a) (print a)) (expr (call f 1))"},
+		{name: "given a loop in the body, keeps it", source: "fun f() { while (true) print 1; }", want: "(fun f () (while true (print 1)))"},
+	})
+}
+
+// Exercise 10.8. Each source ends right after the mistake, so panic-mode
+// recovery has nothing left to trip over and exactly one error is reported.
+func TestParseFunctionErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given no name at end, reports the missing name at end", source: "fun", want: "1:4 Error at end: Expect function name."},
+		{name: "given a number as name, reports it", source: "fun 1() {}", want: "1:5 Error at '1': Expect function name."},
+		{name: "given no opening parenthesis, reports the next token", source: "fun f {}", want: "1:7 Error at '{': Expect '(' after function name."},
+		{name: "given a parameter list that ends the source, reports a missing parameter name at end", source: "fun f(", want: "1:7 Error at end: Expect parameter name."},
+		{name: "given a number as parameter, reports it", source: "fun f(1) {}", want: "1:7 Error at '1': Expect parameter name."},
+		{name: "given a trailing comma, reports the closing parenthesis as a missing parameter name", source: "fun f(a,) {}", want: "1:9 Error at ')': Expect parameter name."},
+		{name: "given two parameters without a comma, reports the second", source: "fun f(a b) {}", want: "1:9 Error at 'b': Expect ')' after parameters."},
+		{name: "given no body at end, reports the missing brace at end", source: "fun f()", want: "1:8 Error at end: Expect '{' before function body."},
+		{name: "given a statement instead of a body, reports the statement", source: "fun f() print 1;", want: "1:9 Error at 'print': Expect '{' before function body."},
+		{name: "given an unclosed body, reports the missing brace at end", source: "fun f() { print 1;", want: "1:19 Error at end: Expect '}' after block."},
+		{name: "given a mistake inside the body, reports it and still closes the function", source: "fun f() { print; }", want: "1:16 Error at ';': Expect expression."},
+		{name: "given a function as the body of an if, rejects it because only statements are allowed", source: "if (a) fun f() {}", want: "1:8 Error at 'fun': Expect expression."},
+	})
+}
+
+// functionWithParameters returns source for a function f with count parameters,
+// all named a: "fun f(a, a) {}". Parameter k (counting from 1) starts at column
+// 7 + 3*(k-1), because "fun f(" takes six columns and each "a, " takes three.
+func functionWithParameters(count int) string {
+	return "fun f(" + strings.TrimSuffix(strings.Repeat("a, ", count), ", ") + ") {}"
+}
+
+// Exercise 10.8 (D43). Like the argument limit, the parameter limit is reported
+// and parsing continues.
+func TestParseFunctionParameterLimit(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given 256 parameters, reports the 256th", source: functionWithParameters(256), want: "1:772 Error at 'a': Can't have more than 255 parameters."},
+		{
+			name:   "given 257 parameters, reports every parameter over the limit",
+			source: functionWithParameters(257),
+			want:   "1:772 Error at 'a': Can't have more than 255 parameters.\n1:775 Error at 'a': Can't have more than 255 parameters.",
+		},
+		{
+			name:   "given too many parameters and a later mistake, reports both",
+			source: functionWithParameters(256) + "\nprint;",
+			want:   "1:772 Error at 'a': Can't have more than 255 parameters.\n2:6 Error at ';': Expect expression.",
+		},
+	})
+}
+
+// Exercise 10.8. 255 is the largest allowed count.
+func TestParseFunctionAtTheParameterLimit(t *testing.T) {
+	statements, err := parseSource(t, functionWithParameters(255))
+	if err != nil {
+		t.Fatalf("Parse with 255 parameters error: %v", err)
+	}
+	function := statements[0].(*ast.FunctionStmt)
+	if got := len(function.Params); got != 255 {
+		t.Errorf("len(Params) = %d, want 255", got)
+	}
+}

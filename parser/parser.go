@@ -14,6 +14,10 @@ import (
 // count in one byte.
 const maxCallArguments = 255
 
+// maxParameters is the most parameters a function may declare. It equals
+// maxCallArguments because a call must be able to pass one argument for each.
+const maxParameters = maxCallArguments
+
 // Error is a syntax problem in the source program, reported as a value.
 type Error struct {
 	Token   token.Token
@@ -62,7 +66,9 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 // the next-higher one, so higher precedence ends up deeper in the tree.
 //
 //	program     → declaration* EOF
-//	declaration → varDecl | statement
+//	declaration → funDecl | varDecl | statement
+//	funDecl     → "fun" IDENTIFIER "(" parameters? ")" block
+//	parameters  → IDENTIFIER ( "," IDENTIFIER )*
 //	varDecl     → "var" IDENTIFIER ( "=" expression )? ";"
 //	statement   → exprStmt | forStmt | ifStmt | printStmt | whileStmt | block
 //	forStmt     → "for" "(" ( varDecl | exprStmt | ";" )
@@ -80,7 +86,9 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 //	comparison  → term ( ( ">" | ">=" | "<" | "<=" ) term )*
 //	term        → factor ( ( "-" | "+" ) factor )*
 //	factor      → unary ( ( "/" | "*" ) unary )*
-//	unary       → ( "!" | "-" ) unary | primary
+//	unary       → ( "!" | "-" ) unary | call
+//	call        → primary ( "(" arguments? ")" )*
+//	arguments   → expression ( "," expression )*
 //	primary     → NUMBER | STRING | "true" | "false" | "nil" | IDENTIFIER
 //	              | "(" expression ")"
 //
@@ -95,7 +103,9 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 // is false when the declaration was dropped because of an error.
 func (p *Parser) declaration() (statement ast.Stmt, ok bool) {
 	var err error
-	if p.match(token.Var) {
+	if p.match(token.Fun) {
+		statement, err = p.functionDeclaration()
+	} else if p.match(token.Var) {
 		statement, err = p.varDeclaration()
 	} else {
 		statement, err = p.statement()
@@ -125,6 +135,64 @@ func (p *Parser) synchronize() {
 		}
 		p.advance()
 	}
+}
+
+// functionDeclaration parses the rest of a function after its "fun" token. The
+// body goes through block, which also reads the closing "}"; the "{" is consumed
+// here first so a missing one gets its own message instead of "Expect
+// expression.". A function is a declaration and not a statement, so "if (a) fun
+// f() {}" is a syntax error, like the same position for var.
+func (p *Parser) functionDeclaration() (ast.Stmt, error) {
+	name, err := p.consume(token.Identifier, "Expect function name.")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.LeftParen, "Expect '(' after function name."); err != nil {
+		return nil, err
+	}
+	params, err := p.parameters()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.RightParen, "Expect ')' after parameters."); err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.LeftBrace, "Expect '{' before function body."); err != nil {
+		return nil, err
+	}
+	body, err := p.block()
+	if err != nil {
+		return nil, err
+	}
+	return &ast.FunctionStmt{Name: name, Params: params, Body: body}, nil
+}
+
+// parameters parses the comma-separated names between the parentheses of a
+// function, up to but not including the ")". An empty list returns nil. The
+// loop has the same shape as the one in finishCall.
+func (p *Parser) parameters() ([]token.Token, error) {
+	var params []token.Token
+	if p.check(token.RightParen) {
+		return nil, nil
+	}
+	for {
+		// Reported, not returned, like the argument limit (D43).
+		if len(params) >= maxParameters {
+			p.syntaxErrors = append(p.syntaxErrors, &Error{
+				Token:   p.peek(),
+				Message: fmt.Sprintf("Can't have more than %d parameters.", maxParameters),
+			})
+		}
+		param, err := p.consume(token.Identifier, "Expect parameter name.")
+		if err != nil {
+			return nil, err
+		}
+		params = append(params, param)
+		if !p.match(token.Comma) {
+			break
+		}
+	}
+	return params, nil
 }
 
 func (p *Parser) varDeclaration() (ast.Stmt, error) {
