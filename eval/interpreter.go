@@ -13,12 +13,7 @@ import (
 // in a buffer instead of the real console, and the environment that holds the
 // variables (D29).
 type Interpreter struct {
-	stdout io.Writer
-	// globals is the outermost environment, where clock and the program's
-	// top-level declarations live. environment starts as the same one and moves
-	// inward and back as blocks and calls run. Functions need globals as the parent
-	// of their call environment.
-	globals     *Environment
+	stdout      io.Writer
 	environment *Environment
 	// callDepth is the number of calls that are running right now. It is mutable
 	// state like environment, and for the same reason it lives on the interpreter
@@ -40,7 +35,7 @@ const maxCallDepth = 1000
 func NewInterpreter(stdout io.Writer, now func() time.Time) *Interpreter {
 	globals := NewEnvironment()
 	globals.Define("clock", newClock(now))
-	return &Interpreter{stdout: stdout, globals: globals, environment: globals}
+	return &Interpreter{stdout: stdout, environment: globals}
 }
 
 // newClock is the native behind clock(): the time as seconds since the Unix
@@ -195,8 +190,8 @@ func (i *Interpreter) execute(statement ast.Stmt) error {
 	case *ast.FunctionStmt:
 		// Only the function value is made here; the body runs at each call. The
 		// name is defined in the current scope, so a function declared in a block
-		// belongs to that block.
-		i.environment.Define(node.Name.Lexeme, newFunction(node))
+		// belongs to that block, and the function keeps that scope as its closure.
+		i.environment.Define(node.Name.Lexeme, newFunction(node, i.environment))
 		return nil
 	default:
 		// Only a bug can reach this, never the user's program. See ADR-005.

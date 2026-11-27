@@ -951,3 +951,82 @@ func TestInterpretIsUsableAfterAStackOverflow(t *testing.T) {
 		t.Errorf("second program printed %q, want %q", got, "ok\n")
 	}
 }
+
+// Exercise 10.15. A function keeps the environment it was declared in, so it can
+// read and change those variables even after the code that declared them has
+// finished. The book's makeCounter is the first case.
+func TestInterpretClosures(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:       "given the book's makeCounter, keeps counting in the variable of the finished call",
+			source:     "fun makeCounter() { var i = 0; fun count() { i = i + 1; print i; } return count; } var counter = makeCounter(); counter(); counter();",
+			wantOutput: "1\n2\n",
+		},
+		{
+			name:       "given two counters from the same function, keeps one variable for each",
+			source:     "fun makeCounter() { var i = 0; fun count() { i = i + 1; print i; } return count; } var a = makeCounter(); var b = makeCounter(); a(); a(); b();",
+			wantOutput: "1\n2\n1\n",
+		},
+		{
+			name:       "given a parameter of the enclosing function, reads it after that call returned",
+			source:     "fun makeAdder(n) { fun add(x) { return x + n; } return add; } var add5 = makeAdder(5); print add5(1); print add5(10);",
+			wantOutput: "6\n15\n",
+		},
+		{
+			name:       "given two functions declared in one call, shares the one variable between them",
+			source:     "fun make() { var i = 0; fun inc() { i = i + 1; } fun get() { return i; } inc(); inc(); return get; } print make()();",
+			wantOutput: "2\n",
+		},
+		{
+			name:       "given a variable that changes after the declaration, sees the new value (the environment is kept, not a copy)",
+			source:     "{ var a = 1; fun show() { print a; } a = 2; show(); }",
+			wantOutput: "2\n",
+		},
+		{
+			name:       "given a function declared in a block, keeps the block's variable after the block ends",
+			source:     `var f; { var secret = "kept"; fun get() { return secret; } f = get; } print f();`,
+			wantOutput: "kept\n",
+		},
+		{
+			name:       "given a local function that calls itself, finds its own name in the enclosing block",
+			source:     "{ fun fact(n) { if (n <= 1) return 1; return n * fact(n - 1); } print fact(5); }",
+			wantOutput: "120\n",
+		},
+		{
+			name:       "given a function inside a function, reads the outer function's parameter",
+			source:     `fun outer(x) { fun inner() { print x; } inner(); } outer("hi");`,
+			wantOutput: "hi\n",
+		},
+		{
+			name:       "given a variable in the outer function and one with the same name globally, reads the nearer one",
+			source:     `var a = "global"; fun f() { var a = "outer"; fun g() { print a; } g(); } f();`,
+			wantOutput: "outer\n",
+		},
+		{
+			name:       "given three levels of functions, reads a variable from the outermost",
+			source:     "fun f() { var x = 1; fun g() { fun h() { return x; } return h(); } return g(); } print f();",
+			wantOutput: "1\n",
+		},
+		{
+			name:       "given a global read from a nested function, still finds it",
+			source:     `var g = "global"; fun f() { fun h() { print g; } h(); } f();`,
+			wantOutput: "global\n",
+		},
+	})
+}
+
+// Exercise 10.15. Known limit of this design, shown on purpose: a function
+// looks its variables up by name at call time, in the environment it kept, so a
+// variable declared in that environment AFTER the function can change what an
+// earlier-written "a" refers to. The same call prints two different things. The
+// book calls this "a tiny bit of dynamic scoping" and chapter 11's resolver
+// fixes it; this test then changes to expect "global" twice.
+func TestInterpretKnownScopingLeakOfClosures(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:       "given a variable declared after the function in the same block, the same call sees a different variable",
+			source:     `var a = "global"; { fun showA() { print a; } showA(); var a = "block"; showA(); }`,
+			wantOutput: "global\nblock\n",
+		},
+	})
+}

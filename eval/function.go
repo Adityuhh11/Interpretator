@@ -11,12 +11,17 @@ import (
 // adds what only the running program has, so the syntax tree does not depend on
 // the interpreter. It is used as a pointer, for the same reason as
 // NativeFunction (D38).
+//
+// closure is the environment that was current when the declaration ran. Together
+// with the declaration it is a closure: the function can keep reading and
+// changing those variables after the code that declared them has finished.
 type Function struct {
 	declaration *ast.FunctionStmt
+	closure     *Environment
 }
 
-func newFunction(declaration *ast.FunctionStmt) *Function {
-	return &Function{declaration: declaration}
+func newFunction(declaration *ast.FunctionStmt, closure *Environment) *Function {
+	return &Function{declaration: declaration, closure: closure}
 }
 
 // Arity is the number of declared parameters.
@@ -27,8 +32,11 @@ func (f *Function) Arity() int {
 // Call runs the body in a new environment that holds the parameters. The
 // environment is made per call, not per declaration, which is what lets a
 // function call itself: each active call has its own parameters. The new
-// environment is a child of the global scope for now, so a function sees globals
-// but not the locals around its declaration; closures fix that (10.16).
+// environment is a child of the closure, the environment of the declaration, not
+// of the caller's: variables are found where the function was written, not where
+// it happens to be called from. The closure is held by reference, not copied, so
+// the function also sees later changes to those variables, and its own name,
+// which the declaration defined in that same environment.
 //
 // The body runs through executeBlock, the same code as a block, so a runtime
 // error inside it puts the caller's environment back. The parameters and the
@@ -40,7 +48,7 @@ func (f *Function) Arity() int {
 // *returnSignal error and becomes the call's value (D39); a body that ends
 // without one gives nil.
 func (f *Function) Call(interpreter *Interpreter, arguments []any) (any, error) {
-	environment := NewEnclosedEnvironment(interpreter.globals)
+	environment := NewEnclosedEnvironment(f.closure)
 	for index, parameter := range f.declaration.Params {
 		environment.Define(parameter.Lexeme, arguments[index])
 	}
