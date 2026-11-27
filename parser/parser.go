@@ -442,7 +442,51 @@ func (p *Parser) unary() (ast.Expr, error) {
 		}
 		return &ast.Unary{Operator: operator, Right: right}, nil
 	}
-	return p.primary()
+	return p.call()
+}
+
+// call parses a primary followed by any number of "(...)" suffixes. The callee
+// is any expression, so each suffix wraps everything parsed so far: f(1)(2) is a
+// call whose callee is the call f(1). The loop (not recursion) nests to the
+// left, like the binary operators. Binding tighter than unary comes from unary
+// calling call instead of primary.
+func (p *Parser) call() (ast.Expr, error) {
+	expr, err := p.primary()
+	if err != nil {
+		return nil, err
+	}
+	for p.match(token.LeftParen) {
+		expr, err = p.finishCall(expr)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return expr, nil
+}
+
+// finishCall parses the arguments after an already consumed "(" up to the
+// closing ")". The ")" is kept on the node: it is where runtime errors about the
+// call are reported. Go has no do-while, so the loop runs the body first and
+// stops when no "," follows.
+func (p *Parser) finishCall(callee ast.Expr) (ast.Expr, error) {
+	var arguments []ast.Expr
+	if !p.check(token.RightParen) {
+		for {
+			argument, err := p.expression()
+			if err != nil {
+				return nil, err
+			}
+			arguments = append(arguments, argument)
+			if !p.match(token.Comma) {
+				break
+			}
+		}
+	}
+	paren, err := p.consume(token.RightParen, "Expect ')' after arguments.")
+	if err != nil {
+		return nil, err
+	}
+	return &ast.Call{Callee: callee, Paren: paren, Arguments: arguments}, nil
 }
 
 func (p *Parser) peek() token.Token {

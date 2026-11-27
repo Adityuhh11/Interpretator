@@ -666,3 +666,77 @@ func TestParseForErrors(t *testing.T) {
 		{name: "given a declaration as body, reports it because only statements are allowed", source: "for (;;) var a = 1;", want: "1:10 Error at 'var': Expect expression."},
 	})
 }
+
+// Exercise 10.3. A call binds tighter than any other operator, so every
+// expected tree has the call as the innermost node of its operand.
+func TestParseCall(t *testing.T) {
+	assertTrees(t, []parseCase{
+		{name: "given a call without arguments, builds a call with only the callee", source: "f()", want: "(call f)"},
+		{name: "given one argument, builds a call with it", source: "f(1)", want: "(call f 1)"},
+		{name: "given several arguments, keeps them in source order", source: "f(1, 2, 3)", want: "(call f 1 2 3)"},
+		{name: "given a compound argument, parses it as a full expression", source: "f(1 + 2 * 3)", want: "(call f (+ 1 (* 2 3)))"},
+		{name: "given an assignment as argument, parses it as an argument", source: "f(a = 1)", want: "(call f (= a 1))"},
+		{name: "given a call as argument, nests it", source: "f(g(1))", want: "(call f (call g 1))"},
+		{name: "given two call suffixes, makes the first call the callee of the second", source: "f(1)(2)", want: "(call (call f 1) 2)"},
+		{name: "given three call suffixes, nests to the left", source: "f(1)(2)(3)", want: "(call (call (call f 1) 2) 3)"},
+		{name: "given a call with no arguments after a call, nests it", source: "f()()", want: "(call (call f))"},
+		{name: "given a grouping as callee, keeps the grouping", source: "(f)(1)", want: "(call (group f) 1)"},
+		{name: "given a literal as callee, parses it (the interpreter rejects it later)", source: `"text"(1)`, want: "(call text 1)"},
+		{name: "given a call after unary minus, applies the minus to the call result", source: "-f(1)", want: "(- (call f 1))"},
+		{name: "given a call in a product, binds tighter than the operator", source: "f(1) * g(2)", want: "(* (call f 1) (call g 2))"},
+		{name: "given a call on the right of and, parses it as an operand", source: "a and f(1)", want: "(and a (call f 1))"},
+		{name: "given a call on the right of an assignment, assigns the call result", source: "a = f(1)", want: "(= a (call f 1))"},
+	})
+}
+
+// Exercise 10.3. The argument list sits between its own parentheses, so a call
+// in a statement keeps working with the rules for the ";" around it.
+func TestParseCallStatements(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given a call as expression statement, wraps it", source: "f(1);", want: "(expr (call f 1))"},
+		{name: "given a call in print, prints its value", source: "print f(1);", want: "(print (call f 1))"},
+		{name: "given a call as variable initializer, keeps it", source: "var a = f();", want: "(var a (call f))"},
+		{name: "given a call as if condition, keeps it", source: "if (f()) print 1;", want: "(if (call f) (print 1))"},
+	})
+}
+
+// Exercise 10.3. The ")" is kept on the node: runtime errors about the call are
+// reported there, even when the callee and arguments span several lines.
+func TestParseCallKeepsTheClosingParenthesis(t *testing.T) {
+	tests := []struct {
+		name       string
+		source     string
+		wantLine   int
+		wantColumn int
+	}{
+		{name: "given a call on one line, keeps the column of the closing parenthesis", source: "f(1, 2);", wantLine: 1, wantColumn: 7},
+		{name: "given a call over several lines, keeps the line of the closing parenthesis", source: "f(\n1\n);", wantLine: 3, wantColumn: 1},
+		{name: "given a chained call, keeps the parenthesis of the outer call", source: "f(1)(2);", wantLine: 1, wantColumn: 7},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			call, ok := parseExpression(t, strings.TrimSuffix(tt.source, ";")).(*ast.Call)
+			if !ok {
+				t.Fatalf("Parse(%q) is not an *ast.Call", tt.source)
+			}
+			if call.Paren.Type != token.RightParen || call.Paren.Line != tt.wantLine || call.Paren.Column != tt.wantColumn {
+				t.Errorf("Paren = %v at %d:%d, want ')' at %d:%d", call.Paren.Type, call.Paren.Line, call.Paren.Column, tt.wantLine, tt.wantColumn)
+			}
+		})
+	}
+}
+
+// Exercise 10.3. Each source ends right after the mistake, so panic-mode
+// recovery has nothing left to trip over and exactly one error is reported.
+func TestParseCallErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given an unclosed argument list at end, reports the missing parenthesis at end", source: "f(1", want: "1:4 Error at end: Expect ')' after arguments."},
+		{name: "given two arguments without a comma, reports the missing parenthesis at the second", source: "f(1 2)", want: "1:5 Error at '2': Expect ')' after arguments."},
+		{name: "given a trailing comma, reports the closing parenthesis as a missing expression", source: "f(1,)", want: "1:5 Error at ')': Expect expression."},
+		{name: "given a leading comma, reports the comma as a missing expression", source: "f(,)", want: "1:3 Error at ',': Expect expression."},
+		{name: "given an opening parenthesis at end, reports a missing expression at end", source: "f(", want: "1:3 Error at end: Expect expression."},
+		{name: "given a broken argument, reports the error of the expression", source: "f(1 +)", want: "1:6 Error at ')': Expect expression."},
+		{name: "given a call as assignment target, rejects it", source: "f(a, b) = 1;", want: "1:9 Error at '=': Invalid assignment target."},
+	})
+}
