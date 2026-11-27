@@ -127,6 +127,9 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 		// The value first, then the target, so a read inside the value is resolved
 		// before the name it is assigned to.
 		r.resolveExpression(node.Value)
+		if r.isBeingDeclared(node.Name) {
+			r.report(node.Name, "Can't assign to local variable in its own initializer.")
+		}
 		r.resolveLocal(node, node.Name)
 	case *ast.Call:
 		r.resolveExpression(node.Callee)

@@ -247,6 +247,23 @@ func TestResolveReturnOutsideAFunction(t *testing.T) {
 	})
 }
 
+// Found by FuzzInterpret on "{var a=a=0;}" (D53). Assigning to a local inside its
+// own initializer is the same mistake as reading it: the variable does not exist
+// yet, so at run time the assignment would have nothing to change. The book's
+// resolver misses it and its interpreter quietly creates the variable; here it is
+// an error, like the read. A global is left to fail at run time, as in 11.6.
+func TestResolveAssignmentToLocalInItsOwnInitializer(t *testing.T) {
+	const message = "Can't assign to local variable in its own initializer."
+	assertErrors(t, []errorCase{
+		{name: "given an assignment to a local in its own initializer, reports it at the name", source: "{ var a = a = 0; }", wantError: "1:11 Error at 'a': " + message},
+		{name: "given the assignment inside a larger expression, still reports it", source: "{ var a = (a = 1) + 1; }", wantError: "1:12 Error at 'a': " + message},
+		{name: "given the assignment as a call argument, still reports it", source: "{ var a = f(a = 1); }", wantError: "1:13 Error at 'a': " + message},
+		{name: "given an assignment to a global in its own initializer, is not an error", source: "var a = a = 1;", wantError: ""},
+		{name: "given an assignment to another local in the initializer, is not an error", source: "{ var a; var b = a = 1; }", wantError: ""},
+		{name: "given an assignment after the declaration, is not an error", source: "{ var a = 1; a = 2; }", wantError: ""},
+	})
+}
+
 // Exercise 11.2. One program with every kind of statement and expression the
 // parser can make. Resolve has to walk into all of them without failing; whether
 // each variable use gets the right depth is what the tests below check.
