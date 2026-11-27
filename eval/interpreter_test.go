@@ -408,10 +408,12 @@ func mayNotTerminate(tokens []token.Token) bool {
 	})
 }
 
-// FuzzInterpret scans, parses and runs arbitrary text, so it exercises the whole
-// pipeline including variables, assignment, blocks, if and and/or. Interpret
-// must never panic, and with a writer that cannot fail its only possible error
-// is a *eval.RuntimeError.
+// FuzzInterpret scans, parses, resolves and runs arbitrary text, so it exercises
+// the whole pipeline including variables, assignment, blocks, if and and/or.
+// Programs the resolver rejects are skipped. Interpret must never panic, and with
+// a writer that cannot fail its only possible error is a *eval.RuntimeError. A
+// disagreement between the resolver's depths and the environments would panic in
+// GetAt or AssignAt (D51), so this run checks that agreement for blocks.
 //
 // Programs with a while, for or fun are skipped (D36, D41). "while (true) {}" is
 // a valid program that never stops. The call depth limit turns endless recursion
@@ -421,7 +423,9 @@ func mayNotTerminate(tokens []token.Token) bool {
 // fuzzed by FuzzParse, and loops and functions are tested with terminating
 // programs above and end to end. Without those three keywords a program can only
 // call clock or something that is not callable, so it always stops. Ceiling:
-// function and loop execution never sees random input; a step budget in the
+// function and loop execution never sees random input, so the depth agreement for
+// function scopes is not fuzzed here; FuzzResolve covers the resolver on such
+// programs and the behaviour tests cover the interpreter. A step budget in the
 // Interpreter would change that.
 func FuzzInterpret(f *testing.F) {
 	seeds := []string{
@@ -439,6 +443,9 @@ func FuzzInterpret(f *testing.F) {
 		"\"text\"();", "1();", "nil();", "var a; a();", "clock(-nil);", "missing(1);",
 		"return;", "return 1;", "{ return nil; }", "if (true) return 1;", "return -nil;",
 		"print clock == clock;", "print clock + 1;", "var f = clock; print f();",
+		"{ var a = 1; { var a = 2; a = a + 1; print a; } print a; }", "{ var a = a; }",
+		"{ var a; var a; }", "{ var a = 1; { { a = 2; print a; } } }", "var a = 1; { a = 2; } print a;",
+		"{var a=a=0;}", "{ var a = 1; { var b = a; print b; } print b; }", "{ var a = 1; if (a) { var a = 2; print a; } print a; }",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)

@@ -1,6 +1,7 @@
 package resolver_test
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"testing"
@@ -306,4 +307,43 @@ func TestResolvePanicsOnUnknownNode(t *testing.T) {
 			_, _ = resolver.Resolve(tt.statements)
 		})
 	}
+}
+
+// Exercise 11.15. Resolve must never panic on any program the parser accepts, and
+// its only possible error is a *resolver.Error. Unlike FuzzInterpret, programs
+// with loops and functions are included: the resolver reads the tree once and
+// never runs it, so it always terminates (D36 does not apply). The seeds cover
+// every node kind, nesting, shadowing and each of the three errors.
+func FuzzResolve(f *testing.F) {
+	seeds := []string{
+		"", "var a = 1; print a;", "{ var a = 1; { print a; } }", "{ var a = a; }", "{ var a; var a; }",
+		"return;", "{ return 1; }", "fun f(a, a) {}", "fun f(a) { var a; }", "fun f() { return f; }",
+		"{ fun f() { f(); } }", "{ fun f() { g(); } fun g() { f(); } }", "fun f(a) { fun g() { return a; } return g; }",
+		"var a = 1; fun f() { a = 2; } f();", "while (true) { var a = 1; a = a + 1; }",
+		"for (var i = 0; i < 3; i = i + 1) { fun g() { print i; } g(); }",
+		"if (true) { var a = 1; } else { var a = 2; } print a;", "print a and b or c;", "f(g(h(1)))(2);",
+		"{ { { { var a; { a = 1; } } } } }", "fun f() { fun g() { fun h() { return h; } } }",
+		"var a = \"global\"; { fun showA() { print a; } showA(); var a = \"block\"; showA(); }",
+		"{ var a = 1; var b = a; var a = b; }", "return; return;", "{var a=a=0;}",
+	}
+	for _, seed := range seeds {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, source string) {
+		tokens, _ := scanner.Scan(source)
+		statements, err := parser.Parse(tokens)
+		if err != nil {
+			return
+		}
+
+		_, err = resolver.Resolve(statements)
+
+		if err == nil {
+			return
+		}
+		if _, isResolutionError := errors.AsType[*resolver.Error](err); !isResolutionError {
+			t.Fatalf("Resolve(%q) error = %v, want nil or *resolver.Error values", source, err)
+		}
+	})
 }
