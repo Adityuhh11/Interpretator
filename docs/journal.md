@@ -594,3 +594,142 @@
   `PrintRPN`; a nesting depth limit; a CI workflow. Mutable Data of
   `Interpreter.environment` is still open from chapter 8. Next: chapter 10,
   functions, which needs a step or depth limit first.
+
+## 2026-11-27 · [decision] Functions: callables, return, depth limit, clock, closures (D38–D44)
+- Callable values are an interface in `eval` implemented by `*Function` and
+  `*NativeFunction`, used as pointers: ADR-023 (D38).
+- `return` unwinds as a `*returnSignal` in the error channel, and a stray one at
+  the top level becomes a runtime error until chapter 11: ADR-024 (D39, D40).
+- A call depth limit of 1000 turns runaway recursion into "Stack overflow.", and
+  the fuzz target skips `fun`: ADR-025 (D41), ADR-022 updated.
+- `clock()` reads an injected `now func() time.Time`: ADR-026 (D42).
+- The 255 argument and parameter limit is reported and parsing goes on: ADR-027
+  (D43).
+- Functions keep their declaring environment, by reference: ADR-028 (not a
+  numbered decision, it follows from the book's closure section).
+- D44, no ADR: the parser's function rule takes no `kind` argument until chapter
+  12 needs "method".
+- Deviation from the plan: `Callable` embeds `fmt.Stringer` and `Stringify` has
+  `case Callable`, so the compiler checks that every callable has `String`.
+  `NewInterpreter(stdout, now)` changed in the same commit as `clock` (`feedf9c`),
+  and `clock` came before `evaluateCall` because a call needs something to call.
+- Concept: SE_03 — first-class functions, closures, lexical scope, control flow in
+  a tree walker, recursion and the call stack. SE_08 — interface at the consumer,
+  YAGNI on `kind`. SE_10 — injected time, stub versus fake.
+
+## 2026-11-27 · [refactor] Parameterize Function for the recovery tests
+- Smell: Duplicate Code. Six tests had the same shape: run a failing program,
+  then a second program on the same `Interpreter`, and check what it printed.
+- Refactoring: Parameterize Function. One table-driven
+  `TestInterpreterIsUnaffectedByAnEarlierFailure`; each case names the construct
+  the failure happened in (block, while, for, call, stray return, stack overflow).
+- Commits: 9f22828 (before) → d018cff (after). 129 lines out, 68 in.
+- Why: the rule of three was long passed, and a seventh copy would have been
+  easier to write than to read.
+- Protected by: the new test itself, checked by breaking the code it protects:
+  without the deferred restore in `executeBlock` five cases failed, without the
+  `callDepth` decrement the stack overflow case failed.
+- Concept: SE_08 — Duplicate Code, small step. SE_10 — a test is checked by
+  breaking what it protects.
+
+## 2026-11-27 · [refactor] Extract Function in the parser and in `evaluateCall`
+- Smell: Duplicate Code. `finishCall` and `parameters` both held the same
+  7-line "report and keep parsing" block. Refactoring: Extract Function,
+  `reportIfAtLimit(count, limit, noun)`. Commits: d018cff → 33822f3.
+  Protected by: `TestParseCallArgumentLimit`, `TestParseCallAtTheArgumentLimit`,
+  `TestParseFunctionParameterLimit`, `TestParseFunctionAtTheParameterLimit`.
+- Smell: Long Function. `evaluateCall` (33 lines) evaluated the callee, evaluated
+  the arguments, validated, and kept the depth. Refactoring: Extract Function,
+  `evaluateArguments`; now 29 lines with one job per step. Commits: 33822f3 →
+  8b6e15f. Protected by: `TestInterpretCall*`, `TestInterpretCallEvaluationOrder`,
+  `TestInterpretCallOrderWithSideEffects`.
+- Not done on purpose: a generic comma-list helper (only two users);
+  `returnSignal.Error()` doubling as the user message (deleted in chapter 11);
+  splitting `interpreter_test.go` (1,103 lines) until chapter 11 touches it.
+- No test was changed in either commit.
+- Concept: SE_08 — one smell, one change, tests green.
+
+## 2026-11-27 · [test] Function tests
+- Parser tests keep the sociable style of D15: real scanner, expected tree as
+  printed text. Positions of errors are asserted (line and column of the `)`).
+  The 255 limits are tested at 255, 256 and 257 with sources built by a helper.
+- Interpreter tests: calls, arity, evaluation order (each case has two mistakes,
+  the reported one shows which step ran first), return through if, while, for and
+  nested blocks, top-level return, depth limit at 999 and 1000, closures, function
+  equality, higher-order functions and challenge 3.
+- Test doubles: `stubClock` (stub), an advancing clock in one test (fake),
+  `bytes.Buffer` (fake), `io.Discard` (dummy). No new kinds.
+- Mutation checks: truncating the clock to whole seconds, removing the `callDepth`
+  decrement, `>=` to `>` in the depth check, and removing the scope restore each
+  made the intended tests fail.
+- Red first: the parser tests with the parser change stashed; 10 of 11 closure
+  cases (`makeCounter` failed with "Undefined variable 'i'"). The behaviour table
+  `6b78789` passed on the first run: it pins behaviour that already worked.
+- End to end: `functions` (the book's `fib` 0 to 19), `closures`, `native`,
+  `wrong_arity`, `stack_overflow`, `top_level_return` and `function_errors`; the
+  real binary exits 70 on the overflow.
+- Fuzz: two 25-second runs, about 5.2 million executions of `FuzzInterpret` and
+  6.9 million of `FuzzParse`, no failure.
+- Concept: SE_10 — characterization tests, boundary tests, mutation checks.
+
+## 2026-11-27 · [bug] A wall-clock assertion in an end-to-end program
+- `native.src` printed `clock() - start >= 0`. `clock()` reads wall-clock time,
+  which can be stepped backwards (NTP, a VM resume), so the line could print
+  `false` with no change to the code: a flaky test waiting to happen. Found in
+  review, not by a failure.
+- Fix `9f22828`: the program keeps `print clock() > 0;`; subtraction of two
+  readings is checked deterministically with the stub clock.
+- Concept: SE_10 — non-determinism and flakiness; the wall clock is an input.
+
+## 2026-11-27 · [learned] Go details and limits (chapter 10)
+- Go has no do-while. The comma loop in `finishCall` and `parameters` is
+  `for { parse; if !match(Comma) { break } }`.
+- `errors.As(err, &target)` with `target` of type `*returnSignal` finds the
+  signal even when it travels with other errors, and `defer` restores the scope
+  and the call depth on the way out.
+- `==` on two `any` values panics at run time when the dynamic type is a struct
+  holding a func field; with pointers it compares identity.
+- `float64(time.Second)` is one second in nanoseconds, so dividing by it replaces
+  a magic `1e9`.
+- A function and a variable share one namespace (a "Lisp-1"): `fun clock() {}`
+  replaces the native, and `f = nil` makes `f()` a call of nil.
+- Parameters and the body's variables share one scope: `fun f(a) { var a = 1; }`
+  is valid, and the initializer is evaluated before the name is redefined.
+- Functions created in a `for` body share the loop variable: the probe printed 3.
+- Wrong expectations found while writing tests: four expected error positions
+  were off by one column (`true();`, `return -nil;`, and two stack overflow
+  positions: the error is at the recursive call, not at the first call). The code
+  was right each time.
+- Between `1c128d3` and `a05e870` a parsed call panicked in the interpreter
+  (`unknown expression *ast.Call`), between `5a1470f` and `f1eccdf` a parsed
+  `fun` did, and between `b8c4f50` and `25daa08` a parsed `return` did. Tests and
+  build were green at each commit because nothing ran those programs yet.
+- Known limits, not fixed: the depth limit bounds depth, not time (`f(60)` with
+  two recursive calls per call never finishes); nesting depth in the parser and
+  in expressions is unlimited; `PrintRPN` still lacks the newer nodes;
+  `return` travels in the error channel (D39).
+
+## 2026-11-27 · [session] Chapter 10, exercises 10.1–10.19, review and refactors
+- Done: calls with chaining and the 255 limit, `Callable`, `clock`, `fun`
+  declarations, `return`, call depth limit, closures, tests at all layers, review,
+  three refactors (four commits with the test fix), ADR-023 to ADR-028 and an
+  update to ADR-022.
+- Commits: f72dd0e, 11638cc, 1c128d3, 2922595, 04eb172, feedf9c, a05e870,
+  5a1470f, f1eccdf, b8c4f50, 25daa08, 5777547, b7f7d2a, 579d27e, 35a363f,
+  6b78789, 15a6ef7, f8abff1, 9f22828 (test fix), d018cff, 33822f3, 8b6e15f
+  (refactors).
+- Coverage: ast 100.0%, scanner 100.0%, token 100.0%, eval 100.0%, parser
+  100.0%, cmd/interpretator 96.2%. `go test -race`, `go vet` and
+  `golangci-lint` (0 issues) pass.
+- Behaviour changes: calls, `fun`, `return` and closures now work; `clock` exists.
+  Before, `f(1)` gave "Expect ';' after expression." and `fun` gave "Expect
+  expression.".
+- Open: quiz (challenge 1 Smalltalk and arity, challenge 3, Lisp-1 versus Lisp-2,
+  why recursion works, the scoping leak); stretch challenge 2 (anonymous
+  functions) and `break` (D37). Review candidates not done: `( expression )` in
+  `ifStatement` and `whileStatement`; the printer's `"(" + Join + ")"`; a
+  generic comma-list helper; splitting `interpreter_test.go`; `PrintRPN`; a
+  nesting depth limit; Mutable Data of `environment` and `callDepth`; a CI
+  workflow. Next: chapter 11, resolving and binding, which fixes the scoping
+  leak (the pinned test then expects `global` twice), moves the top-level return
+  check out of `Interpret` and needs `globals` again.
