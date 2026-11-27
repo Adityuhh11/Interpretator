@@ -54,12 +54,33 @@ type WhileStmt struct {
 	Body      Stmt
 }
 
+// FunctionStmt is "fun name(params) { body }". It is the syntax only: running it
+// makes a function value and binds it to Name (eval.Function wraps this node).
+// Params are the parameter names as tokens, so errors can point at them. Body is
+// the plain statement list of the braces, not a BlockStmt: a call opens the
+// function's scope itself, with the parameters already defined in it.
+type FunctionStmt struct {
+	Name   token.Token
+	Params []token.Token
+	Body   []Stmt
+}
+
+// ReturnStmt is "return value;" or "return;". Keyword is the "return" token, kept
+// for error positions. Value is nil when the source has no value, and like
+// VarStmt.Initializer it must be a nil interface, never a typed nil pointer.
+type ReturnStmt struct {
+	Keyword token.Token
+	Value   Expr
+}
+
 func (*ExpressionStmt) stmtNode() {}
 func (*PrintStmt) stmtNode()      {}
 func (*VarStmt) stmtNode()        {}
 func (*BlockStmt) stmtNode()      {}
 func (*IfStmt) stmtNode()         {}
 func (*WhileStmt) stmtNode()      {}
+func (*FunctionStmt) stmtNode()   {}
+func (*ReturnStmt) stmtNode()     {}
 
 // Compile-time checks that every node is a Stmt. There is no node for "for": the
 // parser desugars it into the nodes above (D32).
@@ -70,4 +91,6 @@ var (
 	_ Stmt = (*BlockStmt)(nil)
 	_ Stmt = (*IfStmt)(nil)
 	_ Stmt = (*WhileStmt)(nil)
+	_ Stmt = (*FunctionStmt)(nil)
+	_ Stmt = (*ReturnStmt)(nil)
 )
