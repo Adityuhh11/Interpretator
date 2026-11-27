@@ -11,6 +11,7 @@ import (
 	"github.com/Adityuhh11/Interpretator/ast"
 	"github.com/Adityuhh11/Interpretator/eval"
 	"github.com/Adityuhh11/Interpretator/parser"
+	"github.com/Adityuhh11/Interpretator/resolver"
 	"github.com/Adityuhh11/Interpretator/scanner"
 	"github.com/Adityuhh11/Interpretator/token"
 )
@@ -45,11 +46,31 @@ func parseProgram(t *testing.T, source string) []ast.Stmt {
 	return statements
 }
 
+// resolveProgram runs the real resolver on statements and returns the depths the
+// interpreter needs. A program the resolver rejects is a bad input for these
+// tests: the cases about resolution errors live in the resolver tests.
+func resolveProgram(t *testing.T, statements []ast.Stmt) map[ast.Expr]int {
+	t.Helper()
+	locals, err := resolver.Resolve(statements)
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	return locals
+}
+
+// interpret runs source on interpreter through the whole pipeline: scan, parse,
+// resolve, interpret.
+func interpret(t *testing.T, interpreter *eval.Interpreter, source string) error {
+	t.Helper()
+	statements := parseProgram(t, source)
+	return interpreter.Interpret(statements, resolveProgram(t, statements))
+}
+
 // interpretSource runs source and returns what it printed and the error.
 func interpretSource(t *testing.T, source string) (string, error) {
 	t.Helper()
 	var stdout bytes.Buffer
-	err := newInterpreter(&stdout).Interpret(parseProgram(t, source))
+	err := interpret(t, newInterpreter(&stdout), source)
 	return stdout.String(), err
 }
 
@@ -184,7 +205,7 @@ func (failingWriter) Write([]byte) (int, error) {
 func TestInterpretReportsWriteFailure(t *testing.T) {
 	statements := parseProgram(t, "print 1;")
 
-	err := newInterpreter(failingWriter{}).Interpret(statements)
+	err := newInterpreter(failingWriter{}).Interpret(statements, resolveProgram(t, statements))
 
 	if !errors.Is(err, errDiskFull) {
 		t.Errorf("Interpret error = %v, want it to wrap errDiskFull", err)
@@ -204,7 +225,7 @@ func TestInterpretPanicsOnNilStatement(t *testing.T) {
 		}
 	}()
 
-	_ = newInterpreter(&bytes.Buffer{}).Interpret([]ast.Stmt{nil})
+	_ = newInterpreter(&bytes.Buffer{}).Interpret([]ast.Stmt{nil}, nil)
 }
 
 // Exercise 8.10
@@ -280,7 +301,6 @@ func TestInterpretBlocks(t *testing.T) {
 		{name: "given a block that declares a variable, reads it inside the block", source: "{ var a = 1; print a; }", wantOutput: "1\n"},
 		{name: "given a shadowing declaration, the inner value wins inside and the outer one returns after", source: "var a = 1; { var a = 2; print a; } print a;", wantOutput: "2\n1\n"},
 		{name: "given an assignment to a shadowing variable, changes only the inner one", source: "var a = 1; { var a = 2; a = 3; print a; } print a;", wantOutput: "3\n1\n"},
-		{name: "given an initializer that reads the outer variable of the same name, uses the outer value", source: "var a = 1; { var a = a + 1; print a; } print a;", wantOutput: "2\n1\n"},
 		{name: "given blocks in blocks, an inner block sees every outer scope", source: "var a = 1; { var b = 2; { var c = 3; print a + b + c; } }", wantOutput: "6\n"},
 		{name: "given two blocks in a row, the second does not see the first one's variables", source: "{ var a = 1; } { var a = 2; print a; }", wantOutput: "2\n"},
 		{
@@ -319,7 +339,7 @@ func TestInterpretBlockErrors(t *testing.T) {
 // Otherwise the second program would see the failed program's inner variable or
 // fail its own calls. Each case names the construct the failure happened in.
 //
-// Exercises 8.13, 9.8, 9.10, 10.10, 10.13 and 10.14.
+// Exercises 8.13, 9.8, 9.10, 10.10 and 10.14.
 func TestInterpreterIsUnaffectedByAnEarlierFailure(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -352,12 +372,6 @@ func TestInterpreterIsUnaffectedByAnEarlierFailure(t *testing.T) {
 			wantOutput: "global\n",
 		},
 		{
-			name:       "given a return outside any function, the next program reads the global variable",
-			failing:    `var a = "global"; { var a = "local"; return; }`,
-			second:     "print a;",
-			wantOutput: "global\n",
-		},
-		{
 			name:       "given a stack overflow, the next program can still make calls",
 			failing:    "fun f() { f(); } f();",
 			second:     `fun g() { print "ok"; } g();`,
@@ -370,8 +384,8 @@ func TestInterpreterIsUnaffectedByAnEarlierFailure(t *testing.T) {
 			var stdout bytes.Buffer
 			interpreter := newInterpreter(&stdout)
 
-			failure := interpreter.Interpret(parseProgram(t, tt.failing))
-			err := interpreter.Interpret(parseProgram(t, tt.second))
+			failure := interpret(t, interpreter, tt.failing)
+			err := interpret(t, interpreter, tt.second)
 
 			if failure == nil {
 				t.Fatalf("Interpret(%q) should fail", tt.failing)
@@ -440,7 +454,12 @@ func FuzzInterpret(f *testing.F) {
 			return
 		}
 
-		err = newInterpreter(io.Discard).Interpret(statements)
+		locals, err := resolver.Resolve(statements)
+		if err != nil {
+			return
+		}
+
+		err = newInterpreter(io.Discard).Interpret(statements, locals)
 
 		if err == nil {
 			return
@@ -851,22 +870,6 @@ func TestInterpretReturn(t *testing.T) {
 	})
 }
 
-// Exercise 10.13 (D40). A return outside every function has nothing to return
-// to. It is reported as a runtime error at the "return" keyword; chapter 11
-// moves this check into the resolver, before the program runs.
-func TestInterpretReturnAtTopLevel(t *testing.T) {
-	assertPrograms(t, []programCase{
-		{name: "given a return with a value, reports it at the keyword", source: "return 1;", wantError: "1:1 Runtime error at 'return': Can't return from top-level code."},
-		{name: "given a bare return, reports it at the keyword", source: "return;", wantError: "1:1 Runtime error at 'return': Can't return from top-level code."},
-		{name: "given earlier output, keeps it and skips the later statements", source: "print 1; return; print 2;", wantOutput: "1\n", wantError: "1:10 Runtime error at 'return': Can't return from top-level code."},
-		{name: "given a return in a block, reports it", source: "{ return 2; }", wantError: "1:3 Runtime error at 'return': Can't return from top-level code."},
-		{name: "given a return in an if, reports it", source: "if (true) return;", wantError: "1:11 Runtime error at 'return': Can't return from top-level code."},
-		{name: "given a return in a loop, reports it", source: "while (true) return 1;", wantError: "1:14 Runtime error at 'return': Can't return from top-level code."},
-		{name: "given a failing value, reports the failing value and not the return", source: "return -nil;", wantError: "1:8 Runtime error at '-': Operand must be a number."},
-		{name: "given a return in a function that is called, is not an error", source: "fun f() { return 1; } print f();", wantOutput: "1\n"},
-	})
-}
-
 // Exercise 10.14 (D41). Without a limit, a function that calls itself forever
 // would overflow the Go stack, which ends the whole process and cannot be
 // recovered from. The limit is 1000 active calls (maxCallDepth), so these
@@ -963,18 +966,22 @@ func TestInterpretClosures(t *testing.T) {
 	})
 }
 
-// Exercise 10.15. Known limit of this design, shown on purpose: a function
-// looks its variables up by name at call time, in the environment it kept, so a
-// variable declared in that environment AFTER the function can change what an
-// earlier-written "a" refers to. The same call prints two different things. The
-// book calls this "a tiny bit of dynamic scoping" and chapter 11's resolver
-// fixes it; this test then changes to expect "global" twice.
-func TestInterpretKnownScopingLeakOfClosures(t *testing.T) {
+// Exercise 11.10 (was the known scoping leak of 10.15). A function finds the
+// variable its name was written to refer to, not whichever variable of that name
+// exists when it runs. showA is written before the block's "var a", so its "a" is
+// the global one on both calls. Before the resolver this printed "global" and
+// then "block", the book's "tiny bit of dynamic scoping".
+func TestInterpretClosureKeepsTheVariableItWasWrittenWith(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{
-			name:       "given a variable declared after the function in the same block, the same call sees a different variable",
+			name:       "given a variable declared after the function in the same block, both calls see the global one",
 			source:     `var a = "global"; { fun showA() { print a; } showA(); var a = "block"; showA(); }`,
-			wantOutput: "global\nblock\n",
+			wantOutput: "global\nglobal\n",
+		},
+		{
+			name:       "given a variable declared before the function, the function sees it",
+			source:     `var a = "global"; { var a = "block"; fun showA() { print a; } showA(); }`,
+			wantOutput: "block\n",
 		},
 	})
 }
@@ -1029,14 +1036,12 @@ func TestInterpretCallOrderWithSideEffects(t *testing.T) {
 	})
 }
 
-// Exercise 10.17 (challenge 3). The parameters and the body's variables share ONE
-// scope, so declaring a variable with a parameter's name is not an error: it
-// replaces the parameter (D30). The initializer is evaluated before the name is
-// redefined, so it still reads the parameter.
-func TestInterpretParameterAndLocalShareAScope(t *testing.T) {
+// Exercise 10.17 (challenge 3), changed by 11.7 (D52). The parameters and the
+// body's variables are ONE scope, so "var a" in the body with a parameter a is now
+// a resolution error (see the resolver tests) instead of replacing the
+// parameter. A block in the body is a scope of its own, so shadowing there is fine.
+func TestInterpretBlockInAFunctionShadowsTheParameter(t *testing.T) {
 	assertPrograms(t, []programCase{
-		{name: "given a local with a parameter's name, the local replaces it", source: `fun scope(a) { var a = "local"; print a; } scope("param");`, wantOutput: "local\n"},
-		{name: "given a local whose initializer reads the parameter, reads the parameter", source: "fun scope(a) { var a = a + 1; print a; } scope(1);", wantOutput: "2\n"},
 		{name: "given a block in the body, a variable there shadows the parameter only inside the block", source: `fun scope(a) { { var a = "inner"; print a; } print a; } scope("param");`, wantOutput: "inner\nparam\n"},
 	})
 }

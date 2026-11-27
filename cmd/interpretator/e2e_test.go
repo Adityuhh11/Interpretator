@@ -91,8 +91,8 @@ func TestEndToEnd(t *testing.T) {
 		},
 		{
 			name:       "top_level_return",
-			wantCode:   exitRuntimeError,
-			wantStderr: "2:1 Runtime error at 'return': Can't return from top-level code.\n",
+			wantCode:   exitDataError,
+			wantStderr: "2:1 Error at 'return': Can't return from top-level code.\n",
 		},
 		{
 			name:       "function_errors",

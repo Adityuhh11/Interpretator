@@ -8,6 +8,7 @@ import (
 
 	"github.com/Adityuhh11/Interpretator/eval"
 	"github.com/Adityuhh11/Interpretator/parser"
+	"github.com/Adityuhh11/Interpretator/resolver"
 	"github.com/Adityuhh11/Interpretator/scanner"
 )
 
@@ -54,7 +55,15 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitDataError
 	}
 
-	if err := eval.NewInterpreter(stdout, time.Now).Interpret(statements); err != nil {
+	locals, err := resolver.Resolve(statements)
+	if err != nil {
+		// The program is not run: a resolution error is as much a mistake in the
+		// source as a syntax error, found before anything executes.
+		fmt.Fprintln(stderr, err)
+		return exitDataError
+	}
+
+	if err := eval.NewInterpreter(stdout, time.Now).Interpret(statements, locals); err != nil {
 		// A *eval.RuntimeError or a failed write to stdout (D31); both mean exit 70.
 		fmt.Fprintln(stderr, err)
 		return exitRuntimeError
