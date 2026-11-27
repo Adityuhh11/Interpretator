@@ -98,7 +98,10 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 		r.resolveExpression(node.Left)
 		r.resolveExpression(node.Right)
 	case *ast.Assign:
+		// The value first, then the target, so a read inside the value is resolved
+		// before the name it is assigned to.
 		r.resolveExpression(node.Value)
+		r.resolveLocal(node, node.Name)
 	case *ast.Call:
 		r.resolveExpression(node.Callee)
 		for _, argument := range node.Arguments {

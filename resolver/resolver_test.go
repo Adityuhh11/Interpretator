@@ -45,8 +45,10 @@ func resolveDepths(t *testing.T, source string) map[string]int {
 		switch node := expression.(type) {
 		case *ast.Variable:
 			name = node.Name
+		case *ast.Assign:
+			name = node.Name
 		default:
-			t.Fatalf("Resolve(%q) recorded a %T, want a variable use", source, expression)
+			t.Fatalf("Resolve(%q) recorded a %T, want a variable use or an assignment", source, expression)
 		}
 		depths[fmt.Sprintf("%d:%d", name.Line, name.Column)] = depth
 	}
@@ -107,6 +109,20 @@ func TestResolveReachesVariableUseInEveryNodeKind(t *testing.T) {
 		{name: "given a use in a logical operand, is recorded", source: "{ var a; true and a; }", want: map[string]int{"1:19": 0}},
 		{name: "given a use as a callee, is recorded", source: "{ var f; f(); }", want: map[string]int{"1:10": 0}},
 		{name: "given a use as a call argument, is recorded", source: "{ var a; f(a); }", want: map[string]int{"1:12": 0}},
+	})
+}
+
+// Exercise 11.4. An assignment refers to a variable just like a read does, so it
+// gets a depth too, keyed by the position of the name being assigned. The value
+// on the right is walked as well: a read inside it needs its own depth.
+func TestResolveAssignmentDepth(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{name: "given an assignment to a local in its own scope, depth is 0", source: "{ var a; a = 1; }", want: map[string]int{"1:10": 0}},
+		{name: "given an assignment to a local one block deeper, depth is 1", source: "{ var a; { a = 1; } }", want: map[string]int{"1:12": 1}},
+		{name: "given an assignment to a global, records nothing", source: "var a; { a = 1; }", want: map[string]int{}},
+		{name: "given a value that reads a local, records both the target and the read", source: "{ var a; var b; b = a; }", want: map[string]int{"1:17": 0, "1:21": 0}},
+		{name: "given a value read from an outer scope, depth counts from where it is written", source: "{ var a; { var b; b = a; } }", want: map[string]int{"1:19": 0, "1:23": 1}},
+		{name: "given a chain of assignments, records each target", source: "{ var a; var b; a = b = 1; }", want: map[string]int{"1:17": 0, "1:21": 0}},
 	})
 }
 
