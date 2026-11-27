@@ -6,6 +6,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/Adityuhh11/Interpretator/ast"
 	"github.com/Adityuhh11/Interpretator/eval"
 	"github.com/Adityuhh11/Interpretator/parser"
 	"github.com/Adityuhh11/Interpretator/resolver"
@@ -42,23 +43,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitNoInput
 	}
 
-	tokens, err := scanner.Scan(source)
+	statements, locals, err := analyze(source)
 	if err != nil {
-		// Parsing is skipped: after scan errors the tokens cannot be trusted.
-		fmt.Fprintln(stderr, err)
-		return exitDataError
-	}
-
-	statements, err := parser.Parse(tokens)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return exitDataError
-	}
-
-	locals, err := resolver.Resolve(statements)
-	if err != nil {
-		// The program is not run: a resolution error is as much a mistake in the
-		// source as a syntax error, found before anything executes.
 		fmt.Fprintln(stderr, err)
 		return exitDataError
 	}
@@ -69,6 +55,27 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitRuntimeError
 	}
 	return exitOK
+}
+
+// analyze is every stage that only reads the program: scan, parse, resolve. Any
+// error it returns is a mistake in the source, so the caller exits with
+// exitDataError and the program is not run. A stage runs only if the one before
+// it succeeded, because its input cannot be trusted otherwise: the parser needs
+// valid tokens and the resolver a complete tree.
+func analyze(source string) ([]ast.Stmt, map[ast.Expr]int, error) {
+	tokens, err := scanner.Scan(source)
+	if err != nil {
+		return nil, nil, err
+	}
+	statements, err := parser.Parse(tokens)
+	if err != nil {
+		return nil, nil, err
+	}
+	locals, err := resolver.Resolve(statements)
+	if err != nil {
+		return nil, nil, err
+	}
+	return statements, locals, nil
 }
 
 // readSource reads the script named by the single argument, or all of stdin
