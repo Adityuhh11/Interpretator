@@ -313,25 +313,76 @@ func TestInterpretBlockErrors(t *testing.T) {
 	})
 }
 
-// Exercise 8.13. The same Interpreter runs two programs. If a failure inside a
-// block left the inner scope current, the second program would see "local".
-func TestInterpretRestoresTheScopeAfterAFailure(t *testing.T) {
-	var stdout bytes.Buffer
-	interpreter := newInterpreter(&stdout)
-	failing := parseProgram(t, `var a = "global"; { var a = "local"; -nil; }`)
-	reading := parseProgram(t, "print a;")
-
-	failure := interpreter.Interpret(failing)
-	err := interpreter.Interpret(reading)
-
-	if failure == nil {
-		t.Fatal("the first program should fail inside the block")
+// The same Interpreter runs two programs. A failure (a runtime error, a stray
+// return or a stack overflow) in the first must leave the interpreter as it was:
+// the current scope back at the global one and the call depth back at zero.
+// Otherwise the second program would see the failed program's inner variable or
+// fail its own calls. Each case names the construct the failure happened in.
+//
+// Exercises 8.13, 9.8, 9.10, 10.10, 10.13 and 10.14.
+func TestInterpreterIsUnaffectedByAnEarlierFailure(t *testing.T) {
+	tests := []struct {
+		name       string
+		failing    string
+		second     string
+		wantOutput string
+	}{
+		{
+			name:       "given a failure inside a block, the next program reads the global variable",
+			failing:    `var a = "global"; { var a = "local"; -nil; }`,
+			second:     "print a;",
+			wantOutput: "global\n",
+		},
+		{
+			name:       "given a failure inside a while body, the next program reads the global variable",
+			failing:    `var a = "global"; while (true) { var a = "local"; -nil; }`,
+			second:     "print a;",
+			wantOutput: "global\n",
+		},
+		{
+			name:       "given a failure inside a for loop, the next program reads the global variable",
+			failing:    `var i = "global"; for (var i = "local"; ; ) -nil;`,
+			second:     "print i;",
+			wantOutput: "global\n",
+		},
+		{
+			name:       "given a failure inside a call, the next program reads the global variable",
+			failing:    `var a = "global"; fun f() { var a = "local"; -nil; } f();`,
+			second:     "print a;",
+			wantOutput: "global\n",
+		},
+		{
+			name:       "given a return outside any function, the next program reads the global variable",
+			failing:    `var a = "global"; { var a = "local"; return; }`,
+			second:     "print a;",
+			wantOutput: "global\n",
+		},
+		{
+			name:       "given a stack overflow, the next program can still make calls",
+			failing:    "fun f() { f(); } f();",
+			second:     `fun g() { print "ok"; } g();`,
+			wantOutput: "ok\n",
+		},
 	}
-	if err != nil {
-		t.Fatalf("the second program failed: %v", err)
-	}
-	if got := stdout.String(); got != "global\n" {
-		t.Errorf("second program printed %q, want %q", got, "global\n")
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout bytes.Buffer
+			interpreter := newInterpreter(&stdout)
+
+			failure := interpreter.Interpret(parseProgram(t, tt.failing))
+			err := interpreter.Interpret(parseProgram(t, tt.second))
+
+			if failure == nil {
+				t.Fatalf("Interpret(%q) should fail", tt.failing)
+			}
+			if err != nil {
+				t.Fatalf("the second program failed: %v", err)
+			}
+			if got := stdout.String(); got != tt.wantOutput {
+				t.Errorf("second program printed %q, want %q", got, tt.wantOutput)
+			}
+		})
 	}
 }
 
@@ -522,29 +573,6 @@ func TestInterpretWhileErrors(t *testing.T) {
 	})
 }
 
-// Exercise 9.8. The same Interpreter runs two programs. The loop body is a block
-// that fails, so if the failure left the inner scope current, the second program
-// would see "local" instead of "global".
-func TestInterpretRestoresTheScopeAfterAFailureInALoop(t *testing.T) {
-	var stdout bytes.Buffer
-	interpreter := newInterpreter(&stdout)
-	failing := parseProgram(t, `var a = "global"; while (true) { var a = "local"; -nil; }`)
-	reading := parseProgram(t, "print a;")
-
-	failure := interpreter.Interpret(failing)
-	err := interpreter.Interpret(reading)
-
-	if failure == nil {
-		t.Fatal("the first program should fail inside the loop body")
-	}
-	if err != nil {
-		t.Fatalf("the second program failed: %v", err)
-	}
-	if got := stdout.String(); got != "global\n" {
-		t.Errorf("second program printed %q, want %q", got, "global\n")
-	}
-}
-
 // Exercise 9.10. The parser rewrites for into blocks and a while loop (D32), so
 // these tests check the behaviour of that rewrite end to end: when each clause
 // runs, and what is visible where. Every loop ends.
@@ -611,29 +639,6 @@ func TestInterpretForErrors(t *testing.T) {
 		{name: "given an error in the increment, keeps the output of the first pass", source: "for (var i = 0; i < 3; -nil) print i;", wantOutput: "0\n", wantError: "1:24 Runtime error at '-': Operand must be a number."},
 		{name: "given an error in the body, stops at the first pass", source: "for (var i = 0; i < 3; i = i + 1) print -nil;", wantError: "1:41 Runtime error at '-': Operand must be a number."},
 	})
-}
-
-// Exercise 9.10. The loop's own scope (initializer and body) is left even when
-// the program fails inside it, so the next program on the same Interpreter sees
-// the global "i" again.
-func TestInterpretRestoresTheScopeAfterAFailureInAFor(t *testing.T) {
-	var stdout bytes.Buffer
-	interpreter := newInterpreter(&stdout)
-	failing := parseProgram(t, `var i = "global"; for (var i = "local"; ; ) -nil;`)
-	reading := parseProgram(t, "print i;")
-
-	failure := interpreter.Interpret(failing)
-	err := interpreter.Interpret(reading)
-
-	if failure == nil {
-		t.Fatal("the first program should fail inside the loop")
-	}
-	if err != nil {
-		t.Fatalf("the second program failed: %v", err)
-	}
-	if got := stdout.String(); got != "global\n" {
-		t.Errorf("second program printed %q, want %q", got, "global\n")
-	}
 }
 
 // clockFunction looks the global clock up and returns it as a Callable, with the
@@ -824,28 +829,6 @@ func TestInterpretFunctionArityErrors(t *testing.T) {
 	})
 }
 
-// Exercise 10.10. The same Interpreter runs two programs. If a failure inside a
-// call left the call's scope current, the second program would see "local".
-func TestInterpretRestoresTheScopeAfterAFailureInACall(t *testing.T) {
-	var stdout bytes.Buffer
-	interpreter := newInterpreter(&stdout)
-	failing := parseProgram(t, `var a = "global"; fun f() { var a = "local"; -nil; } f();`)
-	reading := parseProgram(t, "print a;")
-
-	failure := interpreter.Interpret(failing)
-	err := interpreter.Interpret(reading)
-
-	if failure == nil {
-		t.Fatal("the first program should fail inside the call")
-	}
-	if err != nil {
-		t.Fatalf("the second program failed: %v", err)
-	}
-	if got := stdout.String(); got != "global\n" {
-		t.Errorf("second program printed %q, want %q", got, "global\n")
-	}
-}
-
 // Exercise 10.12 (D39). return unwinds out of every statement it is nested in, up
 // to the call that is running the function.
 func TestInterpretReturn(t *testing.T) {
@@ -884,28 +867,6 @@ func TestInterpretReturnAtTopLevel(t *testing.T) {
 	})
 }
 
-// Exercise 10.13. The same Interpreter runs two programs. A stray return must put
-// the scope back like any other failure.
-func TestInterpretRestoresTheScopeAfterATopLevelReturn(t *testing.T) {
-	var stdout bytes.Buffer
-	interpreter := newInterpreter(&stdout)
-	failing := parseProgram(t, `var a = "global"; { var a = "local"; return; }`)
-	reading := parseProgram(t, "print a;")
-
-	failure := interpreter.Interpret(failing)
-	err := interpreter.Interpret(reading)
-
-	if failure == nil {
-		t.Fatal("the first program should fail at the return")
-	}
-	if err != nil {
-		t.Fatalf("the second program failed: %v", err)
-	}
-	if got := stdout.String(); got != "global\n" {
-		t.Errorf("second program printed %q, want %q", got, "global\n")
-	}
-}
-
 // Exercise 10.14 (D41). Without a limit, a function that calls itself forever
 // would overflow the Go stack, which ends the whole process and cannot be
 // recovered from. The limit is 1000 active calls (maxCallDepth), so these
@@ -937,28 +898,6 @@ func TestInterpretCallDepthIsNotTheNumberOfCalls(t *testing.T) {
 			wantOutput: "3000\n",
 		},
 	})
-}
-
-// Exercise 10.14. The same Interpreter runs two programs. If an overflow left the
-// depth at its limit, every call in the second program would fail too.
-func TestInterpretIsUsableAfterAStackOverflow(t *testing.T) {
-	var stdout bytes.Buffer
-	interpreter := newInterpreter(&stdout)
-	overflowing := parseProgram(t, "fun f() { f(); } f();")
-	working := parseProgram(t, `fun g() { print "ok"; } g();`)
-
-	failure := interpreter.Interpret(overflowing)
-	err := interpreter.Interpret(working)
-
-	if failure == nil {
-		t.Fatal("the first program should overflow")
-	}
-	if err != nil {
-		t.Fatalf("the second program failed: %v", err)
-	}
-	if got := stdout.String(); got != "ok\n" {
-		t.Errorf("second program printed %q, want %q", got, "ok\n")
-	}
 }
 
 // Exercise 10.15. A function keeps the environment it was declared in, so it can
