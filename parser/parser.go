@@ -59,12 +59,18 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 //	program     → declaration* EOF
 //	declaration → varDecl | statement
 //	varDecl     → "var" IDENTIFIER ( "=" expression )? ";"
-//	statement   → exprStmt | printStmt | block
+//	statement   → exprStmt | forStmt | ifStmt | printStmt | whileStmt | block
+//	forStmt     → "for" "(" ( varDecl | exprStmt | ";" )
+//	              expression? ";" expression? ")" statement
+//	ifStmt      → "if" "(" expression ")" statement ( "else" statement )?
+//	whileStmt   → "while" "(" expression ")" statement
 //	block       → "{" declaration* "}"
 //	exprStmt    → expression ";"
 //	printStmt   → "print" expression ";"
 //	expression  → assignment
-//	assignment  → IDENTIFIER "=" assignment | equality
+//	assignment  → IDENTIFIER "=" assignment | logic_or
+//	logic_or    → logic_and ( "or" logic_and )*
+//	logic_and   → equality ( "and" equality )*
 //	equality    → comparison ( ( "!=" | "==" ) comparison )*
 //	comparison  → term ( ( ">" | ">=" | "<" | "<=" ) term )*
 //	term        → factor ( ( "-" | "+" ) factor )*
@@ -73,8 +79,9 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 //	primary     → NUMBER | STRING | "true" | "false" | "nil" | IDENTIFIER
 //	              | "(" expression ")"
 //
-// equality, comparison, term and factor differ only in their operators and
-// operand rule, so they share leftAssociative.
+// equality, comparison, term, factor, logic_or and logic_and differ only in
+// their operators, operand rule and the node they build, so they share
+// leftAssociative.
 
 // declaration is where the parser recovers from a syntax error (panic mode). The
 // rule functions below return the first error up the call stack; here it is
@@ -135,8 +142,17 @@ func (p *Parser) varDeclaration() (ast.Stmt, error) {
 }
 
 func (p *Parser) statement() (ast.Stmt, error) {
+	if p.match(token.For) {
+		return p.forStatement()
+	}
+	if p.match(token.If) {
+		return p.ifStatement()
+	}
 	if p.match(token.Print) {
 		return p.printStatement()
+	}
+	if p.match(token.While) {
+		return p.whileStatement()
 	}
 	if p.match(token.LeftBrace) {
 		statements, err := p.block()
@@ -146,6 +162,139 @@ func (p *Parser) statement() (ast.Stmt, error) {
 		return &ast.BlockStmt{Statements: statements}, nil
 	}
 	return p.expressionStatement()
+}
+
+// ifStatement parses the rest of an if statement after its "if" token. The
+// branches are statements, not declarations, so "if (a) var b = 1;" is a syntax
+// error: a variable that lives only in one branch would make no sense.
+func (p *Parser) ifStatement() (ast.Stmt, error) {
+	if _, err := p.consume(token.LeftParen, "Expect '(' after 'if'."); err != nil {
+		return nil, err
+	}
+	condition, err := p.expression()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.RightParen, "Expect ')' after if condition."); err != nil {
+		return nil, err
+	}
+	thenBranch, err := p.statement()
+	if err != nil {
+		return nil, err
+	}
+	// Stays the nil interface when there is no else: PrintStatement and the
+	// interpreter rely on that.
+	var elseBranch ast.Stmt
+	// Looking for the else right here, before returning, is what binds a dangling
+	// else to the nearest if: the innermost call claims it first (D34).
+	if p.match(token.Else) {
+		elseBranch, err = p.statement()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &ast.IfStmt{Condition: condition, ThenBranch: thenBranch, ElseBranch: elseBranch}, nil
+}
+
+// forStatement parses the rest of a for statement after its "for" token. There
+// is no for node: the loop is rewritten into blocks and a while loop as soon as
+// its parts are known (D32), so the interpreter never sees a "for". Every
+// clause between the parentheses may be left out.
+func (p *Parser) forStatement() (ast.Stmt, error) {
+	if _, err := p.consume(token.LeftParen, "Expect '(' after 'for'."); err != nil {
+		return nil, err
+	}
+	initializer, err := p.forInitializer()
+	if err != nil {
+		return nil, err
+	}
+	condition, err := p.optionalExpression(token.Semicolon)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.Semicolon, "Expect ';' after loop condition."); err != nil {
+		return nil, err
+	}
+	increment, err := p.optionalExpression(token.RightParen)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.RightParen, "Expect ')' after for clauses."); err != nil {
+		return nil, err
+	}
+	body, err := p.statement()
+	if err != nil {
+		return nil, err
+	}
+	return desugarFor(initializer, condition, increment, body), nil
+}
+
+// forInitializer parses the first clause of a for: nothing, a variable
+// declaration, or an expression. All three end with their own ";", which is why
+// the clause is parsed with the statement rules. It returns a nil Stmt when the
+// clause is empty, and always a Stmt otherwise, so an expression is wrapped in
+// an ExpressionStmt.
+func (p *Parser) forInitializer() (ast.Stmt, error) {
+	switch {
+	case p.match(token.Semicolon):
+		return nil, nil
+	case p.match(token.Var):
+		return p.varDeclaration()
+	default:
+		return p.expressionStatement()
+	}
+}
+
+// optionalExpression parses an expression unless the next token is terminator,
+// which means the clause was left out. It returns a nil Expr in that case. It
+// does not consume the terminator.
+func (p *Parser) optionalExpression(terminator token.Type) (ast.Expr, error) {
+	if p.check(terminator) {
+		return nil, nil
+	}
+	return p.expression()
+}
+
+// desugarFor builds the statements that mean the same as the for loop:
+//
+//	for (init; cond; inc) body   →   { init; while (cond) { body; inc; } }
+//
+// The nil arguments are the omitted clauses. A missing condition becomes true,
+// so the loop runs forever. The outer block exists so a variable declared in the
+// initializer is visible only inside the loop. The result uses only nodes the
+// interpreter already runs.
+func desugarFor(initializer ast.Stmt, condition ast.Expr, increment ast.Expr, body ast.Stmt) ast.Stmt {
+	if increment != nil {
+		body = &ast.BlockStmt{Statements: []ast.Stmt{body, &ast.ExpressionStmt{Expression: increment}}}
+	}
+	if condition == nil {
+		condition = &ast.Literal{Value: true}
+	}
+	loop := &ast.WhileStmt{Condition: condition, Body: body}
+	if initializer == nil {
+		return loop
+	}
+	return &ast.BlockStmt{Statements: []ast.Stmt{initializer, loop}}
+}
+
+// whileStatement parses the rest of a while statement after its "while" token.
+// Like the branches of an if, the body is a statement, not a declaration.
+func (p *Parser) whileStatement() (ast.Stmt, error) {
+	if _, err := p.consume(token.LeftParen, "Expect '(' after 'while'."); err != nil {
+		return nil, err
+	}
+	condition, err := p.expression()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.RightParen, "Expect ')' after while condition."); err != nil {
+		return nil, err
+	}
+	body, err := p.statement()
+	if err != nil {
+		return nil, err
+	}
+	return &ast.WhileStmt{Condition: condition, Body: body}, nil
 }
 
 // block parses the statements after an already consumed "{" up to the matching
@@ -203,7 +352,7 @@ func (p *Parser) expression() (ast.Expr, error) {
 // start, but every valid target is also a valid expression, so the parser reads
 // the target as an expression and turns it into an Assign afterwards.
 func (p *Parser) assignment() (ast.Expr, error) {
-	target, err := p.equality()
+	target, err := p.or()
 	if err != nil {
 		return nil, err
 	}
@@ -226,26 +375,49 @@ func (p *Parser) assignment() (ast.Expr, error) {
 	return &ast.Assign{Name: variable.Name, Value: value}, nil
 }
 
+// or calls and, so and binds tighter. Both build *ast.Logical: it is its own node
+// because it must not always evaluate its right side (D33).
+func (p *Parser) or() (ast.Expr, error) {
+	return p.leftAssociative(logical, p.and, token.Or)
+}
+
+func (p *Parser) and() (ast.Expr, error) {
+	return p.leftAssociative(logical, p.equality, token.And)
+}
+
 func (p *Parser) equality() (ast.Expr, error) {
-	return p.leftAssociative(p.comparison, token.BangEqual, token.EqualEqual)
+	return p.leftAssociative(binary, p.comparison, token.BangEqual, token.EqualEqual)
 }
 
 func (p *Parser) comparison() (ast.Expr, error) {
-	return p.leftAssociative(p.term, token.Greater, token.GreaterEqual, token.Less, token.LessEqual)
+	return p.leftAssociative(binary, p.term, token.Greater, token.GreaterEqual, token.Less, token.LessEqual)
 }
 
 func (p *Parser) term() (ast.Expr, error) {
-	return p.leftAssociative(p.factor, token.Minus, token.Plus)
+	return p.leftAssociative(binary, p.factor, token.Minus, token.Plus)
 }
 
 func (p *Parser) factor() (ast.Expr, error) {
-	return p.leftAssociative(p.unary, token.Slash, token.Star)
+	return p.leftAssociative(binary, p.unary, token.Slash, token.Star)
+}
+
+// nodeBuilder makes the tree node for one "left operator right" step.
+type nodeBuilder func(left ast.Expr, operator token.Token, right ast.Expr) ast.Expr
+
+func binary(left ast.Expr, operator token.Token, right ast.Expr) ast.Expr {
+	return &ast.Binary{Left: left, Operator: operator, Right: right}
+}
+
+func logical(left ast.Expr, operator token.Token, right ast.Expr) ast.Expr {
+	return &ast.Logical{Left: left, Operator: operator, Right: right}
 }
 
 // leftAssociative parses "operand (operator operand)*" and nests the result to
 // the left, so 1 - 2 - 3 becomes (1 - 2) - 3. A loop is needed because the
-// grammar rule is left-recursive, which a recursive call cannot express.
-func (p *Parser) leftAssociative(operand func() (ast.Expr, error), operators ...token.Type) (ast.Expr, error) {
+// grammar rule is left-recursive, which a recursive call cannot express. build
+// decides which node each step makes, the only thing the binary and the logical
+// rules do differently.
+func (p *Parser) leftAssociative(build nodeBuilder, operand func() (ast.Expr, error), operators ...token.Type) (ast.Expr, error) {
 	expr, err := operand()
 	if err != nil {
 		return nil, err
@@ -256,7 +428,7 @@ func (p *Parser) leftAssociative(operand func() (ast.Expr, error), operators ...
 		if err != nil {
 			return nil, err
 		}
-		expr = &ast.Binary{Left: expr, Operator: operator, Right: right}
+		expr = build(expr, operator, right)
 	}
 	return expr, nil
 }

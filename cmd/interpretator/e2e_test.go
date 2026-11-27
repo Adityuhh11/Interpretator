@@ -74,6 +74,18 @@ func TestEndToEnd(t *testing.T) {
 		{name: "arithmetic", wantCode: exitOK},
 		{name: "variables", wantCode: exitOK},
 		{name: "scopes", wantCode: exitOK},
+		{name: "control_flow", wantCode: exitOK},
+		{name: "fibonacci", wantCode: exitOK},
+		{
+			name:       "loop_error",
+			wantCode:   exitRuntimeError,
+			wantStderr: "3:21 Runtime error at '-': Operand must be a number.\n",
+		},
+		{
+			name:       "control_flow_errors",
+			wantCode:   exitDataError,
+			wantStderr: "1:10 Error at 'print': Expect ')' after if condition.\n2:15 Error at 'var': Expect expression.\n",
+		},
 		{
 			name:       "runtime_error",
 			wantCode:   exitRuntimeError,

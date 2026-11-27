@@ -486,3 +486,58 @@ func FuzzEvaluate(f *testing.F) {
 		eval.Stringify(value)
 	})
 }
+
+// Exercise 9.4. The result is one of the operand values, not a bool.
+func TestEvaluateLogicalReturnsAnOperand(t *testing.T) {
+	assertValues(t, []evalCase{
+		{name: "given a truthy left of or, returns the left value", source: `"hi" or 2`, want: "hi"},
+		{name: "given a falsey nil left of or, returns the right value", source: `nil or "yes"`, want: "yes"},
+		{name: "given a falsey false left of or, returns the right value", source: "false or 3", want: 3.0},
+		{name: "given both falsey in an or, returns the right value", source: "false or nil", want: nil},
+		{name: "given a truthy left of and, returns the right value", source: "1 and 2", want: 2.0},
+		{name: "given a falsey nil left of and, returns the left value", source: "nil and 1", want: nil},
+		{name: "given a falsey false left of and, returns the left value", source: "false and true", want: false},
+		{name: "given two booleans in an and, returns a boolean", source: "true and false", want: false},
+		{name: "given zero as left of or, treats it as truthy and returns it", source: "0 or 1", want: 0.0},
+		{name: "given the empty string as left of or, treats it as truthy and returns it", source: `"" or 1`, want: ""},
+		{name: "given a chain of ors, returns the first truthy value", source: "nil or false or 3", want: 3.0},
+		{name: "given and then or, applies and first", source: "1 and nil or 2", want: 2.0},
+	})
+}
+
+// Exercise 9.4. Every right side below would be a runtime error if it ran, so a
+// successful result proves it was skipped.
+func TestEvaluateLogicalShortCircuits(t *testing.T) {
+	assertValues(t, []evalCase{
+		{name: "given a falsey left of and, skips the right side", source: "false and 1 / 0", want: false},
+		{name: "given a truthy left of or, skips the right side", source: "true or 1 / 0", want: true},
+		{name: "given nil on the left of and, skips an operand type error", source: `nil and -"a"`, want: nil},
+		{name: "given a string on the left of or, skips an operand type error", source: `"x" or -"a"`, want: "x"},
+	})
+}
+
+// Exercise 9.4
+func TestEvaluateLogicalErrors(t *testing.T) {
+	assertRuntimeErrors(t, []errorCase{
+		{name: "given a truthy left of and, evaluates the right side and reports its error", source: "true and 1 / 0", want: "1:12 Runtime error at '/': Division by zero."},
+		{name: "given a falsey left of or, evaluates the right side and reports its error", source: "false or 1 / 0", want: "1:12 Runtime error at '/': Division by zero."},
+		{name: "given an error on the left of or, reports it instead of short-circuiting", source: "1 / 0 or true", want: "1:3 Runtime error at '/': Division by zero."},
+		{name: "given errors on both sides, reports the left one first", source: `-"a" or 1 / 0`, want: "1:1 Runtime error at '-': Operand must be a number."},
+	})
+}
+
+// Built by hand because the parser only builds Logical nodes for and/or, so
+// another operator means a bug in our own code (ADR-005).
+func TestEvaluatePanicsOnUnknownLogicalOperator(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("Evaluate with a '+' logical operator did not panic")
+		}
+	}()
+	tree := &ast.Logical{
+		Left:     &ast.Literal{Value: 1.0},
+		Operator: token.Token{Type: token.Plus, Lexeme: "+", Line: 1, Column: 2},
+		Right:    &ast.Literal{Value: 2.0},
+	}
+	_, _ = evaluate(tree)
+}

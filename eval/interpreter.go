@@ -77,6 +77,44 @@ func (i *Interpreter) executeVar(node *ast.VarStmt) error {
 	return nil
 }
 
+// executeIf runs exactly one branch, or none. The branch that is not taken is
+// never executed, so its side effects and its runtime errors never happen: this
+// is the one place where a statement's subtree may be skipped on purpose.
+func (i *Interpreter) executeIf(node *ast.IfStmt) error {
+	condition, err := i.Evaluate(node.Condition)
+	if err != nil {
+		return err
+	}
+	if isTruthy(condition) {
+		return i.execute(node.ThenBranch)
+	}
+	// ElseBranch is nil when the source has no else (see ast.IfStmt).
+	if node.ElseBranch != nil {
+		return i.execute(node.ElseBranch)
+	}
+	return nil
+}
+
+// executeWhile tests the condition before every run of the body, including the
+// first, so the body may run zero times. The condition is evaluated inside the
+// loop (not in a Go loop header) because evaluating it can fail, and the error
+// must end the loop. A program whose condition never becomes falsey never
+// returns from here; the interpreter has no step limit (D36).
+func (i *Interpreter) executeWhile(node *ast.WhileStmt) error {
+	for {
+		condition, err := i.Evaluate(node.Condition)
+		if err != nil {
+			return err
+		}
+		if !isTruthy(condition) {
+			return nil
+		}
+		if err := i.execute(node.Body); err != nil {
+			return err
+		}
+	}
+}
+
 func (i *Interpreter) execute(statement ast.Stmt) error {
 	switch node := statement.(type) {
 	case *ast.ExpressionStmt:
@@ -89,6 +127,10 @@ func (i *Interpreter) execute(statement ast.Stmt) error {
 		return i.executeVar(node)
 	case *ast.BlockStmt:
 		return i.executeBlock(node.Statements, NewEnclosedEnvironment(i.environment))
+	case *ast.IfStmt:
+		return i.executeIf(node)
+	case *ast.WhileStmt:
+		return i.executeWhile(node)
 	default:
 		// Only a bug can reach this, never the user's program. See ADR-005.
 		panic(fmt.Sprintf("eval.Interpreter.execute: unknown statement %T", statement))

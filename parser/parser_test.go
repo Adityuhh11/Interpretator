@@ -456,6 +456,10 @@ func FuzzParse(f *testing.F) {
 		"", "1;", "1 + 2 * 3;", "-1;", "!!true;", "((1));", "(1 + 2) * 3;",
 		"(1", ")", "()", "-", "1 +", "1 ==", "1 2", "1 < 2 == 3 > 4;",
 		`"abc`, "@", "var x = 1;", "print 1;", "print;", "print 1", "print 1; 2;",
+		"a or b and c;", "a or;", "or a;", "a or b = c;",
+		"if (a) print 1; else print 2;", "if (a) if (b) print 1; else print 2;", "if (", "if (a)", "else", "if (a) var b;",
+		"while (true) print 1;", "while (a) { print 1; }", "while (", "while (a)", "while (a) var b;",
+		"for (;;) print 1;", "for (var i = 0; i < 3; i = i + 1) print i;", "for (i = 0; ; ) {}", "for (", "for (;;", "for (var", "for (;;) var a;",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)
@@ -484,5 +488,181 @@ func TestParseErrorPositions(t *testing.T) {
 		{name: "given a missing operand at end of a later line, reports that line", source: "1 +\n", want: "2:1 Error at end: Expect expression."},
 		{name: "given a bad token mid-line on a later line, reports its column", source: "1 +\n  * 2", want: "2:3 Error at '*': Expect expression."},
 		{name: "given a missing closer after a line break, reports the token on the next line", source: "(1\n2)", want: "2:1 Error at '2': Expect ')' after expression."},
+	})
+}
+
+// Exercise 9.3
+func TestParseLogical(t *testing.T) {
+	assertTrees(t, []parseCase{
+		{name: "given two operands and or, builds an or node", source: "a or b", want: "(or a b)"},
+		{name: "given two operands and and, builds an and node", source: "a and b", want: "(and a b)"},
+		{name: "given literals, accepts any expression as operand", source: "1 or 2", want: "(or 1 2)"},
+		{name: "given a unary operand, negates before combining", source: "!a or b", want: "(or (! a) b)"},
+		{name: "given a comparison operand, compares before combining", source: "a == 1 and b != 2", want: "(and (== a 1) (!= b 2))"},
+		{name: "given a grouping, keeps it as an operand", source: "(a or b) and c", want: "(and (group (or a b)) c)"},
+	})
+}
+
+// Exercise 9.3
+func TestParseLogicalPrecedence(t *testing.T) {
+	assertTrees(t, []parseCase{
+		{name: "given or then and, and binds tighter", source: "a or b and c", want: "(or a (and b c))"},
+		{name: "given and then or, and binds tighter", source: "a and b or c", want: "(or (and a b) c)"},
+		{name: "given an assignment of an or, assigns the whole or", source: "a = b or c", want: "(= a (or b c))"},
+		{name: "given an assignment of an and, assigns the whole and", source: "a = b and c", want: "(= a (and b c))"},
+		{name: "given a chained assignment of an or, stays right associative", source: "a = b = c or d", want: "(= a (= b (or c d)))"},
+		{name: "given parentheses around an or, overrides precedence", source: "a and (b or c)", want: "(and a (group (or b c)))"},
+	})
+}
+
+// Exercise 9.3
+func TestParseLogicalAssociativity(t *testing.T) {
+	assertTrees(t, []parseCase{
+		{name: "given a chain of ors, groups from the left", source: "a or b or c", want: "(or (or a b) c)"},
+		{name: "given a chain of ands, groups from the left", source: "a and b and c", want: "(and (and a b) c)"},
+		{name: "given a mixed chain, groups each level from the left", source: "a or b or c and d and e", want: "(or (or a b) (and (and c d) e))"},
+	})
+}
+
+// Exercise 9.3
+func TestParseLogicalErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given or without a right operand, reports expected expression at the semicolon", source: "a or;", want: "1:5 Error at ';': Expect expression."},
+		{name: "given and without a right operand, reports expected expression at the semicolon", source: "a and;", want: "1:6 Error at ';': Expect expression."},
+		{name: "given or without a left operand, reports expected expression at the keyword", source: "or a;", want: "1:1 Error at 'or': Expect expression."},
+		{name: "given an or as assignment target, reports invalid target", source: "a or b = c;", want: "1:8 Error at '=': Invalid assignment target."},
+	})
+}
+
+// Exercise 9.5
+func TestParseIf(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given an if without else, builds an if with no else branch", source: "if (a) print 1;", want: "(if a (print 1))"},
+		{name: "given an if with else, builds both branches", source: "if (a) print 1; else print 2;", want: "(if a (print 1) (print 2))"},
+		{name: "given a compound condition, keeps the whole expression", source: "if (a == 1) print 1;", want: "(if (== a 1) (print 1))"},
+		{name: "given a logical condition, keeps the whole expression", source: "if (a or b and c) print 1;", want: "(if (or a (and b c)) (print 1))"},
+		{name: "given a block as then branch, keeps the block", source: "if (a) { print 1; print 2; }", want: "(if a (block (print 1) (print 2)))"},
+		{name: "given blocks in both branches, keeps both blocks", source: "if (a) { print 1; } else { print 2; }", want: "(if a (block (print 1)) (block (print 2)))"},
+		{name: "given an expression statement as then branch, keeps it", source: "if (a) b = 1;", want: "(if a (expr (= b 1)))"},
+		{name: "given an else if chain, nests each if in the else position", source: "if (a) print 1; else if (b) print 2; else print 3;", want: "(if a (print 1) (if b (print 2) (print 3)))"},
+		{name: "given a statement after an if, keeps it outside the if", source: "if (a) print 1; print 2;", want: "(if a (print 1)) (print 2)"},
+		{name: "given an if over several lines, builds the same tree", source: "if (a)\n  print 1;\nelse\n  print 2;", want: "(if a (print 1) (print 2))"},
+		{name: "given an if inside a block, builds it as a block statement", source: "{ if (a) print 1; }", want: "(block (if a (print 1)))"},
+	})
+}
+
+// Exercise 9.5 (D34). The else binds to the nearest if; braces change that.
+func TestParseDanglingElse(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given an else after two nested ifs, binds it to the inner if", source: "if (a) if (b) print 1; else print 2;", want: "(if a (if b (print 1) (print 2)))"},
+		{name: "given braces around the inner if, binds the else to the outer if", source: "if (a) { if (b) print 1; } else print 2;", want: "(if a (block (if b (print 1))) (print 2))"},
+		{name: "given an else for each of three nested ifs, binds each to the nearest free if", source: "if (a) if (b) print 1; else print 2; else print 3;", want: "(if a (if b (print 1) (print 2)) (print 3))"},
+	})
+}
+
+// Exercise 9.5
+func TestParseIfErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given no opening parenthesis, reports it at the condition", source: "if a) print 1;", want: "1:4 Error at 'a': Expect '(' after 'if'."},
+		{name: "given no closing parenthesis, reports it at the next token", source: "if (a print 1;", want: "1:7 Error at 'print': Expect ')' after if condition."},
+		{name: "given an empty condition, reports expected expression at the parenthesis", source: "if () print 1;", want: "1:5 Error at ')': Expect expression."},
+		{name: "given no then branch, reports expected expression at end", source: "if (a)", want: "1:7 Error at end: Expect expression."},
+		{name: "given else without a branch, reports expected expression at end", source: "if (a) print 1; else", want: "1:21 Error at end: Expect expression."},
+		{name: "given a declaration as then branch, reports it because only statements are allowed", source: "if (a) var b = 1;", want: "1:8 Error at 'var': Expect expression."},
+		{name: "given else without an if, reports expected expression at the else", source: "else print 1;", want: "1:1 Error at 'else': Expect expression."},
+	})
+}
+
+// Exercise 9.7
+func TestParseWhile(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given a while with a statement body, builds a while node", source: "while (a) print 1;", want: "(while a (print 1))"},
+		{name: "given a comparison as condition, keeps the whole expression", source: "while (a < 3) print a;", want: "(while (< a 3) (print a))"},
+		{name: "given a logical condition, keeps the whole expression", source: "while (a and b) print 1;", want: "(while (and a b) (print 1))"},
+		{name: "given a block body, keeps the block", source: "while (a) { print 1; a = 2; }", want: "(while a (block (print 1) (expr (= a 2))))"},
+		{name: "given an empty block body, builds an empty block", source: "while (a) {}", want: "(while a (block))"},
+		{name: "given a while in a while, nests the inner loop in the body", source: "while (a) while (b) print 1;", want: "(while a (while b (print 1)))"},
+		{name: "given an if with else as body, keeps both branches", source: "while (a) if (b) print 1; else print 2;", want: "(while a (if b (print 1) (print 2)))"},
+		{name: "given a while in an if branch, nests the loop in the branch", source: "if (a) while (b) print 1;", want: "(if a (while b (print 1)))"},
+		{name: "given a statement after a while, keeps it outside the loop", source: "while (a) print 1; print 2;", want: "(while a (print 1)) (print 2)"},
+		{name: "given a while over several lines, builds the same tree", source: "while (a)\n  print 1;", want: "(while a (print 1))"},
+	})
+}
+
+// Exercise 9.7
+func TestParseWhileErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given no opening parenthesis, reports it at the condition", source: "while a) print 1;", want: "1:7 Error at 'a': Expect '(' after 'while'."},
+		{name: "given no closing parenthesis, reports it at the next token", source: "while (a print 1;", want: "1:10 Error at 'print': Expect ')' after while condition."},
+		{name: "given an empty condition, reports expected expression at the parenthesis", source: "while () print 1;", want: "1:8 Error at ')': Expect expression."},
+		{name: "given no body, reports expected expression at end", source: "while (a)", want: "1:10 Error at end: Expect expression."},
+		{name: "given a declaration as body, reports it because only statements are allowed", source: "while (a) var b = 1;", want: "1:11 Error at 'var': Expect expression."},
+	})
+}
+
+// Exercise 9.9 (D32). A for loop has no node of its own: the parser rewrites it
+// into blocks and a while loop, so the expected text is the desugared tree.
+func TestParseFor(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{
+			name:   "given all three clauses, builds a block with the initializer and a while whose body ends with the increment",
+			source: "for (var i = 0; i < 3; i = i + 1) print i;",
+			want:   "(block (var i 0) (while (< i 3) (block (print i) (expr (= i (+ i 1))))))",
+		},
+		{
+			name:   "given an expression as initializer, wraps it in an expression statement",
+			source: "for (i = 0; i < 3; i = i + 1) print i;",
+			want:   "(block (expr (= i 0)) (while (< i 3) (block (print i) (expr (= i (+ i 1))))))",
+		},
+		{
+			name:   "given no initializer, builds the while without the outer block",
+			source: "for (; i < 3; i = i + 1) print i;",
+			want:   "(while (< i 3) (block (print i) (expr (= i (+ i 1)))))",
+		},
+		{
+			name:   "given no condition, loops on true",
+			source: "for (var i = 0; ; i = i + 1) print i;",
+			want:   "(block (var i 0) (while true (block (print i) (expr (= i (+ i 1))))))",
+		},
+		{
+			name:   "given no increment, leaves the body unwrapped",
+			source: "for (var i = 0; i < 3;) print i;",
+			want:   "(block (var i 0) (while (< i 3) (print i)))",
+		},
+		{name: "given every clause omitted, builds an endless while on true", source: "for (;;) print 1;", want: "(while true (print 1))"},
+		{
+			name:   "given a block body, nests the whole block before the increment",
+			source: "for (var i = 0; i < 2; i = i + 1) { print i; }",
+			want:   "(block (var i 0) (while (< i 2) (block (block (print i)) (expr (= i (+ i 1))))))",
+		},
+		{
+			name:   "given the book's fibonacci loop, builds the book's desugared form",
+			source: "for (var b = 1; a < 10000; b = temp + b) { print a; temp = a; a = b; }",
+			want:   "(block (var b 1) (while (< a 10000) (block (block (print a) (expr (= temp a)) (expr (= a b))) (expr (= b (+ temp b))))))",
+		},
+		{name: "given a for in a for, nests the inner loop in the body", source: "for (;;) for (;;) print 1;", want: "(while true (while true (print 1)))"},
+		{name: "given a statement after a for, keeps it outside the loop", source: "for (;;) print 1; print 2;", want: "(while true (print 1)) (print 2)"},
+		{
+			name:   "given an if as body, keeps it as the loop body",
+			source: "for (;;) if (a) print 1;",
+			want:   "(while true (if a (print 1)))",
+		},
+	})
+}
+
+// Exercise 9.9. Each source ends right after the mistake, so panic-mode recovery
+// has nothing left to trip over and exactly one error is reported.
+func TestParseForErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given no opening parenthesis, reports it at the next token", source: "for x;", want: "1:5 Error at 'x': Expect '(' after 'for'."},
+		{name: "given an empty parenthesis pair, reports expected expression at the closing one", source: "for ()", want: "1:6 Error at ')': Expect expression."},
+		{name: "given an initializer declaration without semicolon, reports it at the next token", source: "for (var i = 0 1", want: "1:16 Error at '1': Expect ';' after variable declaration."},
+		{name: "given an initializer expression without semicolon, reports it at the next token", source: "for (i = 0 1", want: "1:12 Error at '1': Expect ';' after expression."},
+		{name: "given a broken condition, reports the error of the expression", source: "for (; +", want: "1:8 Error at '+': Expect expression."},
+		{name: "given a broken increment, reports the error of the expression", source: "for (;; +", want: "1:9 Error at '+': Expect expression."},
+		{name: "given a condition without semicolon, reports it at the next token", source: "for (; i < 3 4", want: "1:14 Error at '4': Expect ';' after loop condition."},
+		{name: "given clauses without a closing parenthesis, reports it at the next token", source: "for (;; i = 1 2", want: "1:15 Error at '2': Expect ')' after for clauses."},
+		{name: "given no body, reports expected expression at end", source: "for (;;)", want: "1:9 Error at end: Expect expression."},
+		{name: "given a declaration as body, reports it because only statements are allowed", source: "for (;;) var a = 1;", want: "1:10 Error at 'var': Expect expression."},
 	})
 }

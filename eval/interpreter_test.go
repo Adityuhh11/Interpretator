@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"slices"
 	"testing"
 
 	"github.com/Adityuhh11/Interpretator/ast"
 	"github.com/Adityuhh11/Interpretator/eval"
 	"github.com/Adityuhh11/Interpretator/parser"
 	"github.com/Adityuhh11/Interpretator/scanner"
+	"github.com/Adityuhh11/Interpretator/token"
 )
 
 // The Interpreter tests are sociable like the parser tests (D15): a source string
@@ -319,11 +321,24 @@ func TestInterpretRestoresTheScopeAfterAFailure(t *testing.T) {
 	}
 }
 
+// containsLoop reports whether tokens hold a while or for keyword.
+func containsLoop(tokens []token.Token) bool {
+	return slices.ContainsFunc(tokens, func(tok token.Token) bool {
+		return tok.Type == token.While || tok.Type == token.For
+	})
+}
+
 // FuzzInterpret scans, parses and runs arbitrary text, so it exercises the whole
-// pipeline including variables, assignment and blocks. Interpret must never
-// panic, and with a writer that cannot fail its only possible error is a
-// *eval.RuntimeError. There are no loops in the language yet, so every program
-// terminates. Revisit when chapter 9 adds while and for.
+// pipeline including variables, assignment, blocks, if and and/or. Interpret
+// must never panic, and with a writer that cannot fail its only possible error
+// is a *eval.RuntimeError.
+//
+// Programs with a while or for are skipped (D36): "while (true) {}" is a valid
+// program that never stops, and a fuzz run that hangs finds nothing. Parsing
+// those programs is still fuzzed by FuzzParse, and each loop is tested with
+// terminating programs above. Without functions a program can only loop through
+// those two keywords, so this filter is enough for now; recursion in chapter 10
+// will need a real answer (a step limit in the Interpreter).
 func FuzzInterpret(f *testing.F) {
 	seeds := []string{
 		"", "print 1;", "1 + 2;", "print -\"a\";", "var a = 1; print a;", "var a; print a;",
@@ -332,6 +347,10 @@ func FuzzInterpret(f *testing.F) {
 		"{ var a = 1; } print a;", "{ print -nil; }", "{", "}", "{ }", "var;", "var 1;",
 		"print;", "1 = 2;", "(a) = 3;", "a = b = c = 4;", "{ { { { var a; } } } }",
 		"var a = \"x\"; var a = a + a; print a;", "print 1 +;\nprint 2;", "@",
+		"if (true) print 1; else print 2;", "if (nil) print 1;", "if (-nil) print 1;",
+		"if (true) if (false) print 1; else print 2;", "if (true) { var a = 1; } print a;",
+		"print \"hi\" or 2;", "print nil and 1 / 0;", "print 1 / 0 or true;", "var a; a or (a = 2);",
+		"if (a or b) print 1;", "if (", "if (true) var a;", "else print 1;",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)
@@ -339,6 +358,9 @@ func FuzzInterpret(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, source string) {
 		tokens, _ := scanner.Scan(source)
+		if containsLoop(tokens) {
+			return
+		}
 		statements, err := parser.Parse(tokens)
 		if err != nil {
 			return
@@ -353,4 +375,240 @@ func FuzzInterpret(f *testing.F) {
 			t.Fatalf("Interpret(%q) error = %v, want nil or a *eval.RuntimeError", source, err)
 		}
 	})
+}
+
+// Exercise 9.4. The skipped side contains an assignment, so a program can see
+// whether it ran: the variable keeps or changes its value.
+func TestInterpretLogicalSideEffects(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a falsey left of and, skips the assignment on the right", source: "var a = 1; false and (a = 2); print a;", wantOutput: "1\n"},
+		{name: "given a truthy left of and, runs the assignment on the right", source: "var a = 1; true and (a = 2); print a;", wantOutput: "2\n"},
+		{name: "given a truthy left of or, skips the assignment on the right", source: "var a = 1; true or (a = 2); print a;", wantOutput: "1\n"},
+		{name: "given a falsey left of or, runs the assignment on the right", source: "var a = 1; false or (a = 2); print a;", wantOutput: "2\n"},
+		{name: "given an assignment on the left of or, runs it exactly once", source: "var a = 0; (a = a + 1) or (a = a + 10); print a;", wantOutput: "1\n"},
+		{name: "given print of an or with a truthy left, prints the left value", source: `print "hi" or 2;`, wantOutput: "hi\n"},
+		{name: "given print of an or with nil on the left, prints the right value", source: `print nil or "yes";`, wantOutput: "yes\n"},
+		{name: "given a variable that is nil, or supplies a default value", source: "var a = nil; var b = a or 5; print b;", wantOutput: "5\n"},
+	})
+}
+
+// Exercise 9.6
+func TestInterpretIf(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a true condition and no else, runs the then branch", source: "if (true) print 1;", wantOutput: "1\n"},
+		{name: "given a false condition and no else, prints nothing", source: "if (false) print 1;", wantOutput: ""},
+		{name: "given a true condition with else, runs only the then branch", source: "if (true) print 1; else print 2;", wantOutput: "1\n"},
+		{name: "given a false condition with else, runs only the else branch", source: "if (false) print 1; else print 2;", wantOutput: "2\n"},
+		{name: "given nil as condition, takes the else branch", source: "if (nil) print 1; else print 2;", wantOutput: "2\n"},
+		{name: "given zero as condition, takes the then branch because zero is truthy", source: "if (0) print 1; else print 2;", wantOutput: "1\n"},
+		{name: "given the empty string as condition, takes the then branch because it is truthy", source: `if ("") print 1; else print 2;`, wantOutput: "1\n"},
+		{name: "given a comparison as condition, uses its result", source: `var a = 1; if (a == 1) print "one";`, wantOutput: "one\n"},
+		{name: "given an else if chain and the first condition true, runs the first branch", source: "var a = 1; if (a == 1) print 1; else if (a == 2) print 2; else print 3;", wantOutput: "1\n"},
+		{name: "given an else if chain and the second condition true, runs the second branch", source: "var a = 2; if (a == 1) print 1; else if (a == 2) print 2; else print 3;", wantOutput: "2\n"},
+		{name: "given an else if chain and no condition true, runs the last else", source: "var a = 3; if (a == 1) print 1; else if (a == 2) print 2; else print 3;", wantOutput: "3\n"},
+		{name: "given a block as branch, runs every statement in it", source: "if (true) { print 1; print 2; }", wantOutput: "1\n2\n"},
+		{name: "given a statement after an if, runs it whichever branch was taken", source: "if (false) print 1; print 2;", wantOutput: "2\n"},
+	})
+}
+
+// Exercise 9.6 (D34). The dangling else binds to the nearest if, and that shows
+// at run time: the else of the inner if runs when only the inner condition is
+// false, and the outer if has no else at all.
+func TestInterpretDanglingElse(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given an outer true and an inner false, runs the else of the inner if", source: "if (true) if (false) print 1; else print 2;", wantOutput: "2\n"},
+		{name: "given an outer false, prints nothing because the else belongs to the inner if", source: "if (false) if (true) print 1; else print 2;", wantOutput: ""},
+		{name: "given braces around the inner if, the else belongs to the outer if", source: "if (false) { if (true) print 1; } else print 2;", wantOutput: "2\n"},
+	})
+}
+
+// Exercise 9.6. A branch that is not taken is never executed: no assignment, no
+// output and no runtime error.
+func TestInterpretIfSkipsTheOtherBranch(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a false condition, skips an assignment in the then branch", source: "var a = 1; if (false) a = 2; print a;", wantOutput: "1\n"},
+		{name: "given a true condition, skips an assignment in the else branch", source: "var a = 1; if (true) print 0; else a = 2; print a;", wantOutput: "0\n1\n"},
+		{name: "given a true condition, skips an error in the else branch", source: "if (true) print 1; else print -nil;", wantOutput: "1\n"},
+		{name: "given a false condition, skips an error in the then branch", source: "if (false) print -nil;", wantOutput: ""},
+	})
+}
+
+// Exercise 9.6
+func TestInterpretIfScopes(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:      "given a variable declared in a branch block, reading it after the if is an error",
+			source:    "if (true) { var a = 1; } print a;",
+			wantError: "1:32 Runtime error at 'a': Undefined variable 'a'.",
+		},
+		{
+			name:       "given a branch block that assigns an outer variable, changes it for later code",
+			source:     "var a = 1; if (true) { a = 2; } print a;",
+			wantOutput: "2\n",
+		},
+	})
+}
+
+// Exercise 9.6
+func TestInterpretIfErrors(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given an error in the condition, reports it and runs no branch", source: `if (-"a") print 1; else print 2;`, wantError: "1:5 Runtime error at '-': Operand must be a number."},
+		{name: "given an error in the taken branch, reports it", source: "if (true) print -nil;", wantError: "1:17 Runtime error at '-': Operand must be a number."},
+		{
+			name:       "given an error in the taken branch, keeps earlier output and skips later statements",
+			source:     "print 1; if (true) print -nil; print 3;",
+			wantOutput: "1\n",
+			wantError:  "1:26 Runtime error at '-': Operand must be a number.",
+		},
+	})
+}
+
+// Exercise 9.8. Every loop below ends: a program that never stops cannot be a
+// unit test, so the termination of each case is part of how it is written.
+func TestInterpretWhile(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a false condition, never runs the body", source: "while (false) print 1;", wantOutput: ""},
+		{name: "given a counter, runs the body until the condition turns false", source: "var i = 0; while (i < 3) { print i; i = i + 1; }", wantOutput: "0\n1\n2\n"},
+		{name: "given a body that is a single statement, runs it each time", source: "var i = 0; while (i < 2) i = i + 1; print i;", wantOutput: "2\n"},
+		{name: "given a condition that is false at the start, runs the body zero times", source: "var i = 5; while (i < 3) i = i + 1; print i;", wantOutput: "5\n"},
+		{name: "given a non-boolean truthy condition, keeps looping until it becomes nil", source: "var a = 3; while (a) { print a; a = nil; }", wantOutput: "3\n"},
+		{name: "given an accumulating loop, keeps its state between iterations", source: "var sum = 0; var i = 1; while (i <= 4) { sum = sum + i; i = i + 1; } print sum;", wantOutput: "10\n"},
+		{name: "given an and in the condition, stops when either side fails", source: "var i = 0; while (i < 10 and i != 3) i = i + 1; print i;", wantOutput: "3\n"},
+		{name: "given an if with else in the body, chooses a branch each time", source: `var i = 0; while (i < 4) { if (i == 2) print "two"; else print i; i = i + 1; }`, wantOutput: "0\n1\ntwo\n3\n"},
+		{name: "given a variable declared in the body, redeclares it freshly each iteration", source: "var i = 0; while (i < 2) { var x = i; print x; i = i + 1; } print i;", wantOutput: "0\n1\n2\n"},
+		{
+			name:       "given a while in a while, runs the inner loop completely for each outer pass",
+			source:     "var i = 0; while (i < 2) { var j = 0; while (j < 2) { print i * 10 + j; j = j + 1; } i = i + 1; }",
+			wantOutput: "0\n1\n10\n11\n",
+		},
+		{name: "given a statement after the loop, runs it once the loop is done", source: "var i = 0; while (i < 2) i = i + 1; print \"done\";", wantOutput: "done\n"},
+	})
+}
+
+// Exercise 9.8
+func TestInterpretWhileErrors(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given an error in the first condition, reports it and runs no body", source: `while (-"a") print 1;`, wantError: "1:8 Runtime error at '-': Operand must be a number."},
+		{name: "given an error in a later condition, keeps earlier output and reports it", source: "var i = 0; while (i < 2 or -nil) { print i; i = i + 1; }", wantOutput: "0\n1\n", wantError: "1:28 Runtime error at '-': Operand must be a number."},
+		{
+			name:       "given an error in the body, stops the loop and skips later statements",
+			source:     "var i = 0; while (i < 3) { print i; if (i == 1) print -nil; i = i + 1; } print 9;",
+			wantOutput: "0\n1\n",
+			wantError:  "1:55 Runtime error at '-': Operand must be a number.",
+		},
+	})
+}
+
+// Exercise 9.8. The same Interpreter runs two programs. The loop body is a block
+// that fails, so if the failure left the inner scope current, the second program
+// would see "local" instead of "global".
+func TestInterpretRestoresTheScopeAfterAFailureInALoop(t *testing.T) {
+	var stdout bytes.Buffer
+	interpreter := eval.NewInterpreter(&stdout)
+	failing := parseProgram(t, `var a = "global"; while (true) { var a = "local"; -nil; }`)
+	reading := parseProgram(t, "print a;")
+
+	failure := interpreter.Interpret(failing)
+	err := interpreter.Interpret(reading)
+
+	if failure == nil {
+		t.Fatal("the first program should fail inside the loop body")
+	}
+	if err != nil {
+		t.Fatalf("the second program failed: %v", err)
+	}
+	if got := stdout.String(); got != "global\n" {
+		t.Errorf("second program printed %q, want %q", got, "global\n")
+	}
+}
+
+// Exercise 9.10. The parser rewrites for into blocks and a while loop (D32), so
+// these tests check the behaviour of that rewrite end to end: when each clause
+// runs, and what is visible where. Every loop ends.
+func TestInterpretFor(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given all three clauses, counts through the range", source: "for (var i = 0; i < 3; i = i + 1) print i;", wantOutput: "0\n1\n2\n"},
+		{name: "given an increment, runs it after the body, not before", source: "for (var i = 0; i < 2; i = i + 1) print i * 10;", wantOutput: "0\n10\n"},
+		{name: "given a condition that is false at the start, never runs the body", source: "for (var i = 5; i < 3; i = i + 1) print i;", wantOutput: ""},
+		{name: "given an expression as initializer, assigns an existing variable that outlives the loop", source: "var i; for (i = 1; i < 4; i = i + 1) print i; print i;", wantOutput: "1\n2\n3\n4\n"},
+		{name: "given no initializer, uses the variable declared before the loop", source: "var i = 0; for (; i < 2; i = i + 1) print i;", wantOutput: "0\n1\n"},
+		{name: "given no increment, lets the body advance the loop", source: "for (var i = 0; i < 2;) { print i; i = i + 1; }", wantOutput: "0\n1\n"},
+		{name: "given a block body, runs every statement of it each time", source: "for (var i = 0; i < 2; i = i + 1) { print i; print i; }", wantOutput: "0\n0\n1\n1\n"},
+		{name: "given a body that assigns an outer variable, keeps the result after the loop", source: "var sum = 0; for (var i = 1; i <= 4; i = i + 1) sum = sum + i; print sum;", wantOutput: "10\n"},
+		{name: "given a for in a for, runs the inner loop completely for each outer pass", source: "for (var i = 0; i < 2; i = i + 1) for (var j = 0; j < 2; j = j + 1) print i * 10 + j;", wantOutput: "0\n1\n10\n11\n"},
+		{name: "given a statement after the loop, runs it once the loop is done", source: `for (var i = 0; i < 1; i = i + 1) print i; print "done";`, wantOutput: "0\ndone\n"},
+	})
+}
+
+// Exercise 9.10. The initializer runs once before the loop; the condition runs
+// before every pass, including the one that ends the loop.
+func TestInterpretForRunsEachClauseTheRightNumberOfTimes(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given an initializer and a false condition, runs the initializer once and the body never", source: "var count = 0; for (count = count + 1; false; ) print 1; print count;", wantOutput: "1\n"},
+		{name: "given a loop of two passes, checks the condition three times", source: "var checks = 0; for (var i = 0; (checks = checks + 1) > 0 and i < 2; i = i + 1) print i; print checks;", wantOutput: "0\n1\n3\n"},
+		{name: "given a loop of two passes, runs the increment twice", source: "var steps = 0; for (var i = 0; i < 2; steps = steps + 1) i = i + 1; print steps;", wantOutput: "2\n"},
+	})
+}
+
+// Exercise 9.10. A variable declared in the initializer belongs to the loop only.
+func TestInterpretForScopesTheLoopVariable(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:       "given a variable declared in the initializer, reading it after the loop is an error",
+			source:     "for (var i = 0; i < 1; i = i + 1) print i; print i;",
+			wantOutput: "0\n",
+			wantError:  "1:50 Runtime error at 'i': Undefined variable 'i'.",
+		},
+		{
+			name:       "given a loop variable named like an outer variable, shadows it inside and leaves it alone",
+			source:     `var i = "outer"; for (var i = 0; i < 2; i = i + 1) print i; print i;`,
+			wantOutput: "0\n1\nouter\n",
+		},
+	})
+}
+
+// Exercise 9.10. A missing condition means true, so this loop only ends because
+// the body fails on the third pass.
+func TestInterpretForWithoutConditionLoopsUntilItFails(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:       "given no condition, keeps looping until a runtime error ends the program",
+			source:     "for (var i = 0; ; i = i + 1) { print i; if (i == 2) -nil; }",
+			wantOutput: "0\n1\n2\n",
+			wantError:  "1:53 Runtime error at '-': Operand must be a number.",
+		},
+	})
+}
+
+// Exercise 9.10
+func TestInterpretForErrors(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given an error in the initializer, reports it and runs nothing", source: "for (var i = -nil; i < 1; i = i + 1) print i;", wantError: "1:14 Runtime error at '-': Operand must be a number."},
+		{name: "given an error in the condition, reports it and runs no body", source: "for (var i = 0; -nil; i = i + 1) print i;", wantError: "1:17 Runtime error at '-': Operand must be a number."},
+		{name: "given an error in the increment, keeps the output of the first pass", source: "for (var i = 0; i < 3; -nil) print i;", wantOutput: "0\n", wantError: "1:24 Runtime error at '-': Operand must be a number."},
+		{name: "given an error in the body, stops at the first pass", source: "for (var i = 0; i < 3; i = i + 1) print -nil;", wantError: "1:41 Runtime error at '-': Operand must be a number."},
+	})
+}
+
+// Exercise 9.10. The loop's own scope (initializer and body) is left even when
+// the program fails inside it, so the next program on the same Interpreter sees
+// the global "i" again.
+func TestInterpretRestoresTheScopeAfterAFailureInAFor(t *testing.T) {
+	var stdout bytes.Buffer
+	interpreter := eval.NewInterpreter(&stdout)
+	failing := parseProgram(t, `var i = "global"; for (var i = "local"; ; ) -nil;`)
+	reading := parseProgram(t, "print i;")
+
+	failure := interpreter.Interpret(failing)
+	err := interpreter.Interpret(reading)
+
+	if failure == nil {
+		t.Fatal("the first program should fail inside the loop")
+	}
+	if err != nil {
+		t.Fatalf("the second program failed: %v", err)
+	}
+	if got := stdout.String(); got != "global\n" {
+		t.Errorf("second program printed %q, want %q", got, "global\n")
+	}
 }

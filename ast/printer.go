@@ -22,6 +22,10 @@ func Print(expr Expr) string {
 		return node.Name.Lexeme
 	case *Assign:
 		return parenthesize("= "+node.Name.Lexeme, node.Value)
+	case *Logical:
+		// Same shape as Binary. The two differ in how they are evaluated, not in
+		// how they are printed.
+		return parenthesize(node.Operator.Lexeme, node.Left, node.Right)
 	default:
 		// Only a bug can reach this (a nil Expr, or a new node type without a
 		// case here), never the user's program. See ADR-005.
@@ -74,6 +78,15 @@ func PrintStatement(stmt Stmt) string {
 			parts = append(parts, PrintStatement(inner))
 		}
 		return "(" + strings.Join(parts, " ") + ")"
+	case *IfStmt:
+		parts := []string{"if", Print(node.Condition), PrintStatement(node.ThenBranch)}
+		// ElseBranch is the nil interface when the source has no else.
+		if node.ElseBranch != nil {
+			parts = append(parts, PrintStatement(node.ElseBranch))
+		}
+		return "(" + strings.Join(parts, " ") + ")"
+	case *WhileStmt:
+		return "(while " + Print(node.Condition) + " " + PrintStatement(node.Body) + ")"
 	default:
 		// Only a bug can reach this, never the user's program. See ADR-005.
 		panic(fmt.Sprintf("ast.PrintStatement: unknown statement %T", stmt))

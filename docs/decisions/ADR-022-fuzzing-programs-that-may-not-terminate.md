@@ -1,0 +1,46 @@
+# ADR-022: the interpreter fuzz target skips programs with loops
+
+Date: 2026-11-26
+
+## Context
+
+With `while` and `for` the language is Turing-complete, so `while (true) {}` is
+a valid program that never stops, and no analysis can tell in general which
+programs stop. `FuzzInterpret` scanned, parsed and ran arbitrary text; a run
+that hangs on such an input finds nothing and blocks the fuzzer.
+
+## Decision
+
+- `FuzzInterpret` returns early when the tokens contain `while` or `for`
+  (`containsLoop`). Programs with `if`, `and`, `or`, variables and blocks are
+  still run, because without functions a program can only loop through those two
+  keywords.
+- Parsing of loop programs is still fuzzed by `FuzzParse`, which now has seeds
+  for `if`, `while`, `for`, `and` and `or`. Execution of each loop is tested with
+  terminating programs.
+- The interpreter has no step limit. Chapter 10 adds recursion, which breaks the
+  assumption that only two keywords can loop.
+- Two 25-second runs after the change: about 1.2 million executions of
+  `FuzzInterpret` and 1.3 million of `FuzzParse`, no failure.
+
+## Alternatives considered
+
+- **Remove the interpreter from the fuzz target** (the first plan, D36): safe,
+  but variables, blocks, `if` and `and`/`or` would lose their panic check.
+- **A step budget or `context.Context` in the interpreter**: a real feature that
+  also protects users, but it adds a parameter to every method before there is a
+  second reason for it.
+- **A timeout around `Interpret`**: a goroutine that cannot be stopped keeps
+  spinning, and the result depends on the machine, which is a flaky test.
+
+## Consequences
+
+- Loops are never executed with random input.
+- A user program can run forever; only the operating system ends it.
+- Chapter 10 needs a real answer (step or depth limit) before recursion.
+
+## Concept
+
+SE_10 — non-terminating and non-deterministic tests; a fuzz target must always
+finish. SE_03 — Turing-completeness and the halting problem, the chapter's
+opening point.

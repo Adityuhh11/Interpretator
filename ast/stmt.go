@@ -36,15 +36,38 @@ type BlockStmt struct {
 	Statements []Stmt
 }
 
+// IfStmt runs ThenBranch when Condition is truthy, otherwise ElseBranch. The
+// branches are single statements; braces make a BlockStmt when there are several.
+// ElseBranch is nil when the source has no "else", and like VarStmt.Initializer it
+// must be a nil interface, never a typed nil pointer.
+type IfStmt struct {
+	Condition  Expr
+	ThenBranch Stmt
+	ElseBranch Stmt
+}
+
+// WhileStmt runs Body again and again for as long as Condition is truthy. The
+// condition is tested before every run, including the first, so the body may
+// never run at all.
+type WhileStmt struct {
+	Condition Expr
+	Body      Stmt
+}
+
 func (*ExpressionStmt) stmtNode() {}
 func (*PrintStmt) stmtNode()      {}
 func (*VarStmt) stmtNode()        {}
 func (*BlockStmt) stmtNode()      {}
+func (*IfStmt) stmtNode()         {}
+func (*WhileStmt) stmtNode()      {}
 
-// Compile-time checks that every node is a Stmt.
+// Compile-time checks that every node is a Stmt. There is no node for "for": the
+// parser desugars it into the nodes above (D32).
 var (
 	_ Stmt = (*ExpressionStmt)(nil)
 	_ Stmt = (*PrintStmt)(nil)
 	_ Stmt = (*VarStmt)(nil)
 	_ Stmt = (*BlockStmt)(nil)
+	_ Stmt = (*IfStmt)(nil)
+	_ Stmt = (*WhileStmt)(nil)
 )
