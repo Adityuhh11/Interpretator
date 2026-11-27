@@ -79,6 +79,14 @@ func TestEndToEnd(t *testing.T) {
 		{name: "functions", wantCode: exitOK},
 		{name: "closures", wantCode: exitOK},
 		{name: "native", wantCode: exitOK},
+		{name: "scope_fix", wantCode: exitOK},
+		{
+			name:     "resolution_errors",
+			wantCode: exitDataError,
+			wantStderr: "3:11 Error at 'a': Can't read local variable in its own initializer.\n" +
+				"7:7 Error at 'b': Already a variable with this name in this scope.\n" +
+				"9:1 Error at 'return': Can't return from top-level code.\n",
+		},
 		{
 			name:       "wrong_arity",
 			wantCode:   exitRuntimeError,
