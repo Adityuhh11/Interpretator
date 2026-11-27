@@ -26,6 +26,10 @@ func Print(expr Expr) string {
 		// Same shape as Binary. The two differ in how they are evaluated, not in
 		// how they are printed.
 		return parenthesize(node.Operator.Lexeme, node.Left, node.Right)
+	case *Call:
+		// The callee comes first, as a child like the arguments: it is an
+		// expression too, so f(1)(2) prints as (call (call f 1) 2).
+		return parenthesize("call", append([]Expr{node.Callee}, node.Arguments...)...)
 	default:
 		// Only a bug can reach this (a nil Expr, or a new node type without a
 		// case here), never the user's program. See ADR-005.
@@ -87,8 +91,31 @@ func PrintStatement(stmt Stmt) string {
 		return "(" + strings.Join(parts, " ") + ")"
 	case *WhileStmt:
 		return "(while " + Print(node.Condition) + " " + PrintStatement(node.Body) + ")"
+	case *FunctionStmt:
+		return printFunction(node)
+	case *ReturnStmt:
+		// Value is the nil interface for a bare "return;".
+		if node.Value == nil {
+			return "(return)"
+		}
+		return parenthesize("return", node.Value)
 	default:
 		// Only a bug can reach this, never the user's program. See ADR-005.
 		panic(fmt.Sprintf("ast.PrintStatement: unknown statement %T", stmt))
 	}
+}
+
+// printFunction prints "(fun name (param param) statement ...)". The parameters
+// get their own parentheses so a function with none still shows "()" and the
+// body cannot be mistaken for a parameter.
+func printFunction(node *FunctionStmt) string {
+	names := make([]string, 0, len(node.Params))
+	for _, param := range node.Params {
+		names = append(names, param.Lexeme)
+	}
+	parts := []string{"fun", node.Name.Lexeme, "(" + strings.Join(names, " ") + ")"}
+	for _, statement := range node.Body {
+		parts = append(parts, PrintStatement(statement))
+	}
+	return "(" + strings.Join(parts, " ") + ")"
 }
