@@ -155,10 +155,10 @@ func (r *resolver) endScope() {
 // allowed. A name that is already in the innermost scope is an error, reported at
 // the second one; the first declaration is replaced and the walk goes on.
 func (r *resolver) declare(name token.Token) {
-	if len(r.scopes) == 0 {
+	scope := r.innermostScope()
+	if scope == nil {
 		return
 	}
-	scope := r.scopes[len(r.scopes)-1]
 	if _, found := scope[name.Lexeme]; found {
 		r.report(name, "Already a variable with this name in this scope.")
 	}
@@ -167,10 +167,22 @@ func (r *resolver) declare(name token.Token) {
 
 // define marks the name as ready to use, once its initializer has been walked.
 func (r *resolver) define(name token.Token) {
-	if len(r.scopes) == 0 {
+	scope := r.innermostScope()
+	if scope == nil {
 		return
 	}
-	r.scopes[len(r.scopes)-1][name.Lexeme] = true
+	scope[name.Lexeme] = true
+}
+
+// innermostScope is the scope that new declarations go into, or nil at top level,
+// where globals are not tracked. Reading a name from the nil map finds nothing,
+// which is the right answer there; writing to it would panic, so declare and
+// define check for nil first.
+func (r *resolver) innermostScope() map[string]bool {
+	if len(r.scopes) == 0 {
+		return nil
+	}
+	return r.scopes[len(r.scopes)-1]
 }
 
 // resolveLocal looks for name from the innermost scope outward and records how
@@ -215,9 +227,6 @@ func (r *resolver) resolveFunction(function *ast.FunctionStmt) {
 // body runs later, after the variable is defined. Checking every scope would
 // reject that once functions can appear in initializers.
 func (r *resolver) isBeingDeclared(name token.Token) bool {
-	if len(r.scopes) == 0 {
-		return false
-	}
-	defined, found := r.scopes[len(r.scopes)-1][name.Lexeme]
+	defined, found := r.innermostScope()[name.Lexeme]
 	return found && !defined
 }
