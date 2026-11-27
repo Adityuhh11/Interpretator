@@ -129,13 +129,9 @@ func (i *Interpreter) evaluateCall(node *ast.Call) (any, error) {
 		return nil, err
 	}
 
-	arguments := make([]any, 0, len(node.Arguments))
-	for _, argument := range node.Arguments {
-		value, err := i.Evaluate(argument)
-		if err != nil {
-			return nil, err
-		}
-		arguments = append(arguments, value)
+	arguments, err := i.evaluateArguments(node.Arguments)
+	if err != nil {
+		return nil, err
 	}
 
 	function, isCallable := callee.(Callable)
@@ -155,6 +151,21 @@ func (i *Interpreter) evaluateCall(node *ast.Call) (any, error) {
 	// Deferred so the count also goes back down when the call fails or returns.
 	defer func() { i.callDepth-- }()
 	return function.Call(i, arguments)
+}
+
+// evaluateArguments evaluates the argument expressions from left to right and
+// returns their values in the same order. It stops at the first error, so later
+// arguments are not evaluated.
+func (i *Interpreter) evaluateArguments(expressions []ast.Expr) ([]any, error) {
+	values := make([]any, 0, len(expressions))
+	for _, expression := range expressions {
+		value, err := i.Evaluate(expression)
+		if err != nil {
+			return nil, err
+		}
+		values = append(values, value)
+	}
+	return values, nil
 }
 
 func (i *Interpreter) evaluateUnary(node *ast.Unary) (any, error) {
