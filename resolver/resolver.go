@@ -6,6 +6,7 @@
 package resolver
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/Adityuhh11/Interpretator/ast"
@@ -25,15 +26,24 @@ type resolver struct {
 	// number of scopes between the use and its declaration. A use that refers to a
 	// global is not in the table (D47).
 	locals map[ast.Expr]int
+
+	// errs are the mistakes found so far. The walk goes on after one, so a single
+	// run reports them all (D48).
+	errs []error
 }
 
 // Resolve walks statements and returns the table of depths for the variable uses
 // that refer to locals. It does not run anything: a loop body is visited once and
-// both branches of an if are visited, so it always ends.
+// both branches of an if are visited, so it always ends. The error is every
+// *Error found, joined, or nil; the table is only meaningful when there is none.
 func Resolve(statements []ast.Stmt) (map[ast.Expr]int, error) {
 	r := &resolver{locals: make(map[ast.Expr]int)}
 	r.resolveStatements(statements)
-	return r.locals, nil
+	return r.locals, errors.Join(r.errs...)
+}
+
+func (r *resolver) report(at token.Token, message string) {
+	r.errs = append(r.errs, &Error{Token: at, Message: message})
 }
 
 func (r *resolver) resolveStatements(statements []ast.Stmt) {
@@ -89,6 +99,9 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 	case *ast.Literal:
 		// Nothing below it to walk into.
 	case *ast.Variable:
+		if r.isBeingDeclared(node.Name) {
+			r.report(node.Name, "Can't read local variable in its own initializer.")
+		}
 		r.resolveLocal(node, node.Name)
 	case *ast.Grouping:
 		r.resolveExpression(node.Expression)
@@ -167,4 +180,17 @@ func (r *resolver) resolveFunction(function *ast.FunctionStmt) {
 	}
 	r.resolveStatements(function.Body)
 	r.endScope()
+}
+
+// isBeingDeclared reports whether name is in the innermost scope but not defined
+// yet, which means the read is inside the initializer of that very variable. Only
+// the innermost scope is checked: a variable of an outer scope that is still
+// being declared cannot be in view here, since an initializer cannot contain a
+// block.
+func (r *resolver) isBeingDeclared(name token.Token) bool {
+	if len(r.scopes) == 0 {
+		return false
+	}
+	defined, found := r.scopes[len(r.scopes)-1][name.Lexeme]
+	return found && !defined
 }

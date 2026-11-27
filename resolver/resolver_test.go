@@ -156,6 +156,53 @@ func TestResolveFunctionIgnoresVariableDeclaredAfterIt(t *testing.T) {
 	})
 }
 
+// resolveErrorText resolves source and returns the text of the error, or "" when
+// there is none.
+func resolveErrorText(t *testing.T, source string) string {
+	t.Helper()
+	_, err := resolver.Resolve(parseProgram(t, source))
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+type errorCase struct {
+	name      string
+	source    string
+	wantError string
+}
+
+func assertErrors(t *testing.T, tests []errorCase) {
+	t.Helper()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := resolveErrorText(t, tt.source); got != tt.wantError {
+				t.Errorf("Resolve(%q) error = %q, want %q", tt.source, got, tt.wantError)
+			}
+		})
+	}
+}
+
+// Exercise 11.6. A local variable is declared first and defined after its
+// initializer was walked, so reading it inside its own initializer is caught
+// while the program is still only text. Globals are exempt: they are not tracked,
+// and "var a = a;" at top level is left to fail or succeed at run time.
+func TestResolveReadOfLocalInItsOwnInitializer(t *testing.T) {
+	const message = "Can't read local variable in its own initializer."
+	assertErrors(t, []errorCase{
+		{name: "given a local read in its own initializer, reports it at the name", source: "{ var a = a; }", wantError: "1:11 Error at 'a': " + message},
+		{name: "given the read inside a larger expression, still reports it", source: "{ var a = a + 1; }", wantError: "1:11 Error at 'a': " + message},
+		{name: "given the read as a call argument, still reports it", source: "{ var a = f(a); }", wantError: "1:13 Error at 'a': " + message},
+		{name: "given an outer variable with the same name, still reports it", source: "var a = 1; { var a = a; }", wantError: "1:22 Error at 'a': " + message},
+		{name: "given two such declarations, reports both and keeps walking", source: "{ var a = a; var b = b; }", wantError: "1:11 Error at 'a': " + message + "\n1:22 Error at 'b': " + message},
+		{name: "given a global read in its own initializer, is not an error", source: "var a = a;", wantError: ""},
+		{name: "given a local initialized from another local, is not an error", source: "{ var a = 1; var b = a; }", wantError: ""},
+		{name: "given an inner variable initialized from the outer one, is not an error", source: "{ var a; { var b = a; } }", wantError: ""},
+		{name: "given a local function that calls itself, is not an error", source: "{ fun f() { f(); } }", wantError: ""},
+	})
+}
+
 // Exercise 11.2. One program with every kind of statement and expression the
 // parser can make. Resolve has to walk into all of them without failing; whether
 // each variable use gets the right depth is what the tests below check.
