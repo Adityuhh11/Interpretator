@@ -169,6 +169,21 @@ func (p *Parser) functionDeclaration() (ast.Stmt, error) {
 	return &ast.FunctionStmt{Name: name, Params: params, Body: body}, nil
 }
 
+// reportIfAtLimit records an error when count items have already been parsed and
+// another one starts at the next token, which is the one over the limit. noun
+// names the items in the message ("arguments", "parameters"). The error is
+// recorded, not returned: the parser is not confused, only the program is over
+// the limit, so parsing goes on and finds later mistakes too (D43).
+func (p *Parser) reportIfAtLimit(count, limit int, noun string) {
+	if count < limit {
+		return
+	}
+	p.syntaxErrors = append(p.syntaxErrors, &Error{
+		Token:   p.peek(),
+		Message: fmt.Sprintf("Can't have more than %d %s.", limit, noun),
+	})
+}
+
 // parameters parses the comma-separated names between the parentheses of a
 // function, up to but not including the ")". An empty list returns nil. The
 // loop has the same shape as the one in finishCall.
@@ -178,13 +193,7 @@ func (p *Parser) parameters() ([]token.Token, error) {
 		return nil, nil
 	}
 	for {
-		// Reported, not returned, like the argument limit (D43).
-		if len(params) >= maxParameters {
-			p.syntaxErrors = append(p.syntaxErrors, &Error{
-				Token:   p.peek(),
-				Message: fmt.Sprintf("Can't have more than %d parameters.", maxParameters),
-			})
-		}
+		p.reportIfAtLimit(len(params), maxParameters, "parameters")
 		param, err := p.consume(token.Identifier, "Expect parameter name.")
 		if err != nil {
 			return nil, err
@@ -571,14 +580,7 @@ func (p *Parser) finishCall(callee ast.Expr) (ast.Expr, error) {
 	var arguments []ast.Expr
 	if !p.check(token.RightParen) {
 		for {
-			// Reported, not returned: the parser is not confused, only the program
-			// is over the limit, so parsing goes on and finds later mistakes too (D43).
-			if len(arguments) >= maxCallArguments {
-				p.syntaxErrors = append(p.syntaxErrors, &Error{
-					Token:   p.peek(),
-					Message: fmt.Sprintf("Can't have more than %d arguments.", maxCallArguments),
-				})
-			}
+			p.reportIfAtLimit(len(arguments), maxCallArguments, "arguments")
 			argument, err := p.expression()
 			if err != nil {
 				return nil, err
