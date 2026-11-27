@@ -70,7 +70,8 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 //	funDecl     → "fun" IDENTIFIER "(" parameters? ")" block
 //	parameters  → IDENTIFIER ( "," IDENTIFIER )*
 //	varDecl     → "var" IDENTIFIER ( "=" expression )? ";"
-//	statement   → exprStmt | forStmt | ifStmt | printStmt | whileStmt | block
+//	statement   → exprStmt | forStmt | ifStmt | printStmt | returnStmt | whileStmt
+//	              | block
 //	forStmt     → "for" "(" ( varDecl | exprStmt | ";" )
 //	              expression? ";" expression? ")" statement
 //	ifStmt      → "if" "(" expression ")" statement ( "else" statement )?
@@ -78,6 +79,7 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 //	block       → "{" declaration* "}"
 //	exprStmt    → expression ";"
 //	printStmt   → "print" expression ";"
+//	returnStmt  → "return" expression? ";"
 //	expression  → assignment
 //	assignment  → IDENTIFIER "=" assignment | logic_or
 //	logic_or    → logic_and ( "or" logic_and )*
@@ -223,6 +225,9 @@ func (p *Parser) statement() (ast.Stmt, error) {
 	}
 	if p.match(token.Print) {
 		return p.printStatement()
+	}
+	if p.match(token.Return) {
+		return p.returnStatement()
 	}
 	if p.match(token.While) {
 		return p.whileStatement()
@@ -392,6 +397,27 @@ func (p *Parser) printStatement() (ast.Stmt, error) {
 		return nil, err
 	}
 	return &ast.PrintStmt{Expression: value}, nil
+}
+
+// returnStatement parses the rest of a return after its "return" token. A ";"
+// right after the keyword means there is no value: ";" cannot start an
+// expression, so the check is unambiguous. The keyword token is kept so a
+// runtime error about the return can point at it.
+func (p *Parser) returnStatement() (ast.Stmt, error) {
+	keyword := p.previous()
+	// Stays the nil interface for a bare "return;": ReturnStmt relies on it.
+	var value ast.Expr
+	if !p.check(token.Semicolon) {
+		var err error
+		value, err = p.expression()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if _, err := p.consume(token.Semicolon, "Expect ';' after return value."); err != nil {
+		return nil, err
+	}
+	return &ast.ReturnStmt{Keyword: keyword, Value: value}, nil
 }
 
 func (p *Parser) expressionStatement() (ast.Stmt, error) {

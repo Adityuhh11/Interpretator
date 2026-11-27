@@ -855,3 +855,32 @@ func TestParseFunctionAtTheParameterLimit(t *testing.T) {
 		t.Errorf("len(Params) = %d, want 255", got)
 	}
 }
+
+// Exercise 10.11. The value is optional: "return;" and "return nil;" mean the
+// same at run time, but they are different trees.
+func TestParseReturn(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given no value, builds a return without an operand", source: "return;", want: "(return)"},
+		{name: "given a value, builds a return with it", source: "return 1;", want: "(return 1)"},
+		{name: "given nil as value, keeps the nil (it is not the same as no value)", source: "return nil;", want: "(return nil)"},
+		{name: "given a compound value, parses a full expression", source: "return a + b * 2;", want: "(return (+ a (* b 2)))"},
+		{name: "given a call as value, keeps the call", source: "return f(1);", want: "(return (call f 1))"},
+		{name: "given an assignment as value, keeps it", source: "return a = 1;", want: "(return (= a 1))"},
+		{name: "given a return in a function body, nests it", source: "fun f() { return 1; }", want: "(fun f () (return 1))"},
+		{name: "given a return after other statements, keeps the order", source: "fun f() { print 1; return; }", want: "(fun f () (print 1) (return))"},
+		{name: "given a return as the branch of an if, accepts it as a statement", source: "if (a) return 1;", want: "(if a (return 1))"},
+		{name: "given a return as a loop body, accepts it as a statement", source: "while (a) return;", want: "(while a (return))"},
+		{name: "given a statement after a return, keeps it as a separate statement", source: "return 1; print 2;", want: "(return 1) (print 2)"},
+	})
+}
+
+// Exercise 10.11. Each source ends right after the mistake, so exactly one error
+// is reported.
+func TestParseReturnErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given a value without semicolon at end, reports it at end", source: "return 1", want: "1:9 Error at end: Expect ';' after return value."},
+		{name: "given two values, reports the second as a missing semicolon", source: "return 1 2;", want: "1:10 Error at '2': Expect ';' after return value."},
+		{name: "given nothing after return at end, reports a missing expression at end", source: "return", want: "1:7 Error at end: Expect expression."},
+		{name: "given a broken value, reports the error of the expression", source: "return +;", want: "1:8 Error at '+': Expect expression."},
+	})
+}
