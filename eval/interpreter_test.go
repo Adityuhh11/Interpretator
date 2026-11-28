@@ -1204,3 +1204,22 @@ func TestInterpretClassDeclaration(t *testing.T) {
 		{name: "given a class in arithmetic, reports it at the operator", source: "class A {} print A + 1;", wantError: "1:20 Runtime error at '+': Operands must be two numbers or two strings."},
 	})
 }
+
+// Exercise 12.8. Calling a class makes a new instance of it; there is no "new"
+// keyword. Every call makes a different instance, and an instance, like a class,
+// is compared by identity.
+func TestInterpretClassCall(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a class call, shows the instance as its class name and the word instance", source: "class Bagel {} print Bagel();", wantOutput: "Bagel instance\n"},
+		{name: "given an instance in a variable, shows the same instance", source: "class A {} var a = A(); print a;", wantOutput: "A instance\n"},
+		{name: "given two classes, each instance shows its own class name", source: "class A {} class B {} print A(); print B();", wantOutput: "A instance\nB instance\n"},
+		{name: "given an instance compared with itself, is equal", source: "class A {} var a = A(); print a == a;", wantOutput: "true\n"},
+		{name: "given a copy in a variable, is equal", source: "class A {} var a = A(); var b = a; print a == b;", wantOutput: "true\n"},
+		{name: "given two calls of one class, makes two different instances", source: "class A {} print A() == A();", wantOutput: "false\n"},
+		{name: "given an instance and its class, is not equal", source: "class A {} print A() == A;", wantOutput: "false\n"},
+		{name: "given an instance as a condition, is truthy", source: `class A {} if (A()) print "yes";`, wantOutput: "yes\n"},
+		{name: "given a class call inside a function, returns the instance", source: "class A {} fun make() { return A(); } print make();", wantOutput: "A instance\n"},
+		{name: "given an argument, reports the expected and actual count at the closing parenthesis", source: "class A {} A(1);", wantError: "1:15 Runtime error at ')': Expected 0 arguments but got 1."},
+		{name: "given an instance called like a function, rejects it", source: "class A {} var a = A(); a();", wantError: "1:27 Runtime error at ')': Can only call functions and classes."},
+	})
+}

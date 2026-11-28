@@ -1,7 +1,5 @@
 package eval
 
-import "fmt"
-
 // Class is a class declared in the Lox program, the value a "class" statement
 // binds to its name. It is used as a pointer, for the same reason as Function
 // (D38, D54): Lox values are compared with == on any, so a class equals only
@@ -14,12 +12,23 @@ func newClass(name string) *Class {
 	return &Class{name: name}
 }
 
+// Arity is 0: a class takes no arguments yet. It will take the arguments of its
+// initializer once classes have one.
+func (c *Class) Arity() int {
+	return 0
+}
+
+// Call makes a new instance of the class. There is no "new" keyword: calling the
+// class is how an object is made, so a class is a Callable like a function.
+func (c *Class) Call(_ *Interpreter, _ []any) (any, error) {
+	return newInstance(c), nil
+}
+
 // String is what print shows for a class: its name, so "print Bagel;" gives
 // "Bagel".
 func (c *Class) String() string {
 	return c.name
 }
 
-// Compile-time check that *Class is a fmt.Stringer, which is all Stringify needs
-// to print it (D55).
-var _ fmt.Stringer = (*Class)(nil)
+// Compile-time check that *Class is a Callable, and so also a fmt.Stringer.
+var _ Callable = (*Class)(nil)
