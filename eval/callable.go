@@ -2,12 +2,12 @@ package eval
 
 import "fmt"
 
-// Callable is a Lox value that a call expression can run: user functions now,
-// classes later. It is defined here, in the package that calls values, and not
+// Callable is a Lox value that a call expression can run: user functions,
+// native functions and classes. It is defined here, in the package that calls values, and not
 // next to the types that implement it (D38).
 //
-// It embeds fmt.Stringer so Stringify can print any callable ("<fn name>") with
-// one case, and the compiler rejects a callable that forgot its String method.
+// It embeds fmt.Stringer so the compiler rejects a callable that forgot its
+// String method: whatever a program can call, it can also print.
 type Callable interface {
 	fmt.Stringer
 	// Arity is the number of arguments the callable takes. evaluateCall checks it

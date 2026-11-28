@@ -1185,3 +1185,22 @@ func TestInterpretKeepsTheDepthsOfAnEarlierProgram(t *testing.T) {
 		t.Errorf("second program printed %q, want %q", got, want)
 	}
 }
+
+// Exercise 12.7. Declaring a class creates the value and binds the name, the way
+// a function declaration does; nothing in the body runs. A class prints as its
+// name, and like a function it is compared by identity.
+func TestInterpretClassDeclaration(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a class, shows its name", source: "class Bagel {} print Bagel;", wantOutput: "Bagel\n"},
+		{name: "given a class with a method, runs nothing at declaration", source: "class A { f() { print 1; } }", wantOutput: ""},
+		{name: "given a class in a variable, shows the same class", source: "class A {} var B = A; print B;", wantOutput: "A\n"},
+		{name: "given a class compared with itself, is equal", source: "class A {} print A == A;", wantOutput: "true\n"},
+		{name: "given two classes, is not equal", source: "class A {} class B {} print A == B;", wantOutput: "false\n"},
+		{name: "given a name declared again, the old class is not equal to the new one", source: "class A {} var old = A; class A {} print old == A;", wantOutput: "false\n"},
+		{name: "given a class and a function, is not equal", source: "class A {} fun f() {} print A == f;", wantOutput: "false\n"},
+		{name: "given a class as a condition, is truthy", source: `class A {} if (A) print "yes";`, wantOutput: "yes\n"},
+		{name: "given a class declared in a block, is visible inside the block", source: "{ class A {} print A; }", wantOutput: "A\n"},
+		{name: "given a class declared in a block, is not visible after it", source: "{ class A {} } print A;", wantError: "1:22 Runtime error at 'A': Undefined variable 'A'."},
+		{name: "given a class in arithmetic, reports it at the operator", source: "class A {} print A + 1;", wantError: "1:20 Runtime error at '+': Operands must be two numbers or two strings."},
+	})
+}
