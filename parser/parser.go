@@ -597,23 +597,35 @@ func (p *Parser) unary() (ast.Expr, error) {
 	return p.call()
 }
 
-// call parses a primary followed by any number of "(...)" suffixes. The callee
-// is any expression, so each suffix wraps everything parsed so far: f(1)(2) is a
-// call whose callee is the call f(1). The loop (not recursion) nests to the
-// left, like the binary operators. Binding tighter than unary comes from unary
-// calling call instead of primary.
+// call parses a primary followed by any number of suffixes, each either "(...)"
+// or ".name". The callee is any expression, so each suffix wraps everything
+// parsed so far: f(1)(2) is a call whose callee is the call f(1), and a.b.c is a
+// get whose object is the get a.b. The loop (not recursion) nests to the left,
+// like the binary operators, and a call and a dot may follow each other in any
+// order, as in a.b(1).c. Binding tighter than unary comes from unary calling
+// call instead of primary.
 func (p *Parser) call() (ast.Expr, error) {
 	expr, err := p.primary()
 	if err != nil {
 		return nil, err
 	}
-	for p.match(token.LeftParen) {
-		expr, err = p.finishCall(expr)
-		if err != nil {
-			return nil, err
+	for {
+		switch {
+		case p.match(token.LeftParen):
+			expr, err = p.finishCall(expr)
+			if err != nil {
+				return nil, err
+			}
+		case p.match(token.Dot):
+			name, err := p.consume(token.Identifier, "Expect property name after '.'.")
+			if err != nil {
+				return nil, err
+			}
+			expr = &ast.Get{Object: expr, Name: name}
+		default:
+			return expr, nil
 		}
 	}
-	return expr, nil
 }
 
 // finishCall parses the arguments after an already consumed "(" up to the

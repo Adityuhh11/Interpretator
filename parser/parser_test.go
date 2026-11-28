@@ -952,3 +952,39 @@ func TestParseReportsTheClosingBraceOfAClassWithAStatementInIt(t *testing.T) {
 		},
 	})
 }
+
+// Exercise 12.9. A dot and a name bind exactly as tightly as the parentheses of a
+// call, so the two can be mixed in any order and nest to the left. The name is
+// text, not an expression.
+func TestParseGet(t *testing.T) {
+	assertTrees(t, []parseCase{
+		{name: "given a property, builds a get of the object", source: "a.b", want: "(get a b)"},
+		{name: "given two dots, nests the first get as the object of the second", source: "a.b.c", want: "(get (get a b) c)"},
+		{name: "given three dots, keeps nesting to the left", source: "a.b.c.d", want: "(get (get (get a b) c) d)"},
+		{name: "given a call on a property, makes the get the callee", source: "a.b()", want: "(call (get a b))"},
+		{name: "given arguments to a method call, keeps them after the callee", source: "a.b(1, 2)", want: "(call (get a b) 1 2)"},
+		{name: "given a property of a call result, makes the call the object", source: "a().b", want: "(get (call a) b)"},
+		{name: "given a property of a method call, nests the call inside the get", source: "a.b(1).c", want: "(get (call (get a b) 1) c)"},
+		{name: "given a call after two properties, calls the last one", source: "a.b.c()", want: "(call (get (get a b) c))"},
+		{name: "given a property of a grouping, keeps the grouping as the object", source: "(a).b", want: "(get (group a) b)"},
+		{name: "given a property of nil, parses it (it fails when it runs)", source: "nil.b", want: "(get nil b)"},
+		{name: "given a minus before a property, applies the minus to the whole get", source: "-a.b", want: "(- (get a b))"},
+		{name: "given a not before a property, applies the not to the whole get", source: "!a.b", want: "(! (get a b))"},
+		{name: "given gets as operands, groups each get before the operator", source: "a.b + c.d * 2", want: "(+ (get a b) (* (get c d) 2))"},
+		{name: "given a comparison of a property, keeps the get as an operand", source: "a.b == c", want: "(== (get a b) c)"},
+	})
+}
+
+// Exercise 12.9. Each source ends right after the mistake. The name must be an
+// identifier: a keyword, a number or a symbol after the dot is reported at that
+// token, or at the end of the source when nothing follows.
+func TestParseGetErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given a dot at the end, reports the missing name at end", source: "a.", want: "1:3 Error at end: Expect property name after '.'."},
+		{name: "given a dot and a semicolon, reports the semicolon", source: "a.;", want: "1:3 Error at ';': Expect property name after '.'."},
+		{name: "given a number after the dot, reports it", source: "a.1;", want: "1:3 Error at '1': Expect property name after '.'."},
+		{name: "given two dots in a row, reports the second", source: "a..b;", want: "1:3 Error at '.': Expect property name after '.'."},
+		{name: "given a parenthesis after the dot, reports it", source: "a.(b);", want: "1:3 Error at '(': Expect property name after '.'."},
+		{name: "given a keyword after the dot, reports it because a property name is an identifier", source: "a.nil;", want: "1:3 Error at 'nil': Expect property name after '.'."},
+	})
+}
