@@ -888,3 +888,67 @@ func TestParseReturnErrors(t *testing.T) {
 		{name: "given a broken value, reports the error of the expression", source: "return +;", want: "1:8 Error at '+': Expect expression."},
 	})
 }
+
+// Exercise 12.4. A class is a declaration, allowed wherever var and fun are. Its
+// methods are written like functions without the "fun" keyword, and they keep
+// their source order.
+func TestParseClass(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given an empty class, builds a class without methods", source: "class A {}", want: "(class A)"},
+		{name: "given one method, keeps it", source: "class A { f() {} }", want: "(class A (fun f ()))"},
+		{name: "given a method with parameters and a body, keeps both", source: "class A { f(a, b) { print a; } }", want: "(class A (fun f (a b) (print a)))"},
+		{name: "given several methods, keeps them in source order", source: "class A { f() {} g() {} h() {} }", want: "(class A (fun f ()) (fun g ()) (fun h ()))"},
+		{name: "given a class in a block, nests it in the block", source: "{ class A {} }", want: "(block (class A))"},
+		{name: "given a statement after the class, keeps it outside the class", source: "class A {} print 1;", want: "(class A) (print 1)"},
+		{name: "given two classes, keeps both in order", source: "class A {} class B {}", want: "(class A) (class B)"},
+		{name: "given a function inside a method, nests it in the method body", source: "class A { f() { fun g() {} } }", want: "(class A (fun f () (fun g ())))"},
+		{name: "given a class inside a method, nests it in the method body", source: "class A { f() { class B {} } }", want: "(class A (fun f () (class B)))"},
+		{name: "given a method named like a method of another class, keeps each with its own class", source: "class A { f() {} } class B { f() {} }", want: "(class A (fun f ())) (class B (fun f ()))"},
+	})
+}
+
+// Exercise 12.4. Each source ends right after the mistake, so exactly one error
+// is reported. The messages name a "method", not a "function", for what is
+// inside the class body.
+func TestParseClassErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given no name at end, reports the missing name at end", source: "class", want: "1:6 Error at end: Expect class name."},
+		{name: "given a number as name, reports it", source: "class 1 {}", want: "1:7 Error at '1': Expect class name."},
+		{name: "given no body at end, reports the missing brace at end", source: "class A", want: "1:8 Error at end: Expect '{' before class body."},
+		{name: "given a method instead of a body, reports the method name", source: "class A f() {}", want: "1:9 Error at 'f': Expect '{' before class body."},
+		{name: "given an unclosed body, reports the missing class brace and not a missing method name", source: "class A {", want: "1:10 Error at end: Expect '}' after class body."},
+		{name: "given an unclosed body after a method, reports the missing brace at end", source: "class A { f() {} ", want: "1:18 Error at end: Expect '}' after class body."},
+		{name: "given the fun keyword before a method, reports it as a missing method name", source: "class A { fun f() {} }", want: "1:11 Error at 'fun': Expect method name."},
+		{name: "given a number as method name, reports it", source: "class A { 1() {} }", want: "1:11 Error at '1': Expect method name."},
+		{name: "given a method without parameter list, reports the next token", source: "class A { f }", want: "1:13 Error at '}': Expect '(' after method name."},
+		{name: "given a bad parameter, reports it", source: "class A { f(1) {} }", want: "1:13 Error at '1': Expect parameter name."},
+		{name: "given a method without body, reports the next token", source: "class A { f() }", want: "1:15 Error at '}': Expect '{' before method body."},
+		{name: "given an unclosed method body, reports the missing brace at end", source: "class A { f() {", want: "1:16 Error at end: Expect '}' after block."},
+		{name: "given a class as the body of an if, rejects it because only statements are allowed", source: "if (a) class A {}", want: "1:8 Error at 'class': Expect expression."},
+	})
+}
+
+// Exercise 12.4. A syntax error inside a class does not hide the next
+// declaration: synchronize stops at the "class" keyword.
+func TestParseReportsTheErrorBeforeAClassAndTheOneInsideIt(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{
+			name:   "given a mistake before a class and another inside it, reports both",
+			source: "print;\nclass A { 1() {} }",
+			want:   "1:6 Error at ';': Expect expression.\n2:11 Error at '1': Expect method name.",
+		},
+	})
+}
+
+// Exercise 12.4. Same limit of panic mode as in 8.14: a statement in the class
+// body is a mistake, synchronize skips to the end of that statement, and the
+// class's own "}" is then read as a statement of its own.
+func TestParseReportsTheClosingBraceOfAClassWithAStatementInIt(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{
+			name:   "given a statement in the class body, reports the missing method name and the stray brace",
+			source: "class A { print 1; }",
+			want:   "1:11 Error at 'print': Expect method name.\n1:20 Error at '}': Expect expression.",
+		},
+	})
+}

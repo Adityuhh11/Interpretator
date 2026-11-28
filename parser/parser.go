@@ -105,7 +105,9 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 // is false when the declaration was dropped because of an error.
 func (p *Parser) declaration() (statement ast.Stmt, ok bool) {
 	var err error
-	if p.match(token.Fun) {
+	if p.match(token.Class) {
+		statement, err = p.classDeclaration()
+	} else if p.match(token.Fun) {
 		statement, err = p.functionDeclaration()
 	} else if p.match(token.Var) {
 		statement, err = p.varDeclaration()
@@ -137,6 +139,34 @@ func (p *Parser) synchronize() {
 		}
 		p.advance()
 	}
+}
+
+// classDeclaration parses the rest of a class after its "class" token: the name
+// and the methods in braces. Each method goes through function, so it is a
+// function without the "fun" keyword. The loop stops at the "}" and also at the
+// end of the tokens: without the second test a missing "}" would be reported as
+// "Expect method name." at the end, which hides the real mistake, instead of
+// reaching the "Expect '}' after class body." error below.
+func (p *Parser) classDeclaration() (ast.Stmt, error) {
+	name, err := p.consume(token.Identifier, "Expect class name.")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.LeftBrace, "Expect '{' before class body."); err != nil {
+		return nil, err
+	}
+	var methods []*ast.FunctionStmt
+	for !p.check(token.RightBrace) && !p.isAtEnd() {
+		method, err := p.function("method")
+		if err != nil {
+			return nil, err
+		}
+		methods = append(methods, method)
+	}
+	if _, err := p.consume(token.RightBrace, "Expect '}' after class body."); err != nil {
+		return nil, err
+	}
+	return &ast.ClassStmt{Name: name, Methods: methods}, nil
 }
 
 // functionDeclaration parses a function after its "fun" token. A function is a
