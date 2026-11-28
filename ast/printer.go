@@ -30,6 +30,14 @@ func Print(expr Expr) string {
 		// The callee comes first, as a child like the arguments: it is an
 		// expression too, so f(1)(2) prints as (call (call f 1) 2).
 		return parenthesize("call", append([]Expr{node.Callee}, node.Arguments...)...)
+	case *Get:
+		// The name is text, not an expression, so parenthesize (which prints
+		// children with Print) does not fit and the pieces are joined by hand.
+		return "(get " + Print(node.Object) + " " + node.Name.Lexeme + ")"
+	case *Set:
+		return "(set " + Print(node.Object) + " " + node.Name.Lexeme + " " + Print(node.Value) + ")"
+	case *This:
+		return "this"
 	default:
 		// Only a bug can reach this (a nil Expr, or a new node type without a
 		// case here), never the user's program. See ADR-005.
@@ -99,6 +107,8 @@ func PrintStatement(stmt Stmt) string {
 			return "(return)"
 		}
 		return parenthesize("return", node.Value)
+	case *ClassStmt:
+		return printClass(node)
 	default:
 		// Only a bug can reach this, never the user's program. See ADR-005.
 		panic(fmt.Sprintf("ast.PrintStatement: unknown statement %T", stmt))
@@ -116,6 +126,16 @@ func printFunction(node *FunctionStmt) string {
 	parts := []string{"fun", node.Name.Lexeme, "(" + strings.Join(names, " ") + ")"}
 	for _, statement := range node.Body {
 		parts = append(parts, PrintStatement(statement))
+	}
+	return "(" + strings.Join(parts, " ") + ")"
+}
+
+// printClass prints "(class Name method method ...)", each method in the shape of
+// a function, because a method is a FunctionStmt.
+func printClass(node *ClassStmt) string {
+	parts := []string{"class", node.Name.Lexeme}
+	for _, method := range node.Methods {
+		parts = append(parts, printFunction(method))
 	}
 	return "(" + strings.Join(parts, " ") + ")"
 }
