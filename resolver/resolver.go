@@ -23,6 +23,8 @@ const (
 	notInFunction functionKind = iota
 	// plainFunction is the body of a "fun" declaration.
 	plainFunction
+	// methodFunction is the body of a method inside a class.
+	methodFunction
 )
 
 // resolver is the state of one Resolve call. It is created per call, so there is
@@ -101,6 +103,8 @@ func (r *resolver) resolveStatement(statement ast.Stmt) {
 		r.declare(node.Name)
 		r.define(node.Name)
 		r.resolveFunction(node, plainFunction)
+	case *ast.ClassStmt:
+		r.resolveClass(node)
 	case *ast.ReturnStmt:
 		if r.currentFunction == notInFunction {
 			r.report(node.Keyword, "Can't return from top-level code.")
@@ -151,6 +155,17 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 	default:
 		// Only a bug can reach this, never the user's program. See ADR-005.
 		panic(fmt.Sprintf("resolver.resolveExpression: unknown expression %T", expression))
+	}
+}
+
+// resolveClass declares and defines the class name first, so it is a local of
+// the current scope when this is not top level and a method can mention its own
+// class. The methods are walked right away, once each, like any function body.
+func (r *resolver) resolveClass(class *ast.ClassStmt) {
+	r.declare(class.Name)
+	r.define(class.Name)
+	for _, method := range class.Methods {
+		r.resolveFunction(method, methodFunction)
 	}
 }
 

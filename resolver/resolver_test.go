@@ -265,6 +265,38 @@ func TestResolveAssignmentToLocalInItsOwnInitializer(t *testing.T) {
 	})
 }
 
+// Exercise 12.6. A class declaration names the class in the current scope, and
+// every method is walked like a function: its own scope for the parameters and
+// the body, one scope out from where the class is written.
+func TestResolveClassDepth(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{name: "given a method that reads a local around the class, finds it one scope out", source: "{ var a = 1; class A { f() { print a; } } }", want: map[string]int{"1:36": 1}},
+		{name: "given a method parameter, finds it in the method's own scope", source: "class A { f(p) { print p; } }", want: map[string]int{"1:24": 0}},
+		{name: "given a local class read inside its own method, finds it one scope out", source: "{ class A { f() { return A; } } }", want: map[string]int{"1:26": 1}},
+		{name: "given a local class read after its declaration, finds it in the same scope", source: "{ class A {} print A; }", want: map[string]int{"1:20": 0}},
+		{name: "given a method that reads a global, leaves it out of the table", source: "var g = 1; class A { f() { print g; } }", want: map[string]int{}},
+		{name: "given a parameter of one method read in another, does not find it", source: "class A { f(p) {} g() { print p; } }", want: map[string]int{}},
+	})
+}
+
+// Exercise 12.6. The class name is declared in the current scope like a var or a
+// fun, so a local class follows the same duplicate rule and a global one is
+// exempt. The methods' parameters and bodies are checked like a function's.
+func TestResolveClassErrors(t *testing.T) {
+	const duplicate = "Already a variable with this name in this scope."
+	assertErrors(t, []errorCase{
+		{name: "given two local classes with one name, reports the second", source: "{ class A {} class A {} }", wantError: "1:20 Error at 'A': " + duplicate},
+		{name: "given a local var and a local class with one name, reports the class", source: "{ var A; class A {} }", wantError: "1:16 Error at 'A': " + duplicate},
+		{name: "given two parameters of a method with one name, reports the second", source: "class A { f(a, a) {} }", wantError: "1:16 Error at 'a': " + duplicate},
+		{name: "given a local with a parameter's name in a method, reports the local", source: "class A { f(a) { var a; } }", wantError: "1:22 Error at 'a': " + duplicate},
+		{name: "given a return after a class, reports it as top-level code again", source: "class A { f() {} } return;", wantError: "1:20 Error at 'return': Can't return from top-level code."},
+		{name: "given a global class declared twice, is not an error", source: "class A {} class A {}", wantError: ""},
+		{name: "given a return with a value in a method, is not an error", source: "class A { f() { return 1; } }", wantError: ""},
+		{name: "given the same parameter name in two methods, is not an error", source: "class A { f(a) {} g(a) {} }", wantError: ""},
+		{name: "given a global class read inside its own method, is not an error", source: "class A { f() { return A; } }", wantError: ""},
+	})
+}
+
 // Exercise 11.2. One program with every kind of statement and expression the
 // parser can make. Resolve has to walk into all of them without failing; whether
 // each variable use gets the right depth is what the tests below check.
@@ -278,6 +310,7 @@ fun f(p) { return p; }
   while (a < 2) a = a + 1;
   f((a and true) or nil);
 }
+class C { m(q) { return q; } }
 `
 	if _, err := resolver.Resolve(parseProgram(t, source)); err != nil {
 		t.Errorf("Resolve(%q) error = %v, want nil", source, err)
