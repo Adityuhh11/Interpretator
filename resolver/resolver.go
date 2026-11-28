@@ -13,6 +13,18 @@ import (
 	"github.com/Adityuhh11/Interpretator/token"
 )
 
+// functionKind says what kind of function body the resolver is inside, so that
+// "return" can be checked against it. It grows with the chapters: methods and
+// initializers add their own kinds, because the rules for return differ.
+type functionKind int
+
+const (
+	// notInFunction is top-level code, where "return" has nowhere to go.
+	notInFunction functionKind = iota
+	// plainFunction is the body of a "fun" declaration.
+	plainFunction
+)
+
 // resolver is the state of one Resolve call. It is created per call, so there is
 // no package-level state.
 type resolver struct {
@@ -31,10 +43,10 @@ type resolver struct {
 	// run reports them all (D48).
 	errs []error
 
-	// insideFunction is true while a function body is being walked. It is a bool
-	// because "return" only needs to know whether there is any function around it
-	// (D49); chapter 12 needs more kinds and turns it into a type.
-	insideFunction bool
+	// currentFunction is the kind of the innermost function body being walked, or
+	// notInFunction at top level. It started as a bool (D49) and became a type
+	// when chapter 12 added kinds of functions.
+	currentFunction functionKind
 }
 
 // Resolve walks statements and returns the table of depths for the variable uses
@@ -88,9 +100,9 @@ func (r *resolver) resolveStatement(statement ast.Stmt) {
 		// until the function is called, after the name exists.
 		r.declare(node.Name)
 		r.define(node.Name)
-		r.resolveFunction(node)
+		r.resolveFunction(node, plainFunction)
 	case *ast.ReturnStmt:
-		if !r.insideFunction {
+		if r.currentFunction == notInFunction {
 			r.report(node.Keyword, "Can't return from top-level code.")
 		}
 		if node.Value != nil {
@@ -204,12 +216,13 @@ func (r *resolver) resolveLocal(use ast.Expr, name token.Token) {
 // which runs the body only when the function is called, the resolver walks it
 // right away, once.
 //
-// The previous value of insideFunction is put back at the end, not set to false:
-// a function inside a function must leave the outer body still inside a function.
-func (r *resolver) resolveFunction(function *ast.FunctionStmt) {
-	enclosing := r.insideFunction
-	r.insideFunction = true
-	defer func() { r.insideFunction = enclosing }()
+// The previous value of currentFunction is put back at the end, not set to
+// notInFunction: a function inside a function must leave the outer body still
+// inside a function, and of the same kind.
+func (r *resolver) resolveFunction(function *ast.FunctionStmt, kind functionKind) {
+	enclosing := r.currentFunction
+	r.currentFunction = kind
+	defer func() { r.currentFunction = enclosing }()
 
 	r.beginScope()
 	for _, parameter := range function.Params {
