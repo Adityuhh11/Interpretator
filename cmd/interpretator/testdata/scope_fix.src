@@ -1,0 +1,32 @@
+// The book's example: showA is written before the block's own "a", so both
+// calls print the global one. Before the resolver the second call printed "block".
+var a = "global";
+{
+  fun showA() {
+    print a;
+  }
+
+  showA();
+  var a = "block";
+  showA();
+}
+
+// A closure keeps the variables it was written next to.
+fun makeGreeter(greeting) {
+  fun greet(name) {
+    print greeting + ", " + name;
+  }
+  return greet;
+}
+
+var hello = makeGreeter("hello");
+hello("Adi");
+
+// An assignment goes to the variable the name was resolved to: a global here.
+var count = 0;
+fun bump() {
+  count = count + 1;
+}
+bump();
+bump();
+print count;

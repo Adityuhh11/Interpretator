@@ -1,0 +1,349 @@
+package resolver_test
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"testing"
+
+	"github.com/Adityuhh11/Interpretator/ast"
+	"github.com/Adityuhh11/Interpretator/parser"
+	"github.com/Adityuhh11/Interpretator/resolver"
+	"github.com/Adityuhh11/Interpretator/scanner"
+	"github.com/Adityuhh11/Interpretator/token"
+)
+
+// The resolver tests are sociable like the parser and interpreter tests (D15): a
+// source string goes through the real scanner and parser, then Resolve runs on
+// the tree. Nothing is faked.
+
+func parseProgram(t *testing.T, source string) []ast.Stmt {
+	t.Helper()
+	tokens, err := scanner.Scan(source)
+	if err != nil {
+		t.Fatalf("Scan(%q) failed: %v", source, err)
+	}
+	statements, err := parser.Parse(tokens)
+	if err != nil {
+		t.Fatalf("Parse(%q) failed: %v", source, err)
+	}
+	return statements
+}
+
+// resolveDepths resolves source and returns the table in a form a test can write
+// down: each recorded variable use as "line:column" of its name, mapped to its
+// depth. The table itself is keyed by node pointers, which a test cannot write
+// out (D50). A use that is not in the result refers to a global.
+func resolveDepths(t *testing.T, source string) map[string]int {
+	t.Helper()
+	locals, err := resolver.Resolve(parseProgram(t, source))
+	if err != nil {
+		t.Fatalf("Resolve(%q) failed: %v", source, err)
+	}
+	depths := make(map[string]int)
+	for expression, depth := range locals {
+		var name token.Token
+		switch node := expression.(type) {
+		case *ast.Variable:
+			name = node.Name
+		case *ast.Assign:
+			name = node.Name
+		default:
+			t.Fatalf("Resolve(%q) recorded a %T, want a variable use or an assignment", source, expression)
+		}
+		depths[fmt.Sprintf("%d:%d", name.Line, name.Column)] = depth
+	}
+	return depths
+}
+
+type depthCase struct {
+	name   string
+	source string
+	want   map[string]int
+}
+
+func assertDepths(t *testing.T, tests []depthCase) {
+	t.Helper()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := resolveDepths(t, tt.source)
+			if !maps.Equal(got, tt.want) {
+				t.Errorf("Resolve(%q) depths = %v, want %v", tt.source, got, tt.want)
+			}
+		})
+	}
+}
+
+// Exercise 11.3. The depth is the number of scopes between the use and the
+// declaration it refers to: 0 is the same scope, 1 the one around it, and so on.
+// The key is where the variable use is written. Globals are not recorded.
+func TestResolveVariableDepth(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{name: "given a global used at top level, records nothing", source: "var a; a;", want: map[string]int{}},
+		{name: "given a global used in a block, records nothing", source: "var a; { a; }", want: map[string]int{}},
+		{name: "given a name declared nowhere, records nothing", source: "{ a; }", want: map[string]int{}},
+		{name: "given a local used in its own scope, depth is 0", source: "{ var a; a; }", want: map[string]int{"1:10": 0}},
+		{name: "given a local used one block deeper, depth is 1", source: "{ var a; { a; } }", want: map[string]int{"1:12": 1}},
+		{name: "given a local used two blocks deeper, depth is 2", source: "{ var a; { { a; } } }", want: map[string]int{"1:14": 2}},
+		{name: "given an inner variable with the same name, the use refers to the inner one", source: "{ var a; { var a; a; } }", want: map[string]int{"1:19": 0}},
+		{name: "given a use after an inner block ended, the inner scope is gone", source: "{ var a; { var b; } a; }", want: map[string]int{"1:21": 0}},
+		{name: "given a use before the declaration in an outer block, refers to the global", source: "{ { a; } var a; }", want: map[string]int{}},
+		{name: "given two uses, records each one at its own position", source: "{ var a; a; a; }", want: map[string]int{"1:10": 0, "1:13": 0}},
+		{name: "given an initializer that reads an outer local, depth counts from the inner scope", source: "{ var a; { var b = a; } }", want: map[string]int{"1:20": 1}},
+	})
+}
+
+// Exercise 11.3. The walk has to reach a variable use wherever the grammar allows
+// one, or its depth is silently missing and the interpreter would look it up as a
+// global. Each case has the use in a different kind of node.
+func TestResolveReachesVariableUseInEveryNodeKind(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{name: "given a use in an expression statement, is recorded", source: "{ var a; a; }", want: map[string]int{"1:10": 0}},
+		{name: "given a use in a print, is recorded", source: "{ var a; print a; }", want: map[string]int{"1:16": 0}},
+		{name: "given a use in a var initializer, is recorded", source: "{ var a; var b = a; }", want: map[string]int{"1:18": 0}},
+		{name: "given a use in an if condition, is recorded", source: "{ var a; if (a) 1; }", want: map[string]int{"1:14": 0}},
+		{name: "given a use in an else branch, is recorded", source: "{ var a; if (true) 1; else a; }", want: map[string]int{"1:28": 0}},
+		{name: "given a use in a while body, is recorded", source: "{ var a; while (true) a; }", want: map[string]int{"1:23": 0}},
+		{name: "given a use in a binary operand, is recorded", source: "{ var a; 1 + a; }", want: map[string]int{"1:14": 0}},
+		{name: "given a use in a unary operand, is recorded", source: "{ var a; -a; }", want: map[string]int{"1:11": 0}},
+		{name: "given a use in a grouping, is recorded", source: "{ var a; (a); }", want: map[string]int{"1:11": 0}},
+		{name: "given a use in a logical operand, is recorded", source: "{ var a; true and a; }", want: map[string]int{"1:19": 0}},
+		{name: "given a use as a callee, is recorded", source: "{ var f; f(); }", want: map[string]int{"1:10": 0}},
+		{name: "given a use as a call argument, is recorded", source: "{ var a; f(a); }", want: map[string]int{"1:12": 0}},
+	})
+}
+
+// Exercise 11.4. An assignment refers to a variable just like a read does, so it
+// gets a depth too, keyed by the position of the name being assigned. The value
+// on the right is walked as well: a read inside it needs its own depth.
+func TestResolveAssignmentDepth(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{name: "given an assignment to a local in its own scope, depth is 0", source: "{ var a; a = 1; }", want: map[string]int{"1:10": 0}},
+		{name: "given an assignment to a local one block deeper, depth is 1", source: "{ var a; { a = 1; } }", want: map[string]int{"1:12": 1}},
+		{name: "given an assignment to a global, records nothing", source: "var a; { a = 1; }", want: map[string]int{}},
+		{name: "given a value that reads a local, records both the target and the read", source: "{ var a; var b; b = a; }", want: map[string]int{"1:17": 0, "1:21": 0}},
+		{name: "given a value read from an outer scope, depth counts from where it is written", source: "{ var a; { var b; b = a; } }", want: map[string]int{"1:19": 0, "1:23": 1}},
+		{name: "given a chain of assignments, records each target", source: "{ var a; var b; a = b = 1; }", want: map[string]int{"1:17": 0, "1:21": 0}},
+	})
+}
+
+// Exercise 11.5. A function body is one scope that holds the parameters and the
+// body's own variables, the same scope the interpreter makes for each call. The
+// function's name belongs to the scope around the declaration.
+func TestResolveFunctionDepth(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{name: "given a parameter read in the body, depth is 0", source: "fun f(a) { a; }", want: map[string]int{"1:12": 0}},
+		{name: "given a local of the body read in the body, depth is 0", source: "fun f() { var a; a; }", want: map[string]int{"1:18": 0}},
+		{name: "given a parameter read in a block of the body, depth is 1", source: "fun f(a) { { a; } }", want: map[string]int{"1:14": 1}},
+		{name: "given a local of the enclosing block read in the body, depth counts the function scope", source: "{ var a; fun f() { a; } }", want: map[string]int{"1:20": 1}},
+		{name: "given a parameter with the name of an outer local, the use refers to the parameter", source: "{ var a; { fun f(a) { a; } } }", want: map[string]int{"1:23": 0}},
+		{name: "given a local function that calls itself, finds its own name one scope out", source: "{ fun f() { f(); } }", want: map[string]int{"1:13": 1}},
+		{name: "given a use in a return value, is recorded", source: "{ var a; fun f() { return a; } }", want: map[string]int{"1:27": 1}},
+		{name: "given a global read in a global function, records nothing", source: "var a; fun f() { a; }", want: map[string]int{}},
+		{name: "given a parameter name used after the function, refers to the global", source: "fun f(a) {} { a; }", want: map[string]int{}},
+	})
+}
+
+// Exercise 11.5. The book's bug, and the reason for this chapter. showA is written
+// before the block's "var a", so its "a" is the global one, however many times it
+// runs. The resolver decides that from the text: "a" inside showA is not recorded
+// (global), and the two calls of showA are local uses at depth 0.
+func TestResolveFunctionIgnoresVariableDeclaredAfterIt(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{
+			name:   "given a variable declared after the function in the same block, the function's use stays global",
+			source: `var a = "global"; { fun showA() { print a; } showA(); var a = "block"; showA(); }`,
+			want:   map[string]int{"1:46": 0, "1:72": 0},
+		},
+	})
+}
+
+// resolveErrorText resolves source and returns the text of the error, or "" when
+// there is none.
+func resolveErrorText(t *testing.T, source string) string {
+	t.Helper()
+	_, err := resolver.Resolve(parseProgram(t, source))
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+type errorCase struct {
+	name      string
+	source    string
+	wantError string
+}
+
+func assertErrors(t *testing.T, tests []errorCase) {
+	t.Helper()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := resolveErrorText(t, tt.source); got != tt.wantError {
+				t.Errorf("Resolve(%q) error = %q, want %q", tt.source, got, tt.wantError)
+			}
+		})
+	}
+}
+
+// Exercise 11.6. A local variable is declared first and defined after its
+// initializer was walked, so reading it inside its own initializer is caught
+// while the program is still only text. Globals are exempt: they are not tracked,
+// and "var a = a;" at top level is left to fail or succeed at run time.
+func TestResolveReadOfLocalInItsOwnInitializer(t *testing.T) {
+	const message = "Can't read local variable in its own initializer."
+	assertErrors(t, []errorCase{
+		{name: "given a local read in its own initializer, reports it at the name", source: "{ var a = a; }", wantError: "1:11 Error at 'a': " + message},
+		{name: "given the read inside a larger expression, still reports it", source: "{ var a = a + 1; }", wantError: "1:11 Error at 'a': " + message},
+		{name: "given the read as a call argument, still reports it", source: "{ var a = f(a); }", wantError: "1:13 Error at 'a': " + message},
+		{name: "given an outer variable with the same name, still reports it", source: "var a = 1; { var a = a; }", wantError: "1:22 Error at 'a': " + message},
+		{name: "given two such declarations, reports both and keeps walking", source: "{ var a = a; var b = b; }", wantError: "1:11 Error at 'a': " + message + "\n1:22 Error at 'b': " + message},
+		{name: "given a global read in its own initializer, is not an error", source: "var a = a;", wantError: ""},
+		{name: "given a local initialized from another local, is not an error", source: "{ var a = 1; var b = a; }", wantError: ""},
+		{name: "given an inner variable initialized from the outer one, is not an error", source: "{ var a; { var b = a; } }", wantError: ""},
+		{name: "given a local function that calls itself, is not an error", source: "{ fun f() { f(); } }", wantError: ""},
+	})
+}
+
+// Exercise 11.7. Two declarations of one name in the same local scope are almost
+// always a typo, so they are an error, reported at the second name. The scope
+// includes a function's parameters and body together. Globals are exempt: the
+// book allows redeclaring them, so a script can be pasted in twice (D30).
+func TestResolveDuplicateNameInOneScope(t *testing.T) {
+	const message = "Already a variable with this name in this scope."
+	assertErrors(t, []errorCase{
+		{name: "given two vars with one name in a block, reports the second", source: "{ var a; var a; }", wantError: "1:14 Error at 'a': " + message},
+		{name: "given a var and a function with one name in a block, reports the function", source: "{ var f; fun f() {} }", wantError: "1:14 Error at 'f': " + message},
+		{name: "given two local functions with one name, reports the second", source: "{ fun f() {} fun f() {} }", wantError: "1:18 Error at 'f': " + message},
+		{name: "given two parameters with one name, reports the second", source: "fun f(a, a) {}", wantError: "1:10 Error at 'a': " + message},
+		{name: "given a local with a parameter's name, reports the local", source: "fun f(a) { var a; }", wantError: "1:16 Error at 'a': " + message},
+		{name: "given three declarations, reports the second and the third", source: "{ var a; var a; var a; }", wantError: "1:14 Error at 'a': " + message + "\n1:21 Error at 'a': " + message},
+		{name: "given a global declared twice, is not an error", source: "var a; var a;", wantError: ""},
+		{name: "given a global function declared twice, is not an error", source: "fun f() {} fun f() {}", wantError: ""},
+		{name: "given an inner block that reuses a name, is not an error", source: "{ var a; { var a; } }", wantError: ""},
+		{name: "given two sibling blocks that use one name, is not an error", source: "{ { var a; } { var a; } }", wantError: ""},
+		{name: "given two functions with the same parameter name, is not an error", source: "fun f(a) {} fun g(a) {}", wantError: ""},
+		{name: "given a local with the name of a global, is not an error", source: "var a; { var a; }", wantError: ""},
+	})
+}
+
+// Exercise 11.8. A return outside every function has nowhere to return to, so it
+// is caught here, before the program runs, at the "return" keyword. Chapter 10
+// only found it at run time, when the statement was reached. The checks after a
+// function ends show that "inside a function" is put back when the body is left.
+func TestResolveReturnOutsideAFunction(t *testing.T) {
+	const message = "Can't return from top-level code."
+	assertErrors(t, []errorCase{
+		{name: "given a bare return at top level, reports it", source: "return;", wantError: "1:1 Error at 'return': " + message},
+		{name: "given a return with a value at top level, reports it", source: "return 1;", wantError: "1:1 Error at 'return': " + message},
+		{name: "given a return in a top-level block, reports it", source: "{ return; }", wantError: "1:3 Error at 'return': " + message},
+		{name: "given a return in a top-level if, reports it", source: "if (true) return;", wantError: "1:11 Error at 'return': " + message},
+		{name: "given a return in a top-level loop, reports it", source: "while (true) return;", wantError: "1:14 Error at 'return': " + message},
+		{name: "given a return after a function ended, reports it", source: "fun f() {} return;", wantError: "1:12 Error at 'return': " + message},
+		{name: "given two top-level returns, reports both", source: "return; return;", wantError: "1:1 Error at 'return': " + message + "\n1:9 Error at 'return': " + message},
+		{name: "given a return in a function, is not an error", source: "fun f() { return 1; }", wantError: ""},
+		{name: "given a return in a block of a function, is not an error", source: "fun f() { { return; } }", wantError: ""},
+		{name: "given a return in a function inside a block, is not an error", source: "{ fun f() { return; } }", wantError: ""},
+		{name: "given a return after a nested function ended, is still inside the outer one", source: "fun f() { fun g() {} return 1; }", wantError: ""},
+	})
+}
+
+// Found by FuzzInterpret on "{var a=a=0;}" (D53). Assigning to a local inside its
+// own initializer is the same mistake as reading it: the variable does not exist
+// yet, so at run time the assignment would have nothing to change. The book's
+// resolver misses it and its interpreter quietly creates the variable; here it is
+// an error, like the read. A global is left to fail at run time, as in 11.6.
+func TestResolveAssignmentToLocalInItsOwnInitializer(t *testing.T) {
+	const message = "Can't assign to local variable in its own initializer."
+	assertErrors(t, []errorCase{
+		{name: "given an assignment to a local in its own initializer, reports it at the name", source: "{ var a = a = 0; }", wantError: "1:11 Error at 'a': " + message},
+		{name: "given the assignment inside a larger expression, still reports it", source: "{ var a = (a = 1) + 1; }", wantError: "1:12 Error at 'a': " + message},
+		{name: "given the assignment as a call argument, still reports it", source: "{ var a = f(a = 1); }", wantError: "1:13 Error at 'a': " + message},
+		{name: "given an assignment to a global in its own initializer, is not an error", source: "var a = a = 1;", wantError: ""},
+		{name: "given an assignment to another local in the initializer, is not an error", source: "{ var a; var b = a = 1; }", wantError: ""},
+		{name: "given an assignment after the declaration, is not an error", source: "{ var a = 1; a = 2; }", wantError: ""},
+	})
+}
+
+// Exercise 11.2. One program with every kind of statement and expression the
+// parser can make. Resolve has to walk into all of them without failing; whether
+// each variable use gets the right depth is what the tests below check.
+func TestResolveWalksEveryNodeKind(t *testing.T) {
+	const source = `
+var a = 1;
+fun f(p) { return p; }
+{
+  print a;
+  if (a) print -a; else print "no";
+  while (a < 2) a = a + 1;
+  f((a and true) or nil);
+}
+`
+	if _, err := resolver.Resolve(parseProgram(t, source)); err != nil {
+		t.Errorf("Resolve(%q) error = %v, want nil", source, err)
+	}
+}
+
+// Exercise 11.2. A node type the resolver does not know is a bug in our code,
+// never the user's program (ADR-005), so Resolve must fail loudly. The nil
+// expression is a PrintStmt whose expression was never filled in.
+func TestResolvePanicsOnUnknownNode(t *testing.T) {
+	tests := []struct {
+		name       string
+		statements []ast.Stmt
+	}{
+		{name: "given a nil statement, panics", statements: []ast.Stmt{nil}},
+		{name: "given a statement with a nil expression, panics", statements: []ast.Stmt{&ast.PrintStmt{}}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Error("Resolve did not panic")
+				}
+			}()
+
+			_, _ = resolver.Resolve(tt.statements)
+		})
+	}
+}
+
+// Exercise 11.15. Resolve must never panic on any program the parser accepts, and
+// its only possible error is a *resolver.Error. Unlike FuzzInterpret, programs
+// with loops and functions are included: the resolver reads the tree once and
+// never runs it, so it always terminates (D36 does not apply). The seeds cover
+// every node kind, nesting, shadowing and each of the three errors.
+func FuzzResolve(f *testing.F) {
+	seeds := []string{
+		"", "var a = 1; print a;", "{ var a = 1; { print a; } }", "{ var a = a; }", "{ var a; var a; }",
+		"return;", "{ return 1; }", "fun f(a, a) {}", "fun f(a) { var a; }", "fun f() { return f; }",
+		"{ fun f() { f(); } }", "{ fun f() { g(); } fun g() { f(); } }", "fun f(a) { fun g() { return a; } return g; }",
+		"var a = 1; fun f() { a = 2; } f();", "while (true) { var a = 1; a = a + 1; }",
+		"for (var i = 0; i < 3; i = i + 1) { fun g() { print i; } g(); }",
+		"if (true) { var a = 1; } else { var a = 2; } print a;", "print a and b or c;", "f(g(h(1)))(2);",
+		"{ { { { var a; { a = 1; } } } } }", "fun f() { fun g() { fun h() { return h; } } }",
+		"var a = \"global\"; { fun showA() { print a; } showA(); var a = \"block\"; showA(); }",
+		"{ var a = 1; var b = a; var a = b; }", "return; return;", "{var a=a=0;}",
+	}
+	for _, seed := range seeds {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, source string) {
+		tokens, _ := scanner.Scan(source)
+		statements, err := parser.Parse(tokens)
+		if err != nil {
+			return
+		}
+
+		_, err = resolver.Resolve(statements)
+
+		if err == nil {
+			return
+		}
+		if _, isResolutionError := errors.AsType[*resolver.Error](err); !isResolutionError {
+			t.Fatalf("Resolve(%q) error = %v, want nil or *resolver.Error values", source, err)
+		}
+	})
+}

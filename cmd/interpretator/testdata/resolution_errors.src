@@ -1,0 +1,9 @@
+print "never printed";
+{
+  var a = a;
+}
+{
+  var b;
+  var b;
+}
+return;

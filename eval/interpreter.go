@@ -1,9 +1,9 @@
 package eval
 
 import (
-	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"time"
 
 	"github.com/Adityuhh11/Interpretator/ast"
@@ -13,8 +13,15 @@ import (
 // in a buffer instead of the real console, and the environment that holds the
 // variables (D29).
 type Interpreter struct {
-	stdout      io.Writer
+	stdout io.Writer
+	// globals is the outermost environment. A variable use the resolver left out
+	// of its table is a global and is looked up here by name; environment is
+	// where the running code is, which is globals at top level.
+	globals     *Environment
 	environment *Environment
+	// locals is the resolver's table: for each variable use that refers to a
+	// local, how many environments out its variable is (D45, D47).
+	locals map[ast.Expr]int
 	// callDepth is the number of calls that are running right now. It is mutable
 	// state like environment, and for the same reason it lives on the interpreter
 	// (D28): evaluateCall changes it on the way in and back on the way out.
@@ -35,7 +42,7 @@ const maxCallDepth = 1000
 func NewInterpreter(stdout io.Writer, now func() time.Time) *Interpreter {
 	globals := NewEnvironment()
 	globals.Define("clock", newClock(now))
-	return &Interpreter{stdout: stdout, environment: globals}
+	return &Interpreter{stdout: stdout, globals: globals, environment: globals, locals: make(map[ast.Expr]int)}
 }
 
 // newClock is the native behind clock(): the time as seconds since the Unix
@@ -52,17 +59,18 @@ func newClock(now func() time.Time) *NativeFunction {
 // printed before the failure stays printed. The error is a *RuntimeError, or the
 // write error from stdout wrapped with %w (D31).
 //
-// A *returnSignal that reaches this point was not caught by any function, so the
-// program wrote "return" outside one. It becomes a *RuntimeError at the "return"
-// keyword (D40). This is a stand-in: chapter 11's resolver rejects it before the
-// program runs, and this conversion goes away.
-func (i *Interpreter) Interpret(statements []ast.Stmt) error {
-	err := i.executeAll(statements)
-	var stray *returnSignal
-	if errors.As(err, &stray) {
-		return &RuntimeError{Token: stray.keyword, Message: stray.Error()}
-	}
-	return err
+// locals is what resolver.Resolve returned for the same statements (D46). It is
+// added to the depths the interpreter already has instead of replacing them, so a
+// function made by an earlier call still finds its variables when a later call
+// runs it. The keys are node pointers, so two programs never collide. Without
+// it every variable would be looked up as a global.
+//
+// A "return" outside every function is rejected by the resolver, so it never
+// gets here; if a caller skips the resolver, the *returnSignal comes back as the
+// error.
+func (i *Interpreter) Interpret(statements []ast.Stmt, locals map[ast.Expr]int) error {
+	maps.Copy(i.locals, locals)
+	return i.executeAll(statements)
 }
 
 func (i *Interpreter) executeAll(statements []ast.Stmt) error {
@@ -166,7 +174,7 @@ func (i *Interpreter) executeReturn(node *ast.ReturnStmt) error {
 			return err
 		}
 	}
-	return &returnSignal{keyword: node.Keyword, value: value}
+	return &returnSignal{value: value}
 }
 
 func (i *Interpreter) execute(statement ast.Stmt) error {

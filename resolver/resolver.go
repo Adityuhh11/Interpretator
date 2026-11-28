@@ -1,0 +1,232 @@
+// Package resolver is the pass between parsing and running. It reads the syntax
+// tree once, follows the scopes the way the program is written, and works out for
+// every variable use how many scopes up its declaration is. The interpreter then
+// finds the variable by that number instead of searching by name at run time. It
+// changes nothing in the tree: the answer is a separate table (D45, D47).
+package resolver
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/Adityuhh11/Interpretator/ast"
+	"github.com/Adityuhh11/Interpretator/token"
+)
+
+// resolver is the state of one Resolve call. It is created per call, so there is
+// no package-level state.
+type resolver struct {
+	// scopes is a stack with the innermost block scope last. Each scope maps a
+	// variable name to whether its declaration is finished. Only block scopes are
+	// here: a name that is in none of them is taken to be a global, which the
+	// interpreter looks up by name at run time.
+	scopes []map[string]bool
+
+	// locals is the result: for each variable use that refers to a local, the
+	// number of scopes between the use and its declaration. A use that refers to a
+	// global is not in the table (D47).
+	locals map[ast.Expr]int
+
+	// errs are the mistakes found so far. The walk goes on after one, so a single
+	// run reports them all (D48).
+	errs []error
+
+	// insideFunction is true while a function body is being walked. It is a bool
+	// because "return" only needs to know whether there is any function around it
+	// (D49); chapter 12 needs more kinds and turns it into a type.
+	insideFunction bool
+}
+
+// Resolve walks statements and returns the table of depths for the variable uses
+// that refer to locals. It does not run anything: a loop body is visited once and
+// both branches of an if are visited, so it always ends. The error is every
+// *Error found, joined, or nil; the table is only meaningful when there is none.
+func Resolve(statements []ast.Stmt) (map[ast.Expr]int, error) {
+	r := &resolver{locals: make(map[ast.Expr]int)}
+	r.resolveStatements(statements)
+	return r.locals, errors.Join(r.errs...)
+}
+
+func (r *resolver) report(at token.Token, message string) {
+	r.errs = append(r.errs, &Error{Token: at, Message: message})
+}
+
+func (r *resolver) resolveStatements(statements []ast.Stmt) {
+	for _, statement := range statements {
+		r.resolveStatement(statement)
+	}
+}
+
+func (r *resolver) resolveStatement(statement ast.Stmt) {
+	switch node := statement.(type) {
+	case *ast.ExpressionStmt:
+		r.resolveExpression(node.Expression)
+	case *ast.PrintStmt:
+		r.resolveExpression(node.Expression)
+	case *ast.VarStmt:
+		r.declare(node.Name)
+		if node.Initializer != nil {
+			r.resolveExpression(node.Initializer)
+		}
+		r.define(node.Name)
+	case *ast.BlockStmt:
+		r.beginScope()
+		r.resolveStatements(node.Statements)
+		r.endScope()
+	case *ast.IfStmt:
+		r.resolveExpression(node.Condition)
+		r.resolveStatement(node.ThenBranch)
+		if node.ElseBranch != nil {
+			r.resolveStatement(node.ElseBranch)
+		}
+	case *ast.WhileStmt:
+		r.resolveExpression(node.Condition)
+		r.resolveStatement(node.Body)
+	case *ast.FunctionStmt:
+		// The name is defined before the body is walked, so a function can call
+		// itself. That is safe where "var a = a;" is not: the body does not run
+		// until the function is called, after the name exists.
+		r.declare(node.Name)
+		r.define(node.Name)
+		r.resolveFunction(node)
+	case *ast.ReturnStmt:
+		if !r.insideFunction {
+			r.report(node.Keyword, "Can't return from top-level code.")
+		}
+		if node.Value != nil {
+			r.resolveExpression(node.Value)
+		}
+	default:
+		// Only a bug can reach this, never the user's program. See ADR-005.
+		panic(fmt.Sprintf("resolver.resolveStatement: unknown statement %T", statement))
+	}
+}
+
+func (r *resolver) resolveExpression(expression ast.Expr) {
+	switch node := expression.(type) {
+	case *ast.Literal:
+		// Nothing below it to walk into.
+	case *ast.Variable:
+		if r.isBeingDeclared(node.Name) {
+			r.report(node.Name, "Can't read local variable in its own initializer.")
+		}
+		r.resolveLocal(node, node.Name)
+	case *ast.Grouping:
+		r.resolveExpression(node.Expression)
+	case *ast.Unary:
+		r.resolveExpression(node.Right)
+	case *ast.Binary:
+		r.resolveExpression(node.Left)
+		r.resolveExpression(node.Right)
+	case *ast.Logical:
+		// Both sides are visited: the resolver reads the program, it does not run
+		// it, so there is no short circuit here.
+		r.resolveExpression(node.Left)
+		r.resolveExpression(node.Right)
+	case *ast.Assign:
+		// The value first, then the target, so a read inside the value is resolved
+		// before the name it is assigned to.
+		r.resolveExpression(node.Value)
+		if r.isBeingDeclared(node.Name) {
+			r.report(node.Name, "Can't assign to local variable in its own initializer.")
+		}
+		r.resolveLocal(node, node.Name)
+	case *ast.Call:
+		r.resolveExpression(node.Callee)
+		for _, argument := range node.Arguments {
+			r.resolveExpression(argument)
+		}
+	default:
+		// Only a bug can reach this, never the user's program. See ADR-005.
+		panic(fmt.Sprintf("resolver.resolveExpression: unknown expression %T", expression))
+	}
+}
+
+func (r *resolver) beginScope() {
+	r.scopes = append(r.scopes, make(map[string]bool))
+}
+
+func (r *resolver) endScope() {
+	r.scopes = r.scopes[:len(r.scopes)-1]
+}
+
+// declare adds the name to the innermost scope as "not defined yet". There is
+// nothing to do at top level: globals are not tracked, so declaring one twice is
+// allowed. A name that is already in the innermost scope is an error, reported at
+// the second one; the first declaration is replaced and the walk goes on.
+func (r *resolver) declare(name token.Token) {
+	scope := r.innermostScope()
+	if scope == nil {
+		return
+	}
+	if _, found := scope[name.Lexeme]; found {
+		r.report(name, "Already a variable with this name in this scope.")
+	}
+	scope[name.Lexeme] = false
+}
+
+// define marks the name as ready to use, once its initializer has been walked.
+func (r *resolver) define(name token.Token) {
+	scope := r.innermostScope()
+	if scope == nil {
+		return
+	}
+	scope[name.Lexeme] = true
+}
+
+// innermostScope is the scope that new declarations go into, or nil at top level,
+// where globals are not tracked. Reading a name from the nil map finds nothing,
+// which is the right answer there; writing to it would panic, so declare and
+// define check for nil first.
+func (r *resolver) innermostScope() map[string]bool {
+	if len(r.scopes) == 0 {
+		return nil
+	}
+	return r.scopes[len(r.scopes)-1]
+}
+
+// resolveLocal looks for name from the innermost scope outward and records how
+// many scopes it had to step over to find it. If no scope has it the use is left
+// out of the table, which is how a global is told apart from a local.
+func (r *resolver) resolveLocal(use ast.Expr, name token.Token) {
+	for index := len(r.scopes) - 1; index >= 0; index-- {
+		if _, found := r.scopes[index][name.Lexeme]; found {
+			r.locals[use] = len(r.scopes) - 1 - index
+			return
+		}
+	}
+}
+
+// resolveFunction opens one scope for the parameters and the body together, the
+// same single scope the interpreter makes for each call (Function.Call in eval
+// builds it; the two must change together, for example when methods get a scope
+// for "this"). Unlike the interpreter,
+// which runs the body only when the function is called, the resolver walks it
+// right away, once.
+//
+// The previous value of insideFunction is put back at the end, not set to false:
+// a function inside a function must leave the outer body still inside a function.
+func (r *resolver) resolveFunction(function *ast.FunctionStmt) {
+	enclosing := r.insideFunction
+	r.insideFunction = true
+	defer func() { r.insideFunction = enclosing }()
+
+	r.beginScope()
+	for _, parameter := range function.Params {
+		r.declare(parameter)
+		r.define(parameter)
+	}
+	r.resolveStatements(function.Body)
+	r.endScope()
+}
+
+// isBeingDeclared reports whether name is in the innermost scope but not defined
+// yet, which means the use is inside the initializer of that very variable. Only
+// the innermost scope is checked on purpose: a use inside a function body in the
+// initializer is in the function's own, newer scope, and it is legal, because the
+// body runs later, after the variable is defined. Checking every scope would
+// reject that once functions can appear in initializers.
+func (r *resolver) isBeingDeclared(name token.Token) bool {
+	defined, found := r.innermostScope()[name.Lexeme]
+	return found && !defined
+}
