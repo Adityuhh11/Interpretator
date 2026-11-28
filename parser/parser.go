@@ -139,17 +139,31 @@ func (p *Parser) synchronize() {
 	}
 }
 
-// functionDeclaration parses the rest of a function after its "fun" token. The
-// body goes through block, which also reads the closing "}"; the "{" is consumed
-// here first so a missing one gets its own message instead of "Expect
-// expression.". A function is a declaration and not a statement, so "if (a) fun
-// f() {}" is a syntax error, like the same position for var.
+// functionDeclaration parses a function after its "fun" token. A function is a
+// declaration and not a statement, so "if (a) fun f() {}" is a syntax error, like
+// the same position for var. The work is in function, which returns the concrete
+// *ast.FunctionStmt; this wrapper turns a failure into a plain nil Stmt, because
+// a nil *ast.FunctionStmt put into the Stmt interface would not compare equal to
+// nil.
 func (p *Parser) functionDeclaration() (ast.Stmt, error) {
-	name, err := p.consume(token.Identifier, "Expect function name.")
+	function, err := p.function("function")
 	if err != nil {
 		return nil, err
 	}
-	if _, err := p.consume(token.LeftParen, "Expect '(' after function name."); err != nil {
+	return function, nil
+}
+
+// function parses name, parameters and body, the part that a function declaration
+// and a method have in common. kind is "function" or "method" and only goes into
+// the error messages, so each one names what the user was writing. The body goes
+// through block, which also reads the closing "}"; the "{" is consumed here first
+// so a missing one gets its own message instead of "Expect expression.".
+func (p *Parser) function(kind string) (*ast.FunctionStmt, error) {
+	name, err := p.consume(token.Identifier, "Expect "+kind+" name.")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.LeftParen, "Expect '(' after "+kind+" name."); err != nil {
 		return nil, err
 	}
 	params, err := p.parameters()
@@ -159,7 +173,7 @@ func (p *Parser) functionDeclaration() (ast.Stmt, error) {
 	if _, err := p.consume(token.RightParen, "Expect ')' after parameters."); err != nil {
 		return nil, err
 	}
-	if _, err := p.consume(token.LeftBrace, "Expect '{' before function body."); err != nil {
+	if _, err := p.consume(token.LeftBrace, "Expect '{' before "+kind+" body."); err != nil {
 		return nil, err
 	}
 	body, err := p.block()
