@@ -309,6 +309,7 @@ fun f(p) { return p; }
   if (a) print -a; else print "no";
   while (a < 2) a = a + 1;
   f((a and true) or nil);
+  a.field = a.field;
 }
 class C { m(q) { return q; } }
 `
@@ -378,5 +379,30 @@ func FuzzResolve(f *testing.F) {
 		if _, isResolutionError := errors.AsType[*resolver.Error](err); !isResolutionError {
 			t.Fatalf("Resolve(%q) error = %v, want nil or *resolver.Error values", source, err)
 		}
+	})
+}
+
+// Exercise 12.11. A property name is looked up on the object at run time, so it
+// is not a variable use and gets no depth. Only the expressions around it do: the
+// object of a get, and the object and the value of a set.
+func TestResolveProperties(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{name: "given a get on a local, finds the local", source: "{ var a; print a.b; }", want: map[string]int{"1:16": 0}},
+		{name: "given a set on a local from an inner block, finds it one scope out", source: "{ var a; { a.x = 1; } }", want: map[string]int{"1:12": 1}},
+		{name: "given a set, resolves both the object and the value", source: "{ var o; var v = 1; { o.x = v; } }", want: map[string]int{"1:23": 1, "1:29": 1}},
+		{name: "given a property named like a local, does not resolve the name", source: "{ var a; { var b; print a.b.c; } }", want: map[string]int{"1:25": 1}},
+		{name: "given a property named like a local and a global object, records nothing", source: "var a; { var b; print a.b; }", want: map[string]int{}},
+	})
+}
+
+// Exercise 12.11. A get or a set is a place where a local can be read before it
+// exists, so the checks of 11.6 reach into them. A global is left to run time.
+func TestResolvePropertiesInTheirOwnInitializer(t *testing.T) {
+	const message = "Can't read local variable in its own initializer."
+	assertErrors(t, []errorCase{
+		{name: "given a get on a local in its own initializer, reports it at the name", source: "{ var a = a.b; }", wantError: "1:11 Error at 'a': " + message},
+		{name: "given the local as the value of a set in its own initializer, reports it", source: "{ var a = q.x = a; }", wantError: "1:17 Error at 'a': " + message},
+		{name: "given a get on a global in its own initializer, is not an error", source: "var a = a.b;", wantError: ""},
+		{name: "given a get on another local in an initializer, is not an error", source: "{ var a; var b = a.c; }", wantError: ""},
 	})
 }

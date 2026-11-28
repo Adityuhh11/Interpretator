@@ -152,6 +152,15 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 		for _, argument := range node.Arguments {
 			r.resolveExpression(argument)
 		}
+	case *ast.Get:
+		// Only the object is walked. The property name is looked up at run time,
+		// on whatever value the object turns out to be, so there is nothing to
+		// resolve for it.
+		r.resolveExpression(node.Object)
+	case *ast.Set:
+		// Like Assign: the value first, then the place it is stored in.
+		r.resolveExpression(node.Value)
+		r.resolveExpression(node.Object)
 	default:
 		// Only a bug can reach this, never the user's program. See ADR-005.
 		panic(fmt.Sprintf("resolver.resolveExpression: unknown expression %T", expression))
