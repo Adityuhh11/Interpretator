@@ -47,6 +47,10 @@ func (i *Interpreter) Evaluate(expr ast.Expr) (any, error) {
 		return i.evaluateLogical(node)
 	case *ast.Call:
 		return i.evaluateCall(node)
+	case *ast.Get:
+		return i.evaluateGet(node)
+	case *ast.Set:
+		return i.evaluateSet(node)
 	default:
 		// Only a bug can reach this (a nil tree, or a node type without a case
 		// here), never the user's program. Same rule as ast.Print, ADR-005.
@@ -166,6 +170,42 @@ func (i *Interpreter) evaluateCall(node *ast.Call) (any, error) {
 	// Deferred so the count also goes back down when the call fails or returns.
 	defer func() { i.callDepth-- }()
 	return function.Call(i, arguments)
+}
+
+// evaluateGet reads a property. Only an instance has them: a number, a class or
+// a function does not, and the error says so at the property name.
+func (i *Interpreter) evaluateGet(node *ast.Get) (any, error) {
+	object, err := i.Evaluate(node.Object)
+	if err != nil {
+		return nil, err
+	}
+	instance, isInstance := object.(*Instance)
+	if !isInstance {
+		return nil, &RuntimeError{Token: node.Name, Message: "Only instances have properties."}
+	}
+	return instance.get(node.Name)
+}
+
+// evaluateSet stores a value in a field and returns it, so a set can be used
+// inside a larger expression, like an assignment. The order is part of the
+// language, because a program can see it: the object is evaluated first, then it
+// is checked to be an instance, and only then is the value evaluated. A set on
+// something that is not an instance therefore never runs the right-hand side.
+func (i *Interpreter) evaluateSet(node *ast.Set) (any, error) {
+	object, err := i.Evaluate(node.Object)
+	if err != nil {
+		return nil, err
+	}
+	instance, isInstance := object.(*Instance)
+	if !isInstance {
+		return nil, &RuntimeError{Token: node.Name, Message: "Only instances have fields."}
+	}
+	value, err := i.Evaluate(node.Value)
+	if err != nil {
+		return nil, err
+	}
+	instance.set(node.Name.Lexeme, value)
+	return value, nil
 }
 
 // evaluateArguments evaluates the argument expressions from left to right and

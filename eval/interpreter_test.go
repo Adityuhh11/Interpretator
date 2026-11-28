@@ -1223,3 +1223,73 @@ func TestInterpretClassCall(t *testing.T) {
 		{name: "given an instance called like a function, rejects it", source: "class A {} var a = A(); a();", wantError: "1:27 Runtime error at ')': Can only call functions and classes."},
 	})
 }
+
+// Exercise 12.12 and 12.13. Fields live on the instance and can be created by
+// assigning to them: there is no declaration. A get reads one back, and a set is
+// an expression whose value is the value stored.
+func TestInterpretFields(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a field set, a get reads it back", source: "class A {} var a = A(); a.x = 1; print a.x;", wantOutput: "1\n"},
+		{name: "given a set used as an expression, its value is the stored value", source: "class A {} var a = A(); print a.x = 3;", wantOutput: "3\n"},
+		{name: "given a chain of sets, stores the value in both fields", source: "class A {} var a = A(); a.x = a.y = 4; print a.x; print a.y;", wantOutput: "4\n4\n"},
+		{name: "given a field set twice, keeps the later value", source: "class A {} var a = A(); a.x = 1; a.x = 2; print a.x;", wantOutput: "2\n"},
+		{name: "given a field set to nil, the field exists and reads as nil", source: "class A {} var a = A(); a.x = nil; print a.x;", wantOutput: "nil\n"},
+		{name: "given a string in a field, reads the string back", source: `class A {} var a = A(); a.x = "hi"; print a.x;`, wantOutput: "hi\n"},
+		{name: "given a field computed from itself, reads then writes", source: "class A {} var a = A(); a.n = 1; a.n = a.n + 1; print a.n;", wantOutput: "2\n"},
+		{name: "given two instances, each has its own fields", source: "class A {} var a = A(); var b = A(); a.x = 1; b.x = 2; print a.x; print b.x;", wantOutput: "1\n2\n"},
+		{name: "given a copy of an instance, shares the fields because it is the same object", source: "class A {} var a = A(); var b = a; b.x = 5; print a.x;", wantOutput: "5\n"},
+		{name: "given an instance passed to a function, the function can set a field of it", source: "class A {} fun setX(o) { o.x = 7; } var a = A(); setX(a); print a.x;", wantOutput: "7\n"},
+		{name: "given an instance in a field, chains gets and sets through it", source: "class A {} var a = A(); a.next = A(); a.next.v = 2; print a.next.v;", wantOutput: "2\n"},
+		{name: "given a get on the result of a call, reads the field of the returned instance", source: "class A {} fun make() { var a = A(); a.v = 1; return a; } print make().v;", wantOutput: "1\n"},
+		{name: "given a function stored in a field, calls it through the field", source: `class A {} fun hi() { print "hi"; } var a = A(); a.f = hi; a.f();`, wantOutput: "hi\n"},
+		{name: "given a field named like a variable, keeps them apart", source: "var x = 1; class A {} var a = A(); a.x = 2; print x; print a.x;", wantOutput: "1\n2\n"},
+	})
+}
+
+// Exercise 12.12. A get can fail in two ways, both reported at the property name:
+// the object is not an instance, or it has no such field. Only an instance has
+// properties: numbers, nil, strings, functions and classes do not.
+func TestInterpretGetErrors(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a get on a number, reports that only instances have properties", source: "var n = 1; n.x;", wantError: "1:14 Runtime error at 'x': Only instances have properties."},
+		{name: "given a get on nil, reports that only instances have properties", source: "nil.x;", wantError: "1:5 Runtime error at 'x': Only instances have properties."},
+		{name: "given a get on a string, reports that only instances have properties", source: `"s".x;`, wantError: "1:5 Runtime error at 'x': Only instances have properties."},
+		{name: "given a get on a function, reports that only instances have properties", source: "fun f() {} f.x;", wantError: "1:14 Runtime error at 'x': Only instances have properties."},
+		{name: "given a get on a native function, reports that only instances have properties", source: "clock.x;", wantError: "1:7 Runtime error at 'x': Only instances have properties."},
+		{name: "given a get on a class, reports that only instances have properties", source: "class A {} A.x;", wantError: "1:14 Runtime error at 'x': Only instances have properties."},
+		{name: "given a get on a field that holds a number, reports that only instances have properties", source: "class A {} var a = A(); a.n = 1; a.n.x;", wantError: "1:38 Runtime error at 'x': Only instances have properties."},
+		{name: "given a field that was never set, reports it as undefined", source: "class A {} var a = A(); print a.x;", wantError: "1:33 Runtime error at 'x': Undefined property 'x'."},
+		{name: "given a chain with a missing first field, reports the first one", source: "class A {} var a = A(); a.b.c;", wantError: "1:27 Runtime error at 'b': Undefined property 'b'."},
+		{name: "given a field set on one instance, another instance does not have it", source: "class A {} var a = A(); a.x = 1; var b = A(); print b.x;", wantError: "1:55 Runtime error at 'x': Undefined property 'x'."},
+	})
+}
+
+// Exercise 12.13. A set on something that is not an instance fails at the
+// property name, and the order of evaluation is part of the language: the object
+// first, then the check that it is an instance, then the value. So the value of a
+// failed set is never evaluated (no output from say), while for a good set the
+// object is evaluated before the value.
+func TestInterpretSetErrorsAndOrder(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a set on a number, reports that only instances have fields", source: "var n = 1; n.x = 2;", wantError: "1:14 Runtime error at 'x': Only instances have fields."},
+		{name: "given a set on a class, reports that only instances have fields", source: "class A {} A.x = 1;", wantError: "1:14 Runtime error at 'x': Only instances have fields."},
+		{
+			name:       "given a set on a non-instance, does not evaluate the value",
+			source:     `var n = 1; fun say(v) { print v; return v; } n.x = say("value");`,
+			wantOutput: "",
+			wantError:  "1:48 Runtime error at 'x': Only instances have fields.",
+		},
+		{
+			name:       "given a set on an instance, evaluates the object before the value",
+			source:     `class A {} fun obj() { print "object"; return A(); } fun say(v) { print v; return v; } obj().x = say("value");`,
+			wantOutput: "object\nvalue\n",
+		},
+		{name: "given an error in the value, reports it at its own position", source: "class A {} var a = A(); a.x = missing;", wantError: "1:31 Runtime error at 'missing': Undefined variable 'missing'."},
+		{
+			name:       "given an error in the object, does not evaluate the value",
+			source:     "fun say(v) { print v; return v; } missing.x = say(1);",
+			wantOutput: "",
+			wantError:  "1:35 Runtime error at 'missing': Undefined variable 'missing'.",
+		},
+	})
+}
