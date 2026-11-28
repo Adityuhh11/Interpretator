@@ -502,7 +502,8 @@ func (p *Parser) expression() (ast.Expr, error) {
 // assignment parses the left side as an ordinary expression first and only then
 // looks for "=". One token of lookahead cannot tell "a = 1" from "a + 1" at the
 // start, but every valid target is also a valid expression, so the parser reads
-// the target as an expression and turns it into an Assign afterwards.
+// the target as an expression and turns it into an Assign afterwards, or into a
+// Set when the target is a property access.
 func (p *Parser) assignment() (ast.Expr, error) {
 	target, err := p.or()
 	if err != nil {
@@ -518,13 +519,15 @@ func (p *Parser) assignment() (ast.Expr, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Only a plain variable can be assigned to. "(a) = 1" is rejected because the
-	// parentheses stay in the tree as a Grouping.
-	variable, isVariable := target.(*ast.Variable)
-	if !isVariable {
-		return nil, &Error{Token: equals, Message: "Invalid assignment target."}
+	// Only a plain variable or a property can be assigned to. "(a) = 1" is
+	// rejected because the parentheses stay in the tree as a Grouping.
+	switch node := target.(type) {
+	case *ast.Variable:
+		return &ast.Assign{Name: node.Name, Value: value}, nil
+	case *ast.Get:
+		return &ast.Set{Object: node.Object, Name: node.Name, Value: value}, nil
 	}
-	return &ast.Assign{Name: variable.Name, Value: value}, nil
+	return nil, &Error{Token: equals, Message: "Invalid assignment target."}
 }
 
 // or calls and, so and binds tighter. Both build *ast.Logical: it is its own node

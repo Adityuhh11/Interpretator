@@ -988,3 +988,36 @@ func TestParseGetErrors(t *testing.T) {
 		{name: "given a keyword after the dot, reports it because a property name is an identifier", source: "a.nil;", want: "1:3 Error at 'nil': Expect property name after '.'."},
 	})
 }
+
+// Exercise 12.10. An assignment whose target is a property access becomes a set:
+// the left side is read as an ordinary expression first, and a get on it is
+// turned into a set once the "=" is seen. Everything left of the last dot is an
+// ordinary expression, so it can be a call or another get.
+func TestParseSet(t *testing.T) {
+	assertTrees(t, []parseCase{
+		{name: "given a property, an equals sign and a value, builds a set", source: "a.b = 1", want: "(set a b 1)"},
+		{name: "given a variable as value, sets a variable read", source: "a.b = c", want: "(set a b c)"},
+		{name: "given an expression as value, sets the whole expression", source: "a.b = 1 + 2", want: "(set a b (+ 1 2))"},
+		{name: "given two dots, keeps the first get as the object", source: "a.b.c = 1", want: "(set (get a b) c 1)"},
+		{name: "given a call as the object, keeps the call", source: "f().x = 1", want: "(set (call f) x 1)"},
+		{name: "given a method call as the object, keeps it", source: "a.b(1).c = 2", want: "(set (call (get a b) 1) c 2)"},
+		{name: "given a chain of sets, nests to the right", source: "a.b = c.d = 1", want: "(set a b (set c d 1))"},
+		{name: "given a variable assignment as value, nests it", source: "a.b = c = 1", want: "(set a b (= c 1))"},
+		{name: "given a set as the value of a variable assignment, nests it", source: "a = b.c = 1", want: "(= a (set b c 1))"},
+		{name: "given a set inside parentheses, keeps the group", source: "(a.b = 1)", want: "(group (set a b 1))"},
+		{name: "given a double equals sign after a property, builds an equality and not a set", source: "a.b == c", want: "(== (get a b) c)"},
+	})
+}
+
+// Exercise 12.10. Only a plain property can be assigned to, like only a plain
+// variable (D27): the error is the same one, reported at the equals sign.
+func TestParseSetErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given a method call as target, reports invalid target at the equals sign", source: "a.b() = 1;", want: "1:7 Error at '=': Invalid assignment target."},
+		{name: "given a parenthesised property as target, reports invalid target", source: "(a.b) = 1;", want: "1:7 Error at '=': Invalid assignment target."},
+		{name: "given a sum with a property as target, reports invalid target", source: "a.b + 1 = 2;", want: "1:9 Error at '=': Invalid assignment target."},
+		{name: "given a negated property as target, reports invalid target", source: "-a.b = 1;", want: "1:6 Error at '=': Invalid assignment target."},
+		{name: "given a set without a value, reports expected expression at the semicolon", source: "a.b = ;", want: "1:7 Error at ';': Expect expression."},
+		{name: "given a chain with a missing value, reports the missing value", source: "a.b = c.d = ;", want: "1:13 Error at ';': Expect expression."},
+	})
+}
