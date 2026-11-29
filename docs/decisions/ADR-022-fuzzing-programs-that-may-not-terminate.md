@@ -79,3 +79,17 @@ behaviour and end-to-end tests; `FuzzParse` and `FuzzResolve` have class seeds a
 do cover those programs. Three 40-second runs: about 10.9 million executions of
 `FuzzParse`, 8.8 million of `FuzzResolve` and 8.3 million of `FuzzInterpret`, no
 failure.
+
+## Update 2026-11-29 (chapter 13)
+
+Inheritance adds `<` and `super` but no new way to loop: a subclass is a class, and
+`mayNotTerminate` already skips every program with `class` (D64), so `FuzzInterpret`
+keeps its filter (D77). The seeds grew. `FuzzParse` has seeds for the superclass
+clause and for every shape of `super`; `FuzzResolve` has seeds for a class that names
+itself, `super` outside a class, in a class without a superclass, in nested classes
+and in a function inside a method; `FuzzInterpret` has `super` seeds that the
+resolver rejects. Ceiling, as for `this`: the scope that holds `super` is not fuzzed
+at run time, only covered by the behaviour and end-to-end tests. Two 40-second runs:
+about 1.79 million executions of `FuzzParse` and 1.90 million of `FuzzResolve`, no
+failure. The 40-second run of `FuzzInterpret` was not made for this chapter; its
+seeds run with every `go test`.

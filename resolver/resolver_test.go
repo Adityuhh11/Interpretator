@@ -50,8 +50,10 @@ func resolveDepths(t *testing.T, source string) map[string]int {
 			name = node.Name
 		case *ast.This:
 			name = node.Keyword
+		case *ast.Super:
+			name = node.Keyword
 		default:
-			t.Fatalf("Resolve(%q) recorded a %T, want a variable use, an assignment or this", source, expression)
+			t.Fatalf("Resolve(%q) recorded a %T, want a variable use, an assignment, this or super", source, expression)
 		}
 		depths[fmt.Sprintf("%d:%d", name.Line, name.Column)] = depth
 	}
@@ -369,6 +371,12 @@ func FuzzResolve(f *testing.F) {
 		"this;", "fun f() { this; }", "class A { f() { fun g() { return this; } return g; } }",
 		"class A { f() { class B { g() { return this; } } return this; } }", "{ var a = 1; class A { f() { print a; print this; } } }",
 		"var a; a.b = a.c;", "{ var a = a.b; }", "{ var a = q.x = a; }", "class A { f(a, a) {} }", "class A { init() { fun g() { return 1; } } }",
+		"class A {} class B < A {}", "class A < A {}", "{ class A < A {} }", "class A < B {}", "class A < B {} class B < A {}", "{ var A = 1; class B < A {} }",
+		"class A {} class B < A { f() { super.f(); } }", "class A { f() { super.f(); } }", "super.f();", "fun f() { super.f(); }",
+		"class A {} class B < A { init() { super.init(); return; } }", "class A {} class B < A { init() { return 1; } }",
+		"{ class A {} class B < A { f() { fun g() { return super.f; } return g; } } }",
+		"class A {} class B < A { f() { class C { g() { super.g(); } } } }", "class A {} class B < A { f() { class C < A { g() { super.g(); } } super.f(); } }",
+		"{ var a = 1; class A {} class B < A { f() { print a; print this; super.f(); } } }", "class A {} class B < A { f() { return super; } }",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)
@@ -475,5 +483,78 @@ func TestResolveReturnValueInAnInitializer(t *testing.T) {
 		{name: "given a return with a value in a function named init, is not an error", source: "fun init() { return 1; }", wantError: ""},
 		{name: "given a return with a value in a function inside init, is not an error", source: "class A { init() { fun f() { return 1; } } }", wantError: ""},
 		{name: "given a return with a value in a method after init, is not an error", source: "class A { init() { return; } f() { return 1; } }", wantError: ""},
+	})
+}
+
+// Exercise 13.5. The superclass is a variable use like any other, so a local one
+// gets a depth and a global one is left out. It is resolved in the scope where
+// the class is written, before the scope that holds "this", so the depth does not
+// count the class's own scopes.
+func TestResolveSuperclassDepth(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{name: "given a local superclass in the same scope, finds it there", source: "{ class A {} class B < A {} }", want: map[string]int{"1:24": 0}},
+		{name: "given a local superclass one block further out, finds it one scope out", source: "{ class A {} { class B < A {} } }", want: map[string]int{"1:26": 1}},
+		{name: "given a local variable as superclass, resolves it like any variable", source: "{ var A = 1; class B < A {} }", want: map[string]int{"1:24": 0}},
+		{name: "given a global superclass, leaves it out of the table", source: "class A {} class B < A {}", want: map[string]int{}},
+	})
+}
+
+// Exercise 13.5. A class cannot be its own superclass. The check compares the two
+// names and is reported at the superclass, the second one. It is not only a
+// nicety: in a block the resolver has already declared the class name, so it
+// would record depth 0 for the superclass, but at run time that name is not
+// defined yet when the superclass is evaluated, and the lookup by depth would
+// fail. Rejecting it here keeps that from ever reaching the interpreter (D72).
+func TestResolveSuperclassErrors(t *testing.T) {
+	const itself = "A class can't inherit from itself."
+	assertErrors(t, []errorCase{
+		{name: "given a global class that names itself, reports the superclass", source: "class A < A {}", wantError: "1:11 Error at 'A': " + itself},
+		{name: "given a local class that names itself, reports the superclass", source: "{ class A < A {} }", wantError: "1:13 Error at 'A': " + itself},
+		{name: "given a class and a subclass of another name, is not an error", source: "class A {} class B < A {}", wantError: ""},
+		{name: "given a local subclass of another local class, is not an error", source: "{ class A {} class B < A {} }", wantError: ""},
+		{name: "given names that differ only in case, is not an error", source: "class A < a {}", wantError: ""},
+		{name: "given two classes naming each other, is not an error here because the first one fails at run time", source: "class A < B {} class B < A {}", wantError: ""},
+	})
+}
+
+// Exercise 13.9. A subclass has one more scope than a plain class: it holds
+// "super" and sits between the scope around the class and the scope that holds
+// "this". From inside a method body "super" is therefore two scopes out and
+// "this" is still one, and a local around a subclass is three scopes out where a
+// local around a plain class is two. The interpreter builds the same layout, "super"
+// when the class is declared and "this" when a method is bound, and the two have
+// to change together.
+func TestResolveSuperDepth(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{name: "given super in a method body, finds it two scopes out", source: "class A {} class B < A { f() { super.f(); } }", want: map[string]int{"1:32": 2}},
+		{name: "given super in a function inside a method, finds it three scopes out", source: "class A {} class B < A { f() { fun g() { super.f(); } } }", want: map[string]int{"1:42": 3}},
+		{name: "given a local around a subclass, finds it three scopes out, and the local superclass in its own scope", source: "{ var a = 1; class A {} class B < A { f() { print a; } } }", want: map[string]int{"1:35": 0, "1:51": 3}},
+		{name: "given this in a subclass method, still finds it one scope out", source: "class A {} class B < A { f() { print this; } }", want: map[string]int{"1:38": 1}},
+		{name: "given a parameter, super and this, finds each in its own scope", source: "class A {} class B < A { f(p) { print p; super.f(p); print this; } }", want: map[string]int{"1:39": 0, "1:50": 0, "1:42": 2, "1:60": 1}},
+	})
+}
+
+// Exercise 13.9. "super" is a keyword that only means something inside a method of
+// a class that has a superclass: anywhere else there is no scope that holds it,
+// and the interpreter would have nothing to look up. Both mistakes are reported
+// before the program runs, at the keyword, with a message that says which one it
+// is. "Inside a class" and "inside a subclass" are put back when a class ends, so
+// a plain class inside a subclass method has no superclass of its own.
+func TestResolveSuperErrors(t *testing.T) {
+	const outside = "Can't use 'super' outside of a class."
+	const noSuperclass = "Can't use 'super' in a class with no superclass."
+	assertErrors(t, []errorCase{
+		{name: "given super at top level, reports it as outside of a class", source: "super.f();", wantError: "1:1 Error at 'super': " + outside},
+		{name: "given super in a plain function, reports it as outside of a class", source: "fun f() { super.g(); }", wantError: "1:11 Error at 'super': " + outside},
+		{name: "given super after a subclass ended, reports it as outside of a class", source: "class A {} class B < A {} super.f();", wantError: "1:27 Error at 'super': " + outside},
+		{name: "given two uses outside a class, reports both", source: "super.f(); super.g();", wantError: "1:1 Error at 'super': " + outside + "\n1:12 Error at 'super': " + outside},
+		{name: "given super in a class without superclass, reports the missing superclass", source: "class A { f() { super.f(); } }", wantError: "1:17 Error at 'super': " + noSuperclass},
+		{name: "given super in a plain class after a subclass, reports the missing superclass", source: "class A {} class B < A {} class C { f() { super.f(); } }", wantError: "1:43 Error at 'super': " + noSuperclass},
+		{name: "given super in a plain class inside a subclass method, reports the missing superclass", source: "class A {} class B < A { f() { class C { g() { super.g(); } } } }", wantError: "1:48 Error at 'super': " + noSuperclass},
+		{name: "given super in a subclass method, is not an error", source: "class A {} class B < A { f() { super.f(); } }", wantError: ""},
+		{name: "given super in a function inside a subclass method, is not an error", source: "class A {} class B < A { f() { fun g() { super.f(); } } }", wantError: ""},
+		{name: "given super in an initializer of a subclass, is not an error", source: "class A {} class B < A { init() { super.init(); } }", wantError: ""},
+		{name: "given super after an inner plain class ended, is still inside the subclass method", source: "class A {} class B < A { f() { class C {} super.f(); } }", wantError: ""},
+		{name: "given a local subclass, is not an error", source: "{ class A {} class B < A { f() { super.f(); } } }", wantError: ""},
 	})
 }

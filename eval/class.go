@@ -7,22 +7,36 @@ import "github.com/Adityuhh11/Interpretator/ast"
 // (D38, D54): Lox values are compared with == on any, so a class equals only
 // itself, and two declarations of the same name make two different classes.
 //
+// superclass is the class this one inherits from, or nil: there is no root class
+// that every class has above it (D76). It is a *Class, so a chain of superclasses
+// ends at the first class that has nil.
+//
 // methods are the functions declared in the class body, by name. They belong to
 // the class and not to each instance, so a thousand instances share one table;
 // only the fields (see Instance) are per object.
 type Class struct {
-	name    string
-	methods map[string]*Function
+	name       string
+	superclass *Class
+	methods    map[string]*Function
 }
 
-func newClass(name string, methods map[string]*Function) *Class {
-	return &Class{name: name, methods: methods}
+func newClass(name string, superclass *Class, methods map[string]*Function) *Class {
+	return &Class{name: name, superclass: superclass, methods: methods}
 }
 
-// findMethod returns the method called name, if the class declares one.
+// findMethod returns the method called name: the class's own if it declares one,
+// otherwise the one of the nearest superclass that does. Asking itself first is
+// what makes overriding work, and asking up the chain is what makes inheriting
+// work. The chain is as long as the classes written in the program, and it cannot
+// loop: a class only gets a superclass that already existed when it was declared.
 func (c *Class) findMethod(name string) (*Function, bool) {
-	method, found := c.methods[name]
-	return method, found
+	if method, found := c.methods[name]; found {
+		return method, true
+	}
+	if c.superclass != nil {
+		return c.superclass.findMethod(name)
+	}
+	return nil, false
 }
 
 // Arity is the arity of the initializer, because a class call hands its arguments

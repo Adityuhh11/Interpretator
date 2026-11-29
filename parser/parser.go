@@ -141,14 +141,18 @@ func (p *Parser) synchronize() {
 	}
 }
 
-// classDeclaration parses the rest of a class after its "class" token: the name
-// and the methods in braces. Each method goes through function, so it is a
-// function without the "fun" keyword. The loop stops at the "}" and also at the
-// end of the tokens: without the second test a missing "}" would be reported as
-// "Expect method name." at the end, which hides the real mistake, instead of
-// reaching the "Expect '}' after class body." error below.
+// classDeclaration parses the rest of a class after its "class" token: the name,
+// an optional "< Superclass" and the methods in braces. Each method goes through
+// function, so it is a function without the "fun" keyword. The loop stops at the
+// "}" and also at the end of the tokens: without the second test a missing "}"
+// would be reported as "Expect method name." at the end, which hides the real
+// mistake, instead of reaching the "Expect '}' after class body." error below.
 func (p *Parser) classDeclaration() (ast.Stmt, error) {
 	name, err := p.consume(token.Identifier, "Expect class name.")
+	if err != nil {
+		return nil, err
+	}
+	superclass, err := p.superclass()
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +170,23 @@ func (p *Parser) classDeclaration() (ast.Stmt, error) {
 	if _, err := p.consume(token.RightBrace, "Expect '}' after class body."); err != nil {
 		return nil, err
 	}
-	return &ast.ClassStmt{Name: name, Methods: methods}, nil
+	return &ast.ClassStmt{Name: name, Superclass: superclass, Methods: methods}, nil
+}
+
+// superclass parses the optional "< Name" after a class name. Without the "<" it
+// returns nil, which is how the tree says "no superclass". The name is a single
+// identifier, not an expression: a dot or a second "<" after it is left for the
+// "Expect '{' before class body." error. It is stored as a variable so the
+// resolver and the interpreter can read it like one (D66).
+func (p *Parser) superclass() (*ast.Variable, error) {
+	if !p.match(token.Less) {
+		return nil, nil
+	}
+	name, err := p.consume(token.Identifier, "Expect superclass name.")
+	if err != nil {
+		return nil, err
+	}
+	return &ast.Variable{Name: name}, nil
 }
 
 // functionDeclaration parses a function after its "fun" token. A function is a
@@ -714,6 +734,8 @@ func (p *Parser) primary() (ast.Expr, error) {
 		return &ast.Literal{Value: p.previous().Literal}, nil
 	case p.match(token.This):
 		return &ast.This{Keyword: p.previous()}, nil
+	case p.match(token.Super):
+		return p.superExpression()
 	case p.match(token.Identifier):
 		return &ast.Variable{Name: p.previous()}, nil
 	case p.match(token.LeftParen):
@@ -727,4 +749,21 @@ func (p *Parser) primary() (ast.Expr, error) {
 		return &ast.Grouping{Expression: expr}, nil
 	}
 	return nil, &Error{Token: p.peek(), Message: "Expect expression."}
+}
+
+// superExpression parses the rest of "super.name" after its "super" token. The
+// word is only legal in this shape, so a bare "super" is a syntax error here; it
+// is never a value on its own, which is also why it cannot be assigned to. The
+// argument list of super.name() is not read here: the call loop above primary
+// treats the result like any other callee.
+func (p *Parser) superExpression() (ast.Expr, error) {
+	keyword := p.previous()
+	if _, err := p.consume(token.Dot, "Expect '.' after 'super'."); err != nil {
+		return nil, err
+	}
+	method, err := p.consume(token.Identifier, "Expect superclass method name.")
+	if err != nil {
+		return nil, err
+	}
+	return &ast.Super{Keyword: keyword, Method: method}, nil
 }

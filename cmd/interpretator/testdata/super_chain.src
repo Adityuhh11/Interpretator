@@ -1,0 +1,44 @@
+class A {
+  method() {
+    print "A method";
+  }
+}
+
+class B < A {
+  method() {
+    print "B method";
+  }
+
+  test() {
+    super.method();
+  }
+}
+
+class C < B {}
+
+C().test();
+B().test();
+C().method();
+
+class Report {
+  render() {
+    print this.header();
+    print this.body();
+  }
+
+  header() {
+    return "Report";
+  }
+
+  body() {
+    return "nothing";
+  }
+}
+
+class Sales < Report {
+  body() {
+    return "sales up";
+  }
+}
+
+Sales().render();

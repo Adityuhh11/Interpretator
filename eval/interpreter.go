@@ -179,8 +179,10 @@ func (i *Interpreter) executeReturn(node *ast.ReturnStmt) error {
 
 // executeClass binds the class name in the current scope, like a function
 // declaration does, so a class declared in a block belongs to that block. Each
-// method becomes a function that keeps the current environment as its closure,
-// exactly as a "fun" declaration there would.
+// method becomes a function that keeps an environment as its closure, as a "fun"
+// declaration there would: the current one for a plain class, and for a subclass
+// one more environment between that and the methods, which holds "super". The
+// superclass is evaluated first, before anything of the new class exists.
 //
 // The name is defined once, after the class exists. The book defines it as nil
 // first and assigns after, so that methods can name their own class; here a
@@ -188,13 +190,47 @@ func (i *Interpreter) executeReturn(node *ast.ReturnStmt) error {
 // the environment it looks in is held by reference, so one Define is enough
 // (D62, pinned by the "makes an instance of its own class" cases).
 func (i *Interpreter) executeClass(node *ast.ClassStmt) error {
+	superclass, err := i.evaluateSuperclass(node.Superclass)
+	if err != nil {
+		return err
+	}
+	// The methods of a subclass close over one more environment than a plain
+	// class's, between the one where the class is written and the one that bind
+	// makes for "this". It holds "super", and is made once here because the
+	// superclass is fixed by the declaration. It is a local value and i.environment
+	// is not touched: the class name below is defined where the class is written,
+	// not inside this environment. The resolver builds the same scope.
+	closure := i.environment
+	if superclass != nil {
+		closure = NewEnclosedEnvironment(i.environment)
+		closure.Define(ast.SuperName, superclass)
+	}
 	methods := make(map[string]*Function, len(node.Methods))
 	for _, method := range node.Methods {
-		isInitializer := method.Name.Lexeme == ast.InitializerName
-		methods[method.Name.Lexeme] = newFunction(method, i.environment, isInitializer)
+		methods[method.Name.Lexeme] = newFunction(method, closure, method.HasInitializerName())
 	}
-	i.environment.Define(node.Name.Lexeme, newClass(node.Name.Lexeme, methods))
+	i.environment.Define(node.Name.Lexeme, newClass(node.Name.Lexeme, superclass, methods))
 	return nil
+}
+
+// evaluateSuperclass evaluates the name after "<" and checks that it holds a
+// class. It returns nil, with no error, for a class that has no "<" clause. The
+// name is an ordinary variable read, so it can hold any value, and what a
+// variable holds is only known while the program runs: that is why this check is
+// here and not in the resolver. The error is at the superclass name.
+func (i *Interpreter) evaluateSuperclass(node *ast.Variable) (*Class, error) {
+	if node == nil {
+		return nil, nil
+	}
+	value, err := i.Evaluate(node)
+	if err != nil {
+		return nil, err
+	}
+	superclass, isClass := value.(*Class)
+	if !isClass {
+		return nil, &RuntimeError{Token: node.Name, Message: "Superclass must be a class."}
+	}
+	return superclass, nil
 }
 
 func (i *Interpreter) execute(statement ast.Stmt) error {

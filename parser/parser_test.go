@@ -467,6 +467,8 @@ func FuzzParse(f *testing.F) {
 		"class A {}", "class A { f() {} g(a, b) { return a; } }", "class", "class A", "class A {", "class A { f() }", "class A { fun f() {} }",
 		"class A { init(x) { this.x = x; } }", "class A { f() { class B { g() { return this; } } } }", "if (a) class A {}",
 		"a.b;", "a.b.c();", "a().b = 1;", "a.b = c.d = 1;", "a.", "a..b;", "a.1;", "a.b() = 1;", "(a.b) = 1;", "this;", "this.x = this;", "this = 1;",
+		"class A < B {}", "class A < B { f() { super.f(); } }", "class A < A {}", "class A <", "class A < {}", "class A < 1 {}", "class A < B.C {}", "class A < B < C {}", "class A < B",
+		"super;", "super.", "super.f", "super.f();", "super.1;", "super..f;", "super = 1;", "super.f = 1;", "print super;", "-super.f(super.g());", "class A < B { init() { super.init(1)(2).x; } }",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)
@@ -1058,5 +1060,85 @@ func TestParseThisInAMethod(t *testing.T) {
 		{name: "given a print of this, builds a print statement", source: "print this;", want: "(print this)"},
 		{name: "given a method that returns this, keeps it in the method body", source: "class A { me() { return this; } }", want: "(class A (fun me () (return this)))"},
 		{name: "given a method that sets a field of this, keeps the set", source: "class A { f(v) { this.x = v; } }", want: "(class A (fun f (v) (expr (set this x v))))"},
+	})
+}
+
+// Exercise 13.3. The superclass clause is "<" and one name, between the class
+// name and the body. The parser does not judge the name: a class that names
+// itself is the resolver's mistake (13.5), not a syntax error.
+func TestParseSubclass(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given a superclass and an empty body, builds a class with that superclass", source: "class A < B {}", want: "(class A < B)"},
+		{name: "given a superclass and a method, keeps the method after the superclass", source: "class A < B { f() {} }", want: "(class A < B (fun f ()))"},
+		{name: "given a superclass and several methods, keeps them in source order", source: "class A < B { f() {} g() {} }", want: "(class A < B (fun f ()) (fun g ()))"},
+		{name: "given no spaces around the less-than sign, reads the same class", source: "class A<B{}", want: "(class A < B)"},
+		{name: "given a chain of classes, gives each its own superclass", source: "class B < A {} class C < B {}", want: "(class B < A) (class C < B)"},
+		{name: "given a class and a subclass of it, keeps the first without a superclass", source: "class A {} class B < A {}", want: "(class A) (class B < A)"},
+		{name: "given a subclass in a block, nests it in the block", source: "{ class A < B {} }", want: "(block (class A < B))"},
+		{name: "given a subclass in a method, nests it in the method body", source: "class A { f() { class B < C {} } }", want: "(class A (fun f () (class B < C)))"},
+		{name: "given a class that names itself, accepts it because the resolver decides", source: "class A < A {}", want: "(class A < A)"},
+	})
+}
+
+// Exercise 13.3. Each source ends right after the mistake, so exactly one error
+// is reported. The superclass is one plain name, not an expression, so a dot or a
+// second "<" after it is a missing class body.
+func TestParseSubclassErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given nothing after the less-than sign, reports the missing name at end", source: "class A <", want: "1:10 Error at end: Expect superclass name."},
+		{name: "given a number as superclass, reports it", source: "class A < 1 {}", want: "1:11 Error at '1': Expect superclass name."},
+		{name: "given the body right after the less-than sign, reports the brace as the missing name", source: "class A < {}", want: "1:11 Error at '{': Expect superclass name."},
+		{name: "given a keyword as superclass, reports it", source: "class A < this {}", want: "1:11 Error at 'this': Expect superclass name."},
+		{name: "given no body after the superclass, reports the missing brace at end", source: "class A < B", want: "1:12 Error at end: Expect '{' before class body."},
+		{name: "given a property as superclass, reports the dot as a missing class body", source: "class A < B.C {}", want: "1:12 Error at '.': Expect '{' before class body."},
+		{name: "given two superclasses, reports the second less-than sign as a missing class body", source: "class A < B < C {}", want: "1:13 Error at '<': Expect '{' before class body."},
+		{name: "given an unclosed body after the superclass, reports the missing brace at end", source: "class A < B {", want: "1:14 Error at end: Expect '}' after class body."},
+	})
+}
+
+// Exercise 13.4. "super.name" is a primary expression: the word, a dot and a
+// method name. A call is not part of it, so super.f() is a call whose callee is
+// the super, and everything that can follow a primary can follow it.
+func TestParseSuper(t *testing.T) {
+	assertTrees(t, []parseCase{
+		{name: "given super and a method name, builds a super", source: "super.cook", want: "(super cook)"},
+		{name: "given a call of a super method, makes the super the callee", source: "super.cook()", want: "(call (super cook))"},
+		{name: "given arguments, keeps them in the call", source: "super.cook(1, 2)", want: "(call (super cook) 1 2)"},
+		{name: "given a property of a super method, makes the super the object", source: "super.a.b", want: "(get (super a) b)"},
+		{name: "given a property of a call result, nests the call in the get", source: "super.cook().x", want: "(get (call (super cook)) x)"},
+		{name: "given a super call as an argument, nests it in the outer call", source: "super.f(super.g())", want: "(call (super f) (call (super g)))"},
+		{name: "given supers as operands, groups each like any primary", source: "super.a + super.b", want: "(+ (super a) (super b))"},
+		{name: "given a minus before super, applies it to the super", source: "-super.f", want: "(- (super f))"},
+		{name: "given super in a grouping, keeps the group", source: "(super.f)", want: "(group (super f))"},
+	})
+}
+
+// Exercise 13.4. Whether super is allowed at that place is the resolver's
+// business (13.9), so the parser accepts it in a plain class and at top level
+// too. Inside a subclass method it is an ordinary expression in a statement.
+func TestParseSuperInStatements(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given a super stored in a variable, keeps it as the initializer", source: "var m = super.cook;", want: "(var m (super cook))"},
+		{name: "given a print of a super call, builds a print statement", source: "print super.f();", want: "(print (call (super f)))"},
+		{name: "given a super call in a subclass method, keeps it in the body", source: "class A < B { cook() { super.cook(); } }", want: "(class A < B (fun cook () (expr (call (super cook)))))"},
+		{name: "given a return of a super call, keeps it in the return", source: "class A < B { cook() { return super.cook(); } }", want: "(class A < B (fun cook () (return (call (super cook)))))"},
+		{name: "given a super in a class without superclass, accepts it because the resolver decides", source: "class A { f() { super.f(); } }", want: "(class A (fun f () (expr (call (super f)))))"},
+		{name: "given a super at top level, accepts it because the resolver decides", source: "super.f();", want: "(expr (call (super f)))"},
+	})
+}
+
+// Exercise 13.4. Each source ends right after the mistake, so exactly one error
+// is reported. "super" is a keyword that is only legal as "super.name", so a bare
+// super, an assignment to it and a missing method name are all syntax errors.
+func TestParseSuperErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given a bare super at end, reports the missing dot at end", source: "super", want: "1:6 Error at end: Expect '.' after 'super'."},
+		{name: "given a bare super in an expression statement, reports the semicolon", source: "super;", want: "1:6 Error at ';': Expect '.' after 'super'."},
+		{name: "given a print of a bare super, reports the semicolon", source: "print super;", want: "1:12 Error at ';': Expect '.' after 'super'."},
+		{name: "given an assignment to super, reports the equals sign as the missing dot", source: "super = 1;", want: "1:7 Error at '=': Expect '.' after 'super'."},
+		{name: "given a dot and no name, reports the semicolon", source: "super.;", want: "1:7 Error at ';': Expect superclass method name."},
+		{name: "given a number as method name, reports it", source: "super.1;", want: "1:7 Error at '1': Expect superclass method name."},
+		{name: "given two dots, reports the second one", source: "super..f;", want: "1:7 Error at '.': Expect superclass method name."},
+		{name: "given an assignment to a super method, reports invalid target at the equals sign", source: "super.f = 1;", want: "1:9 Error at '=': Invalid assignment target."},
 	})
 }

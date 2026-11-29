@@ -601,3 +601,94 @@ func TestPrintClassStatement(t *testing.T) {
 		})
 	}
 }
+
+// Exercise 13.2. "super.name" prints like "get", but it has no object: the
+// object is always the superclass of the surrounding class, so only the method
+// name is printed. A call of it is an ordinary call whose callee is the super.
+func TestPrintSuper(t *testing.T) {
+	super := &ast.Super{Keyword: operator(token.Super, "super"), Method: identifier("cook")}
+	paren := operator(token.RightParen, ")")
+
+	tests := []struct {
+		name string
+		expr ast.Expr
+		want string
+	}{
+		{
+			name: "given a super, prints the word super and the method name",
+			expr: super,
+			want: "(super cook)",
+		},
+		{
+			name: "given a call of a super method, nests the super as the callee",
+			expr: &ast.Call{Callee: super, Paren: paren},
+			want: "(call (super cook))",
+		},
+		{
+			name: "given a call with arguments, keeps them after the callee",
+			expr: &ast.Call{Callee: super, Paren: paren, Arguments: []ast.Expr{number(1), number(2)}},
+			want: "(call (super cook) 1 2)",
+		},
+		{
+			name: "given a get on a super, prints the super as the object",
+			expr: &ast.Get{Object: super, Name: identifier("flavor")},
+			want: "(get (super cook) flavor)",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ast.Print(tt.expr); got != tt.want {
+				t.Errorf("Print = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// Exercise 13.2. The superclass is printed after a "<", as in the source, so a
+// class with one is told apart from a class without one.
+func TestPrintClassWithSuperclass(t *testing.T) {
+	doughnut := &ast.Variable{Name: identifier("Doughnut")}
+	superCook := &ast.ExpressionStmt{Expression: &ast.Call{
+		Callee: &ast.Super{Keyword: operator(token.Super, "super"), Method: identifier("cook")},
+		Paren:  operator(token.RightParen, ")"),
+	}}
+
+	tests := []struct {
+		name string
+		stmt ast.Stmt
+		want string
+	}{
+		{
+			name: "given a superclass and no methods, prints the name, a less-than sign and the superclass",
+			stmt: &ast.ClassStmt{Name: identifier("BostonCream"), Superclass: doughnut},
+			want: "(class BostonCream < Doughnut)",
+		},
+		{
+			name: "given a superclass and a method, prints the superclass before the methods",
+			stmt: &ast.ClassStmt{
+				Name:       identifier("BostonCream"),
+				Superclass: doughnut,
+				Methods:    []*ast.FunctionStmt{{Name: identifier("cook")}},
+			},
+			want: "(class BostonCream < Doughnut (fun cook ()))",
+		},
+		{
+			name: "given a method that calls super, prints the super call in the body",
+			stmt: &ast.ClassStmt{
+				Name:       identifier("BostonCream"),
+				Superclass: doughnut,
+				Methods:    []*ast.FunctionStmt{{Name: identifier("cook"), Body: []ast.Stmt{superCook}}},
+			},
+			want: "(class BostonCream < Doughnut (fun cook () (expr (call (super cook)))))",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ast.PrintStatement(tt.stmt); got != tt.want {
+				t.Errorf("PrintStatement = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

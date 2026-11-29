@@ -63,3 +63,12 @@ SE_08 — two places that must change together (Divergent Change), made explicit
 comments and one constant; Replace Magic Literal for `ThisName`.
 SE_10 — the commit that had to change two stages at once, and the mutation checks
 that showed both sides are tested.
+
+## Update 2026-11-29 (chapter 13)
+
+A subclass has a second scope outside the scope of `this`, holding `super`
+(ADR-037). `this` is still the scope directly inside it, which `evaluateSuper`
+relies on (`distance - 1`). A local around a subclass is now three scopes out of a
+method instead of two; `this` is still one. `resolveClass` was split into
+`resolveSuperclass` and `resolveMethods` (`228f8cf`), and `resolveMethods` is the
+function that builds the scope of `this`.

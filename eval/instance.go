@@ -36,7 +36,14 @@ func (i *Instance) get(name token.Token) (any, error) {
 	if method, found := i.class.findMethod(name.Lexeme); found {
 		return method.bind(i), nil
 	}
-	return nil, &RuntimeError{Token: name, Message: "Undefined property '" + name.Lexeme + "'."}
+	return nil, undefinedProperty(name)
+}
+
+// undefinedProperty is the error for a property name that nothing has: reading
+// it from an instance, and looking it up with super, both report it the same way,
+// at the name token.
+func undefinedProperty(name token.Token) *RuntimeError {
+	return &RuntimeError{Token: name, Message: "Undefined property '" + name.Lexeme + "'."}
 }
 
 // set stores value in the field called name, creating the field if it is new.

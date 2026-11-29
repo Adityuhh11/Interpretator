@@ -1,0 +1,15 @@
+class Base {
+  greet() {
+    print "hello";
+  }
+}
+
+class Child < Base {
+  greet() {
+    super.greet();
+    super.wave();
+  }
+}
+
+Child().greet();
+print "never";

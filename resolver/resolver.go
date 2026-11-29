@@ -30,15 +30,19 @@ const (
 	initializerFunction
 )
 
-// classKind says whether the resolver is inside a class body, which decides
-// whether "this" means anything. Inheritance in chapter 13 adds a third kind.
+// classKind says whether the resolver is inside a class body, and whether that
+// class has a superclass. That decides whether "this" and "super" mean anything.
 type classKind int
 
 const (
 	// notInClass is everything outside a class declaration.
 	notInClass classKind = iota
-	// inClass is a class body, including the methods and whatever they contain.
+	// inClass is the body of a class without a superclass, including the methods
+	// and whatever they contain.
 	inClass
+	// subclass is the body of a class with a superclass, the only place where
+	// "super" has something to refer to.
+	subclass
 )
 
 // resolver is the state of one Resolve call. It is created per call, so there is
@@ -181,6 +185,16 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 		// a class no scope holds that name, so nothing is recorded and the error
 		// above is the only effect.
 		r.resolveLocal(node, node.Keyword)
+	case *ast.Super:
+		switch r.currentClass {
+		case notInClass:
+			r.report(node.Keyword, "Can't use 'super' outside of a class.")
+		case inClass:
+			r.report(node.Keyword, "Can't use 'super' in a class with no superclass.")
+		}
+		// Like "this", "super" is looked up as a local that the surrounding scopes
+		// hold. When it is an error no scope has it and nothing is recorded.
+		r.resolveLocal(node, node.Keyword)
 	case *ast.Get:
 		// Only the object is walked. The property name is looked up at run time,
 		// on whatever value the object turns out to be, so there is nothing to
@@ -198,7 +212,10 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 
 // resolveClass declares and defines the class name first, so it is a local of
 // the current scope when this is not top level and a method can mention its own
-// class. The methods are walked right away, once each, like any function body.
+// class. The superclass, if there is one, is walked next, in the scope where the
+// class is written. The methods are walked right away, once each, like any
+// function body, inside one scope that holds "this" and, for a subclass, one more
+// outside it that holds "super".
 //
 // The previous value of currentClass is put back at the end, not set to
 // notInClass: a class inside a method must leave the outer method still inside a
@@ -211,15 +228,48 @@ func (r *resolver) resolveClass(class *ast.ClassStmt) {
 	r.declare(class.Name)
 	r.define(class.Name)
 
-	// One scope around all the methods holds "this". It is the scope that
-	// Function.bind makes at run time when a method is read from an instance, and
-	// the two have to stay in step: a method's own scope is its parameters and
-	// body, one scope inside this one.
+	if class.Superclass == nil {
+		r.resolveMethods(class)
+		return
+	}
+
+	r.currentClass = subclass
+	r.resolveSuperclass(class)
+
+	// A subclass has one more scope, outside the one for "this", that holds
+	// "super". The interpreter makes it once, when the class is declared, because
+	// the superclass is a fact about the declaration; "this" is made again each
+	// time a method is read. A class without a superclass has no such scope, which
+	// is why "super" in it is an error.
+	r.beginScope()
+	r.innermostScope()[ast.SuperName] = true
+	r.resolveMethods(class)
+	r.endScope()
+}
+
+// resolveSuperclass walks the name after "<". It is read in the scope where the
+// class is written, before the scopes of the class body, so its depth does not
+// count them. Naming the class itself is an error and not only a style rule: the
+// name is already declared by now, so the lookup would be recorded as a local at
+// depth 0, but at run time the class does not exist yet while its superclass is
+// evaluated.
+func (r *resolver) resolveSuperclass(class *ast.ClassStmt) {
+	if class.Superclass.Name.Lexeme == class.Name.Lexeme {
+		r.report(class.Superclass.Name, "A class can't inherit from itself.")
+	}
+	r.resolveExpression(class.Superclass)
+}
+
+// resolveMethods walks the methods inside the one scope that holds "this". It is
+// the scope that Function.bind makes at run time when a method is read from an
+// instance, and the two have to stay in step: a method's own scope is its
+// parameters and body, one scope inside this one.
+func (r *resolver) resolveMethods(class *ast.ClassStmt) {
 	r.beginScope()
 	r.innermostScope()[ast.ThisName] = true
 	for _, method := range class.Methods {
 		kind := methodFunction
-		if method.Name.Lexeme == ast.InitializerName {
+		if method.HasInitializerName() {
 			kind = initializerFunction
 		}
 		r.resolveFunction(method, kind)

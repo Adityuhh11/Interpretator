@@ -1,0 +1,42 @@
+class Doughnut {
+  cook() {
+    print "Fry until golden brown.";
+  }
+}
+
+class BostonCream < Doughnut {
+  cook() {
+    super.cook();
+    print "Pipe full of custard and coat with chocolate.";
+  }
+}
+
+BostonCream().cook();
+
+class Pastry {
+  init(name) {
+    this.name = name;
+  }
+
+  describe() {
+    print "A " + this.name + ".";
+  }
+}
+
+class Croissant < Pastry {
+  init() {
+    super.init("croissant");
+    this.layers = 27;
+  }
+
+  describe() {
+    super.describe();
+    print this.layers;
+  }
+}
+
+var croissant = Croissant();
+croissant.describe();
+print croissant;
+print Croissant;
+print croissant.name;

@@ -51,6 +51,8 @@ func (i *Interpreter) Evaluate(expr ast.Expr) (any, error) {
 		// "this" is a local variable of the scope bind made, so it is looked up
 		// by the depth the resolver recorded, like any other variable.
 		return i.lookUpVariable(node.Keyword, node)
+	case *ast.Super:
+		return i.evaluateSuper(node)
 	case *ast.Get:
 		return i.evaluateGet(node)
 	case *ast.Set:
@@ -192,6 +194,35 @@ func (i *Interpreter) evaluateGet(node *ast.Get) (any, error) {
 		return nil, &RuntimeError{Token: node.Name, Message: "Only instances have properties."}
 	}
 	return instance.get(node.Name)
+}
+
+// evaluateSuper is "super.name": the method is looked up in the superclass that
+// the class declaration closed over, and bound to the current instance. The
+// lookup starts at that superclass and not at the superclass of the instance's
+// class, which is what lets a method written in B reach A even when the instance
+// is a C (a C that inherits the method from B).
+//
+// The resolver recorded how many scopes up "super" is. "this" is always the scope
+// directly inside it, because a subclass's scope for "super" and the scope bind
+// makes for "this" are built next to each other (resolveClass, executeClass,
+// Function.bind). If the layout ever changes, this distance - 1 is the line to
+// change with it. The depth is trusted like every other (D51): a missing entry
+// reads as depth 0, and GetAt panics when "super" is not there.
+//
+// The two type assertions cannot fail on their own. Only executeClass defines
+// "super", and always with a *Class; only bind defines "this", and always with an
+// *Instance; and "super" and "this" are keywords, so no program can define them
+// itself. A wrong depth is therefore already caught by GetAt's own panic, which
+// names the missing variable and the distance, so there is nothing to add here.
+func (i *Interpreter) evaluateSuper(node *ast.Super) (any, error) {
+	distance := i.locals[node]
+	superclass := i.environment.GetAt(distance, ast.SuperName).(*Class)
+	instance := i.environment.GetAt(distance-1, ast.ThisName).(*Instance)
+	method, found := superclass.findMethod(node.Method.Lexeme)
+	if !found {
+		return nil, undefinedProperty(node.Method)
+	}
+	return method.bind(instance), nil
 }
 
 // evaluateSet stores a value in a field and returns it, so a set can be used
