@@ -25,6 +25,9 @@ const (
 	plainFunction
 	// methodFunction is the body of a method inside a class.
 	methodFunction
+	// initializerFunction is the body of the method called init. It gives back
+	// its instance, so "return" there may not carry a value.
+	initializerFunction
 )
 
 // classKind says whether the resolver is inside a class body, which decides
@@ -125,6 +128,9 @@ func (r *resolver) resolveStatement(statement ast.Stmt) {
 			r.report(node.Keyword, "Can't return from top-level code.")
 		}
 		if node.Value != nil {
+			if r.currentFunction == initializerFunction {
+				r.report(node.Keyword, "Can't return a value from an initializer.")
+			}
 			r.resolveExpression(node.Value)
 		}
 	default:
@@ -212,7 +218,11 @@ func (r *resolver) resolveClass(class *ast.ClassStmt) {
 	r.beginScope()
 	r.innermostScope()["this"] = true
 	for _, method := range class.Methods {
-		r.resolveFunction(method, methodFunction)
+		kind := methodFunction
+		if method.Name.Lexeme == ast.InitializerName {
+			kind = initializerFunction
+		}
+		r.resolveFunction(method, kind)
 	}
 	r.endScope()
 }

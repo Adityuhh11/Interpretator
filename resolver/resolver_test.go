@@ -449,3 +449,25 @@ func TestResolveThisDepth(t *testing.T) {
 		{name: "given a local around the class and this, finds the local two scopes out and this one", source: "{ var a = 1; class A { f() { print a; print this; } } }", want: map[string]int{"1:36": 2, "1:45": 1}},
 	})
 }
+
+// Exercise 12.21. An initializer always gives back its instance, so a "return"
+// with a value in it would be silently thrown away: it is reported before the
+// program runs, at the "return" keyword. A bare "return;" is fine, it is a way to
+// stop early. Only a method called init is an initializer: other methods, plain
+// functions (also one named init) and functions inside an initializer may return
+// values.
+func TestResolveReturnValueInAnInitializer(t *testing.T) {
+	const message = "Can't return a value from an initializer."
+	assertErrors(t, []errorCase{
+		{name: "given a return with a value in init, reports it at the keyword", source: "class A { init() { return 1; } }", wantError: "1:20 Error at 'return': " + message},
+		{name: "given a return with a value in an if inside init, reports it", source: "class A { init() { if (true) return 1; } }", wantError: "1:30 Error at 'return': " + message},
+		{name: "given the init of a class inside a method, reports it", source: "class A { f() { class B { init() { return 1; } } } }", wantError: "1:36 Error at 'return': " + message},
+		{name: "given two returns with a value in init, reports both", source: "class A { init() { return 1; return 2; } }", wantError: "1:20 Error at 'return': " + message + "\n1:30 Error at 'return': " + message},
+		{name: "given a bare return in init, is not an error", source: "class A { init() { return; } }", wantError: ""},
+		{name: "given an init without return, is not an error", source: "class A { init() { print 1; } }", wantError: ""},
+		{name: "given a return with a value in another method, is not an error", source: "class A { f() { return 1; } }", wantError: ""},
+		{name: "given a return with a value in a function named init, is not an error", source: "fun init() { return 1; }", wantError: ""},
+		{name: "given a return with a value in a function inside init, is not an error", source: "class A { init() { fun f() { return 1; } } }", wantError: ""},
+		{name: "given a return with a value in a method after init, is not an error", source: "class A { init() { return; } f() { return 1; } }", wantError: ""},
+	})
+}
