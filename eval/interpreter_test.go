@@ -1534,3 +1534,30 @@ func TestInterpretSuper(t *testing.T) {
 		{name: "given a wrong number of arguments to a super method, reports it at the closing parenthesis", source: "class A { f(a) {} } class B < A { g() { super.f(); } } B().g();", wantError: "1:49 Runtime error at ')': Expected 1 arguments but got 0."},
 	})
 }
+
+// Exercise 13.12. Whole programs that use inheritance the way a user would, through
+// the real scanner, parser, resolver and interpreter. The cases of 13.7 and 13.8
+// each pin one rule; these pin how the rules work together: an initializer chain,
+// the template method pattern, subclasses inside functions and methods (where the
+// scope that holds "super" shifts every depth by one), and a superclass name that
+// stops being a class.
+func TestInterpretInheritancePrograms(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a chain of three initializers that each call super.init, sets every field", source: "class A { init(x) { this.x = x; } } class B < A { init(x, y) { super.init(x); this.y = y; } } class C < B { init(x, y, z) { super.init(x, y); this.z = z; } } var c = C(1, 2, 3); print c.x + c.y + c.z;", wantOutput: "6\n"},
+		{name: "given a template method, the superclass steps run and the subclass step replaces one", source: `class Report { render() { print this.header(); print this.body(); } header() { return "Report"; } body() { return "nothing"; } } class Sales < Report { body() { return "sales up"; } } Sales().render();`, wantOutput: "Report\nsales up\n"},
+		{name: "given a subclass init that sets a field, a method of the superclass reads it", source: "class A { show() { print this.n; } } class B < A { init() { this.n = 7; } } B().show();", wantOutput: "7\n"},
+		{name: "given an init of the superclass that calls an overridden method, the override runs", source: `class A { init() { this.hello(); } hello() { print "A.hello"; } } class B < A { init() { super.init(); } hello() { print "B.hello"; } } B();`, wantOutput: "B.hello\n"},
+		{name: "given a decorating override, wraps the superclass method and keeps its state", source: "class Counter { init() { this.n = 0; } inc() { this.n = this.n + 1; return this.n; } } class Loud < Counter { inc() { var v = super.inc(); print v; return v; } } var l = Loud(); l.inc(); l.inc();", wantOutput: "1\n2\n"},
+		{name: "given two subclasses of one class, their instances do not share fields", source: "class A { init() { this.n = 0; } } class B < A {} class C < A {} var b = B(); var c = C(); b.n = 1; print c.n;", wantOutput: "0\n"},
+		{name: "given a method that makes an instance of its own subclass, finds the class (global)", source: "class A {} class B < A { make() { return B(); } } print B().make();", wantOutput: "B instance\n"},
+		{name: "given a method that makes an instance of its own subclass, finds the class (local)", source: "{ class A {} class B < A { make() { return B(); } } print B().make(); }", wantOutput: "B instance\n"},
+		{name: "given a superclass variable that is assigned something else later, the subclass keeps the class", source: `class A { f() { print "A"; } } class B < A {} A = nil; B().f();`, wantOutput: "A\n"},
+		{name: "given a subclass declared inside a method of a subclass, super in it is the inner superclass", source: `class A { f() { print "A"; } } class B < A { make() { class C < A { f() { super.f(); print "C"; } } return C(); } } B().make().f();`, wantOutput: "A\nC\n"},
+		{name: "given classes in a function, methods read a parameter of the function", source: "fun make(x) { class A { f() { return x; } } class B < A { g() { return x; } } return B(); } var b = make(5); print b.f(); print b.g();", wantOutput: "5\n5\n"},
+		{name: "given super in a function's local subclass, reads the parameter and calls up", source: "fun make(x) { class A { f() { return x; } } class B < A { f() { return super.f() + 1; } } return B(); } print make(5).f();", wantOutput: "6\n"},
+		{name: "given an error inside a superclass method reached through super, reports it at its own position", source: "class A { f() { return -nil; } } class B < A { f() { return super.f(); } } B().f();", wantError: "1:24 Runtime error at '-': Operand must be a number."},
+		{name: "given a method that reaches itself through super and this for ever, stops with a stack overflow", source: "class A { f() { return this.f(); } } class B < A { f() { return super.f(); } } B().f();", wantError: "1:31 Runtime error at ')': Stack overflow."},
+		{name: "given a local that shadows the superclass name, rejects it as not a class", source: "class A {} { var A = 1; class B < A {} }", wantError: "1:35 Runtime error at 'A': Superclass must be a class."},
+		{name: "given a superclass name assigned a non-class before the subclass, rejects it", source: "class A {} A = 1; class B < A {}", wantError: "1:29 Runtime error at 'A': Superclass must be a class."},
+	})
+}
