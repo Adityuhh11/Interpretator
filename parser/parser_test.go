@@ -467,6 +467,8 @@ func FuzzParse(f *testing.F) {
 		"class A {}", "class A { f() {} g(a, b) { return a; } }", "class", "class A", "class A {", "class A { f() }", "class A { fun f() {} }",
 		"class A { init(x) { this.x = x; } }", "class A { f() { class B { g() { return this; } } } }", "if (a) class A {}",
 		"a.b;", "a.b.c();", "a().b = 1;", "a.b = c.d = 1;", "a.", "a..b;", "a.1;", "a.b() = 1;", "(a.b) = 1;", "this;", "this.x = this;", "this = 1;",
+		"class A < B {}", "class A < B { f() { super.f(); } }", "class A < A {}", "class A <", "class A < {}", "class A < 1 {}", "class A < B.C {}", "class A < B < C {}", "class A < B",
+		"super;", "super.", "super.f", "super.f();", "super.1;", "super..f;", "super = 1;", "super.f = 1;", "print super;", "-super.f(super.g());", "class A < B { init() { super.init(1)(2).x; } }",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)

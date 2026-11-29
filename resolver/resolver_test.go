@@ -371,6 +371,12 @@ func FuzzResolve(f *testing.F) {
 		"this;", "fun f() { this; }", "class A { f() { fun g() { return this; } return g; } }",
 		"class A { f() { class B { g() { return this; } } return this; } }", "{ var a = 1; class A { f() { print a; print this; } } }",
 		"var a; a.b = a.c;", "{ var a = a.b; }", "{ var a = q.x = a; }", "class A { f(a, a) {} }", "class A { init() { fun g() { return 1; } } }",
+		"class A {} class B < A {}", "class A < A {}", "{ class A < A {} }", "class A < B {}", "class A < B {} class B < A {}", "{ var A = 1; class B < A {} }",
+		"class A {} class B < A { f() { super.f(); } }", "class A { f() { super.f(); } }", "super.f();", "fun f() { super.f(); }",
+		"class A {} class B < A { init() { super.init(); return; } }", "class A {} class B < A { init() { return 1; } }",
+		"{ class A {} class B < A { f() { fun g() { return super.f; } return g; } } }",
+		"class A {} class B < A { f() { class C { g() { super.g(); } } } }", "class A {} class B < A { f() { class C < A { g() { super.g(); } } super.f(); } }",
+		"{ var a = 1; class A {} class B < A { f() { print a; print this; super.f(); } } }", "class A {} class B < A { f() { return super; } }",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)

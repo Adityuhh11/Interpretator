@@ -427,7 +427,7 @@ func mayNotTerminate(tokens []token.Token) bool {
 // call clock or something that is not callable, and read or set properties on
 // values that are never instances, so it always stops. Ceiling: function, loop
 // and class execution never sees random input, so the depth agreement for
-// function scopes and for the scope that holds this is not fuzzed here;
+// function scopes and for the scopes that hold this and super is not fuzzed here;
 // FuzzResolve covers the resolver on such programs and the behaviour tests cover
 // the interpreter. A step budget in the Interpreter would change that.
 func FuzzInterpret(f *testing.F) {
@@ -450,6 +450,7 @@ func FuzzInterpret(f *testing.F) {
 		"{ var a; var a; }", "{ var a = 1; { { a = 2; print a; } } }", "var a = 1; { a = 2; } print a;",
 		"{var a=a=0;}", "{ var a = 1; { var b = a; print b; } print b; }", "{ var a = 1; if (a) { var a = 2; print a; } print a; }",
 		"nil.x;", "nil.x = 1;", "var a = 1; a.b;", "print clock.x;", "clock.x = 1;", "this;", "a.b = c;", "var n; n.x = n.y;",
+		"super;", "super.f();", "print super.x;", "{ super.f(); }", "if (true) super.f();",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)
