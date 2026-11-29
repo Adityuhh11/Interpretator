@@ -40,7 +40,7 @@ func (i *Interpreter) Evaluate(expr ast.Expr) (any, error) {
 	case *ast.Binary:
 		return i.evaluateBinary(node)
 	case *ast.Variable:
-		return i.lookUpVariable(node)
+		return i.lookUpVariable(node.Name, node)
 	case *ast.Assign:
 		return i.evaluateAssign(node)
 	case *ast.Logical:
@@ -92,11 +92,15 @@ func (i *Interpreter) evaluateAssign(node *ast.Assign) (any, error) {
 // environments out from the current one, or in the globals when the resolver
 // recorded nothing. Only the global lookup can fail for the user, because a global
 // may not exist (yet); a local always does, which is why GetAt has no error.
-func (i *Interpreter) lookUpVariable(node *ast.Variable) (any, error) {
-	if distance, local := i.locals[node]; local {
-		return i.environment.GetAt(distance, node.Name.Lexeme), nil
+//
+// It takes the name and the expression separately because the resolver's table is
+// keyed by the expression node, and more than one kind of node is looked up by a
+// name: a variable, and "this".
+func (i *Interpreter) lookUpVariable(name token.Token, expr ast.Expr) (any, error) {
+	if distance, local := i.locals[expr]; local {
+		return i.environment.GetAt(distance, name.Lexeme), nil
 	}
-	return i.globals.Get(node.Name)
+	return i.globals.Get(name)
 }
 
 // evaluateLogical is and/or. Unlike evaluateBinary it evaluates the left side
