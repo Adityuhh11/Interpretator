@@ -734,6 +734,8 @@ func (p *Parser) primary() (ast.Expr, error) {
 		return &ast.Literal{Value: p.previous().Literal}, nil
 	case p.match(token.This):
 		return &ast.This{Keyword: p.previous()}, nil
+	case p.match(token.Super):
+		return p.superExpression()
 	case p.match(token.Identifier):
 		return &ast.Variable{Name: p.previous()}, nil
 	case p.match(token.LeftParen):
@@ -747,4 +749,21 @@ func (p *Parser) primary() (ast.Expr, error) {
 		return &ast.Grouping{Expression: expr}, nil
 	}
 	return nil, &Error{Token: p.peek(), Message: "Expect expression."}
+}
+
+// superExpression parses the rest of "super.name" after its "super" token. The
+// word is only legal in this shape, so a bare "super" is a syntax error here; it
+// is never a value on its own, which is also why it cannot be assigned to. The
+// argument list of super.name() is not read here: the call loop above primary
+// treats the result like any other callee.
+func (p *Parser) superExpression() (ast.Expr, error) {
+	keyword := p.previous()
+	if _, err := p.consume(token.Dot, "Expect '.' after 'super'."); err != nil {
+		return nil, err
+	}
+	method, err := p.consume(token.Identifier, "Expect superclass method name.")
+	if err != nil {
+		return nil, err
+	}
+	return &ast.Super{Keyword: keyword, Method: method}, nil
 }
