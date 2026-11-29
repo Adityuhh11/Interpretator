@@ -46,3 +46,12 @@ exception for this. In this project errors are values (ADR-011) and every
 SE_03 — control flow in a tree walker, exceptions versus return values, errors
 as language design. SE_08 — the smallest change that works, with its known smell
 written down.
+
+## Update 2026-11-27 (chapter 11)
+
+The stand-in of D40 is gone. The resolver rejects a `return` outside a function
+before the program runs (ADR-031), so `Interpret` no longer converts a stray
+signal into "Can't return from top-level code." and `returnSignal` no longer keeps
+the `return` token (`f0f51e7`). `returnSignal.Error()` now only says that the
+resolver was skipped, which a caller can cause and the user cannot. The rest of the
+decision stands, and `break` can still use the same mechanism.

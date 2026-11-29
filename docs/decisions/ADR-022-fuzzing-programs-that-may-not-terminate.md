@@ -54,3 +54,14 @@ programs with `fun`. Without `while`, `for` and `fun` a program can only call
 `clock` or something that is not callable, so it always stops. Two 25-second
 runs after the change: about 5.2 million executions of `FuzzInterpret` and 6.9
 million of `FuzzParse`, no failure.
+
+## Update 2026-11-27 (chapter 11)
+
+The resolver always terminates (ADR-029), so it needs no filter: `FuzzResolve`
+runs every program the parser accepts, loops and functions included, and checks
+that the only error is a `*resolver.Error`. `FuzzInterpret` now resolves before it
+interprets and still skips programs with `while`, `for` or `fun`. Ceiling: depths
+inside function scopes are not fuzzed, only covered by the behaviour and
+end-to-end tests. Two 40-second runs: about 3.8 million executions of
+`FuzzResolve` and 4.2 million of `FuzzInterpret`, no failure after the fix of
+`a8ed2e2`.

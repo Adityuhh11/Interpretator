@@ -47,3 +47,11 @@ see the variables around it, and the book's `makeCounter` failed with
 SE_03 — lexical versus dynamic scope, closures, first-class functions. SE_10 — a
 bug fix starts with a failing test; a known limit is pinned by a test so that
 fixing it later is a visible change.
+
+## Update 2026-11-27 (chapter 11)
+
+The known leak is fixed by the resolver (ADR-029). The test that pinned it was
+flipped and renamed `TestInterpretClosureKeepsTheVariableItWasWrittenWith`: the
+two calls now both print `global`. `Interpreter.globals` came back in `d5fa24c`,
+because a variable use the resolver left out of its table is a global. The loop
+variable limit under Consequences is unchanged.
