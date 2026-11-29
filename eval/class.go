@@ -1,5 +1,7 @@
 package eval
 
+import "github.com/Adityuhh11/Interpretator/ast"
+
 // Class is a class declared in the Lox program, the value a "class" statement
 // binds to its name. It is used as a pointer, for the same reason as Function
 // (D38, D54): Lox values are compared with == on any, so a class equals only
@@ -23,16 +25,30 @@ func (c *Class) findMethod(name string) (*Function, bool) {
 	return method, found
 }
 
-// Arity is 0: a class takes no arguments yet. It will take the arguments of its
-// initializer once classes have one.
+// Arity is the arity of the initializer, because a class call hands its arguments
+// to it. A class without an init takes no arguments.
 func (c *Class) Arity() int {
+	if initializer, found := c.findMethod(ast.InitializerName); found {
+		return initializer.Arity()
+	}
 	return 0
 }
 
 // Call makes a new instance of the class. There is no "new" keyword: calling the
 // class is how an object is made, so a class is a Callable like a function.
-func (c *Class) Call(_ *Interpreter, _ []any) (any, error) {
-	return newInstance(c), nil
+// Making an object is two steps, as in the book: the instance is allocated, then
+// the initializer, if there is one, runs on it with the arguments of the call.
+// The initializer is bound first so that "this" in it is the new instance. The
+// result of the call is the instance whatever the initializer does, and an error
+// in the initializer is the error of the call.
+func (c *Class) Call(interpreter *Interpreter, arguments []any) (any, error) {
+	instance := newInstance(c)
+	if initializer, found := c.findMethod(ast.InitializerName); found {
+		if _, err := initializer.bind(instance).Call(interpreter, arguments); err != nil {
+			return nil, err
+		}
+	}
+	return instance, nil
 }
 
 // String is what print shows for a class: its name, so "print Bagel;" gives

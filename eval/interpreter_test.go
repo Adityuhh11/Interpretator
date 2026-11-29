@@ -1344,3 +1344,23 @@ func TestInterpretThis(t *testing.T) {
 		{name: "given a missing property read through this, reports it at the name", source: "class A { f() { return this.missing; } } A().f();", wantError: "1:29 Runtime error at 'missing': Undefined property 'missing'."},
 	})
 }
+
+// Exercise 12.19. Making an object takes two steps: the class call allocates an
+// instance, then runs the method called init on it, with the arguments of the
+// call. The call still gives back the instance, and the class takes as many
+// arguments as init does. A class without init takes none.
+func TestInterpretInitializer(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given an init, calling the class runs it", source: `class A { init() { print "init"; } } A();`, wantOutput: "init\n"},
+		{name: "given an init with parameters, passes the arguments of the call", source: "class A { init(a, b) { print a + b; } } A(1, 2);", wantOutput: "3\n"},
+		{name: "given an init that sets a field, the instance has it", source: "class A { init(n) { this.n = n; } } var a = A(5); print a.n;", wantOutput: "5\n"},
+		{name: "given an init, the call runs it first and still gives back the instance", source: `class A { init() { print "init"; } } print A();`, wantOutput: "init\nA instance\n"},
+		{name: "given two calls, runs init each time", source: `class A { init() { print "init"; } } A(); A();`, wantOutput: "init\ninit\n"},
+		{name: "given an init with an early bare return, stops there", source: "class A { init() { print 1; return; print 2; } } A();", wantOutput: "1\n"},
+		{name: "given an init that reads a local around a local class, finds it", source: `{ var x = "local"; class A { init() { print x; } } A(); }`, wantOutput: "local\n"},
+		{name: "given too few arguments for init, reports the expected and actual count", source: "class A { init(a) {} } A();", wantError: "1:26 Runtime error at ')': Expected 1 arguments but got 0."},
+		{name: "given too many arguments for init, reports the expected and actual count", source: "class A { init(a) {} } A(1, 2);", wantError: "1:30 Runtime error at ')': Expected 1 arguments but got 2."},
+		{name: "given an init that fails, the call fails with its error", source: "class A { init() { print missing; } } A();", wantError: "1:26 Runtime error at 'missing': Undefined variable 'missing'."},
+		{name: "given an init that makes an instance of its own class, stops with a stack overflow", source: "class A { init() { A(); } } A();", wantError: "1:22 Runtime error at ')': Stack overflow."},
+	})
+}

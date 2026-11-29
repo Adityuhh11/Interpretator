@@ -82,6 +82,12 @@ type ClassStmt struct {
 	Methods []*FunctionStmt
 }
 
+// InitializerName is the name of the method that sets up a new instance. A class
+// call runs the method with this name, if there is one, and the resolver gives it
+// its own rules for "return". The name is part of the language, so it is defined
+// once here, next to the node whose methods it names, for both to use.
+const InitializerName = "init"
+
 func (*ExpressionStmt) stmtNode() {}
 func (*PrintStmt) stmtNode()      {}
 func (*VarStmt) stmtNode()        {}
