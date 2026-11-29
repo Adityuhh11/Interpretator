@@ -1386,3 +1386,30 @@ func TestInterpretInitializerGivesBackThis(t *testing.T) {
 		{name: "given a function named init inside an init, it is an ordinary function", source: "class A { init() { fun init() { return 1; } print init(); } } A();", wantOutput: "1\n"},
 	})
 }
+
+// Exercise 12.22. Whole programs that use classes the way a user would, through
+// the real scanner, parser, resolver and interpreter. They pin how the pieces
+// work together: classes and instances are ordinary values (passed, stored,
+// returned, compared by identity), state lives in fields and is reached through
+// this, and methods can recurse, chain and close over this.
+func TestInterpretClassPrograms(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a class passed to a function, the function can call it", source: "fun make(c) { return c(); } class A {} print make(A);", wantOutput: "A instance\n"},
+		{name: "given a class stored in a field, calls it through the field", source: "class A {} class B {} var b = B(); b.k = A; print b.k();", wantOutput: "A instance\n"},
+		{name: "given a class declared in a function and returned, the caller can use it", source: "fun make() { class Local { hi() { print \"hi\"; } } return Local; } make()().hi();", wantOutput: "hi\n"},
+		{name: "given a class that makes an instance of another class in init, keeps it in a field", source: "class A {} class B { init() { this.a = A(); } } print B().a;", wantOutput: "A instance\n"},
+		{name: "given instances of two classes, they are not equal", source: "class A {} class B {} print A() == B();", wantOutput: "false\n"},
+		{name: "given a global class name reused for a variable, the variable replaces it", source: "class A {} var A = 1; print A;", wantOutput: "1\n"},
+		{name: "given a counter class, each instance counts on its own", source: "class Counter { init() { this.n = 0; } inc() { this.n = this.n + 1; return this.n; } } var c = Counter(); print c.inc(); print c.inc(); var d = Counter(); print d.inc();", wantOutput: "1\n2\n1\n"},
+		{name: "given a method that returns a function over this, the function shares the instance state", source: "class A { init() { this.n = 0; } counter() { fun inc() { this.n = this.n + 1; return this.n; } return inc; } } var a = A(); var inc = a.counter(); print inc(); print inc(); print a.n;", wantOutput: "1\n2\n2\n"},
+		{name: "given methods that return this, calls chain", source: "class A { init() { this.n = 0; } add(k) { this.n = this.n + k; return this; } } print A().add(1).add(2).n;", wantOutput: "3\n"},
+		{name: "given an init that calls a method, the method runs on the new instance", source: "class A { init() { this.setup(); } setup() { this.x = 1; } } print A().x;", wantOutput: "1\n"},
+		{name: "given a set as the value of a method, returns the stored value", source: "class A { f() { return this.x = 5; } } print A().f();", wantOutput: "5\n"},
+		{name: "given an instance that holds itself, the field is the same instance", source: "class A {} var a = A(); a.self = a; print a.self.self == a;", wantOutput: "true\n"},
+		{name: "given instances made in a loop, each is a new object", source: "class A {} for (var i = 0; i < 3; i = i + 1) { var a = A(); a.n = i; print a.n; }", wantOutput: "0\n1\n2\n"},
+		{name: "given a recursive method, each call has its own parameters and the same this", source: "class A { fact(n) { if (n <= 1) return 1; return n * this.fact(n - 1); } } print A().fact(5);", wantOutput: "120\n"},
+		{name: "given two methods that call each other through this, they find each other", source: "class A { even(n) { if (n == 0) return true; return this.odd(n - 1); } odd(n) { if (n == 0) return false; return this.even(n - 1); } } print A().even(10);", wantOutput: "true\n"},
+		{name: "given a method that recurses for ever, stops with a stack overflow at the recursive call", source: "class A { f() { return this.f(); } } A().f();", wantError: "1:31 Runtime error at ')': Stack overflow."},
+		{name: "given an error inside a method, reports it at its own position", source: "class A { f() { return -nil; } } A().f();", wantError: "1:24 Runtime error at '-': Operand must be a number."},
+	})
+}
