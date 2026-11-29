@@ -988,3 +988,121 @@
 - Open: stretch challenges 1 and 2 (static methods, getters); review findings: the
   initializer needs `bind`, the nesting depth crash, `interpreter_test.go` size.
   Next: chapter 13, inheritance.
+
+## 2026-11-29 · [decision] Inheritance: superclass, super, errors (D66–D78)
+- A subclass keeps a pointer to its superclass, the superclass is a `*ast.Variable`,
+  method lookup walks the chain, an initializer is inherited like any method, there
+  is no root class: ADR-036 (D66, D68, D75, D76).
+- `super` is bound once per class declaration, in a scope outside the scope of
+  `this`; `executeClass` builds it as a local value and does not swap
+  `i.environment`; `super` looks at methods only: ADR-037 (D67, D69, D70, D71, D73,
+  D74).
+- Errors are static for what the source shows and run time for what a value is:
+  ADR-038 (D72). The check "A class can't inherit from itself." protects `GetAt` from
+  a crash for local classes.
+- D77: `FuzzInterpret` keeps skipping `class`, so no change; ADR-022 updated. D78, no
+  ADR: the challenges go to the quiz, BETA `inner` is stretch only. ADR-030, ADR-033,
+  ADR-034 and ADR-035 got an update note.
+- Deviations from the plan: 13.8 to 13.11 landed in one commit (`d54029e`), because
+  the resolver's scope for `super` and the interpreter's environment must match.
+  The finding about unchecked type assertions was answered with a comment, not with
+  checks: the assertions cannot fail.
+- Concept: SE_03 — inheritance and overriding, subtype polymorphism, dynamic dispatch,
+  lexical `super` against dynamic `this`, errors as language design, the Liskov
+  substitution principle. SE_08 — Mutable Data avoided, Divergent Change. SE_10 —
+  tests first, a golden file that catches the wrong semantics.
+
+## 2026-11-29 · [refactor] Review: Long Function, Duplicate Code, Large Class
+- Smell: Long Function. `resolveClass` tested `Superclass != nil` three times and
+  closed one scope with `defer` and the other by hand. Refactoring: Extract Function,
+  `resolveSuperclass` and `resolveMethods`, both scopes opened and closed the same
+  way. Commits: 7ed8089 (before) → 228f8cf (after).
+- Smell: Duplicate Code. The text "Undefined property 'x'." was built in
+  `Instance.get` and in `evaluateSuper`. Refactoring: Extract Function,
+  `undefinedProperty`. Commits: 228f8cf → 5fd3efc.
+- Smell: Duplicate Code. `== ast.InitializerName` in `executeClass` and in the
+  resolver. Refactoring: Extract Function, `FunctionStmt.HasInitializerName`, with its
+  own test; it checks the name only, because a plain `fun init` is not an initializer.
+  Commits: 5fd3efc → 7cc06b2.
+- Smell: Large Class, in tests. `interpreter_test.go` had 1564 lines. Refactoring:
+  Move Function, the class and inheritance tests to `class_test.go` and the clock,
+  call, function and closure tests to `function_test.go`. Commits: 7cc06b2 → fe06e74 →
+  0ad1e3b. The file has 785 lines now; the number of test functions is the same
+  before and after, 67 and 50 for the two moves.
+- Stale comments fixed in 7ed8089: `executeClass` said every method keeps the current
+  environment, `resolveClass` did not mention the superclass.
+- No test changed except the new one for `HasInitializerName`. Protected by
+  `TestResolveSuper*`, `TestInterpretSuper` and the end-to-end programs; leaving the
+  resolver's `subclass` kind unset made the end-to-end test, `TestInterpretSuper`
+  and `TestInterpretInheritancePrograms` fail.
+- Not done on purpose: a nesting depth limit (a feature with its own decisions, open
+  since chapter 9) and the coupling that an initializer is only valid after `bind`
+  (it needs the instance on `Function`, which comes with static methods).
+- Concept: SE_08 — Extract Function, Beck's third rule, Move Function, one smell and
+  one change per commit.
+
+## 2026-11-29 · [test] Inheritance tests
+- Sociable like D15, same helpers as chapter 12; `resolveDepths` also maps a `super`.
+- Behaviour tables: declaration, superclass errors, inherited methods, inherited
+  initializer, `super` (19 cases, incl. the book's A, B, C case printing "A method"),
+  and `TestInterpretInheritancePrograms` with 16 cases: initializer chains, the
+  template method pattern, subclasses in functions and in methods, a superclass name
+  assigned something else. It passed on the first run because it pins behaviour that
+  already worked.
+- End to end: `inheritance`, `super_chain`, `inheritance_runtime_errors` (exit 70),
+  `superclass_not_a_class` (exit 70) and `inheritance_resolution_errors` (exit 65).
+  Output, positions and exit codes were written by hand before the binary ran, and
+  matched.
+- Fuzz: seeds for `<` and `super` in `FuzzParse`, `FuzzResolve` and `FuzzInterpret`.
+  40-second runs: about 1.79 million executions of `FuzzParse` and 1.90 million of
+  `FuzzResolve`, no failure; `FuzzInterpret` was not run for 40 seconds.
+- Mutation checks, each caught: the name comparison for self-inheritance (10
+  subtests), the superclass left unresolved (3), the superclass asked before the
+  class (4 cases), `this` at `distance` instead of `distance - 1` (panic), the
+  superclass of the instance's class instead of the declared one (the book's example,
+  the three-level chain, the skipped override, and the golden file shows `B method`),
+  a missing `endScope` for the scope of `super` (panic for a local subclass), a
+  fields map shared by all instances (the case about two subclasses).
+- A test of mine was wrong, not the code: the depth table for a local subclass left
+  out the superclass's own entry, because `resolveDepths` lists every use. Fixed in the
+  test.
+- Test doubles: none new. `bytes.Buffer` is still the fake for stdout.
+- Concept: SE_10 — mutation checks as a measure of a test, expected output written
+  before the run, tests that pin existing behaviour.
+
+## 2026-11-29 · [learned] Go details and limits (chapter 13)
+- `defer` runs last in, first out. A `defer r.endScope()` for the scope of `super`
+  worked because the scope of `this` was closed by hand before it, but the mix was
+  hard to read; both scopes are now opened and closed explicitly in the same shape.
+- A pointer field typed `*ast.Variable` stays a plain nil when there is no
+  superclass, with no typed-nil trap, unlike a field typed as the interface.
+- Go has no inheritance. The tools are struct embedding (composition) and interfaces;
+  the Lox object model here is built on `*Class` values that point at each other.
+- A type assertion `x.(*Class)` without the second result panics when it fails; it is
+  acceptable only where the value cannot be anything else (here the name `super` is a
+  keyword that only `executeClass` defines).
+- Recursion in Go is cheap: a chain of one million classes was walked by the
+  recursive `findMethod` in 1.2 seconds.
+- Known limits, not fixed: a nesting depth of about two million still ends in a fatal
+  Go stack overflow; `class A {} { class A < A {} }` is rejected by name although it
+  could be read as the outer `A`; an override that changes the arity is accepted and
+  fails at the call; `super.name` never finds a field; two classes that name each other
+  fail at run time as an undefined variable; each method read allocates; an
+  initializer is only valid after `bind`.
+
+## 2026-11-29 · [session] Chapter 13, exercises 13.1–13.14, review and refactors
+- Done: superclass clause and `super.name` in the parser and printer, the resolver's
+  check and its scope for `super`, the superclass in `Class`, inherited lookup,
+  `evaluateSuper`; behaviour, end-to-end and fuzz tests; a review with six refactor
+  and docs commits; ADR-036 to ADR-038 and five ADR updates.
+- Commits: 25bd48c, d030f97, e443315, e08a4d2, 0c853db, 3051279, 0088dab, d54029e,
+  afe1acd, 7099142, b9fee8b, 7ed8089, 228f8cf, 5fd3efc, 7cc06b2, fe06e74, 0ad1e3b.
+- Coverage on `feat/inheritance`: ast 100.0%, eval 100.0%, parser 100.0%, resolver
+  100.0%, scanner 100.0%, token 100.0%, cmd/interpretator 96.9%. `go test -race`,
+  `go vet` and `golangci-lint` (0 issues) pass.
+- Behaviour changes: `class A < B` and `super.name` are in the language. New errors:
+  "A class can't inherit from itself.", "Superclass must be a class.", "Can't use
+  'super' outside of a class.", "Can't use 'super' in a class with no superclass.",
+  and three syntax errors for the superclass and `super`.
+- Open: stretch BETA `inner` (challenge 2), static methods and getters, the nesting
+  depth limit; the quiz of chapter 13. Next: the pull request for `feat/inheritance`.
