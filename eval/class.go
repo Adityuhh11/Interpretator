@@ -4,12 +4,23 @@ package eval
 // binds to its name. It is used as a pointer, for the same reason as Function
 // (D38, D54): Lox values are compared with == on any, so a class equals only
 // itself, and two declarations of the same name make two different classes.
+//
+// methods are the functions declared in the class body, by name. They belong to
+// the class and not to each instance, so a thousand instances share one table;
+// only the fields (see Instance) are per object.
 type Class struct {
-	name string
+	name    string
+	methods map[string]*Function
 }
 
-func newClass(name string) *Class {
-	return &Class{name: name}
+func newClass(name string, methods map[string]*Function) *Class {
+	return &Class{name: name, methods: methods}
+}
+
+// findMethod returns the method called name, if the class declares one.
+func (c *Class) findMethod(name string) (*Function, bool) {
+	method, found := c.methods[name]
+	return method, found
 }
 
 // Arity is 0: a class takes no arguments yet. It will take the arguments of its

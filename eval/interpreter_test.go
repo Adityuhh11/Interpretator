@@ -1293,3 +1293,27 @@ func TestInterpretSetErrorsAndOrder(t *testing.T) {
 		},
 	})
 }
+
+// Exercise 12.14. Methods live on the class, not on the instance: reading a name
+// on an instance looks at its fields first and then at the methods of its class.
+// These cases use no "this" yet, so a method here is a function reached through
+// an instance.
+func TestInterpretMethods(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a method, calling it through an instance runs its body", source: `class A { f() { print "f"; } } A().f();`, wantOutput: "f\n"},
+		{name: "given a method with parameters, passes the arguments and returns the value", source: "class A { add(a, b) { return a + b; } } print A().add(1, 2);", wantOutput: "3\n"},
+		{name: "given a method read without a call, shows it as a function", source: "class A { f() {} } print A().f;", wantOutput: "<fn f>\n"},
+		{name: "given a method stored in a variable, calls it later", source: `class A { f() { print "f"; } } var m = A().f; m();`, wantOutput: "f\n"},
+		{name: "given two classes with a method of the same name, each class uses its own", source: `class A { f() { print "A"; } } class B { f() { print "B"; } } A().f(); B().f();`, wantOutput: "A\nB\n"},
+		{name: "given a method declared twice in one class, the later one wins", source: "class A { f() { print 1; } f() { print 2; } } A().f();", wantOutput: "2\n"},
+		{name: "given a method and a field of the same name, the field shadows the method", source: `class A { f() { print "method"; } } var a = A(); a.f = 1; print a.f;`, wantOutput: "1\n"},
+		{name: "given a field that holds a function, the call runs the function and not the method", source: `class A { f() { print "method"; } } fun g() { print "field"; } var a = A(); a.f = g; a.f();`, wantOutput: "field\n"},
+		{name: "given a method that reads a global, finds it at call time", source: `var x = "outer"; class A { f() { print x; } } A().f();`, wantOutput: "outer\n"},
+		{name: "given a method of a local class that reads a local around it, finds it", source: `{ var x = "local"; class A { f() { print x; } } A().f(); }`, wantOutput: "local\n"},
+		{name: "given a method that makes an instance of its own class, finds the class (global)", source: "class A { make() { return A(); } } print A().make();", wantOutput: "A instance\n"},
+		{name: "given a method that makes an instance of its own class, finds the class (local)", source: "{ class A { make() { return A(); } } print A().make(); }", wantOutput: "A instance\n"},
+		{name: "given a method with a wrong number of arguments, reports it at the closing parenthesis", source: "class A { f(a) {} } A().f();", wantError: "1:27 Runtime error at ')': Expected 1 arguments but got 0."},
+		{name: "given a name that is neither a field nor a method, reports it as undefined", source: "class A {} A().f();", wantError: "1:16 Runtime error at 'f': Undefined property 'f'."},
+		{name: "given a method read on the class itself, reports that only instances have properties", source: "class A { f() {} } A.f;", wantError: "1:22 Runtime error at 'f': Only instances have properties."},
+	})
+}

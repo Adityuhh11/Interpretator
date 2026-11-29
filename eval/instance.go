@@ -22,14 +22,19 @@ func newInstance(class *Class) *Instance {
 	return &Instance{class: class, fields: make(map[string]any)}
 }
 
-// get returns the field called name. A field that holds nil is found, with the
-// value nil: only a name that was never set is an error, which the book prefers
-// to quietly returning nil because a misspelt name would otherwise hide a bug.
-// The error is reported at the name token, which is why get takes the token and
-// set only the text.
+// get returns the property called name: a field if there is one, otherwise a
+// method of the class. Fields come first, so a field shadows a method of the same
+// name. A field that holds nil is found, with the value nil: only a name that is
+// neither a field nor a method is an error, which the book prefers to quietly
+// returning nil because a misspelt name would otherwise hide a bug. The error is
+// reported at the name token, which is why get takes the token and set only the
+// text.
 func (i *Instance) get(name token.Token) (any, error) {
 	if value, found := i.fields[name.Lexeme]; found {
 		return value, nil
+	}
+	if method, found := i.class.findMethod(name.Lexeme); found {
+		return method, nil
 	}
 	return nil, &RuntimeError{Token: name, Message: "Undefined property '" + name.Lexeme + "'."}
 }
