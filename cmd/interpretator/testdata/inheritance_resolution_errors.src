@@ -1,0 +1,13 @@
+class Oops < Oops {}
+
+class Eclair {
+  cook() {
+    super.cook();
+  }
+}
+
+super.notEvenInAClass();
+
+{
+  class Local < Local {}
+}

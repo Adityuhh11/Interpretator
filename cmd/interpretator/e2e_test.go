@@ -82,6 +82,26 @@ func TestEndToEnd(t *testing.T) {
 		{name: "scope_fix", wantCode: exitOK},
 		{name: "classes", wantCode: exitOK},
 		{name: "bound_methods", wantCode: exitOK},
+		{name: "inheritance", wantCode: exitOK},
+		{name: "super_chain", wantCode: exitOK},
+		{
+			name:       "inheritance_runtime_errors",
+			wantCode:   exitRuntimeError,
+			wantStderr: "10:11 Runtime error at 'wave': Undefined property 'wave'.\n",
+		},
+		{
+			name:       "superclass_not_a_class",
+			wantCode:   exitRuntimeError,
+			wantStderr: "3:18 Runtime error at 'NotAClass': Superclass must be a class.\n",
+		},
+		{
+			name:     "inheritance_resolution_errors",
+			wantCode: exitDataError,
+			wantStderr: "1:14 Error at 'Oops': A class can't inherit from itself.\n" +
+				"5:5 Error at 'super': Can't use 'super' in a class with no superclass.\n" +
+				"9:1 Error at 'super': Can't use 'super' outside of a class.\n" +
+				"12:17 Error at 'Local': A class can't inherit from itself.\n",
+		},
 		{
 			name:       "class_runtime_errors",
 			wantCode:   exitRuntimeError,
