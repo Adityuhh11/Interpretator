@@ -52,3 +52,10 @@ the behaviour change.
 SE_03 — a closed set of cases as an enumerated type; errors worded for what the
 user was writing.
 SE_10 — a refactor protected by the existing tests, unchanged.
+
+## Update 2026-11-29 (chapter 13)
+
+The third `classKind` arrived as planned: `notInClass`, `inClass` (a class without a
+superclass) and `subclass`. The resolver chooses the message for `super` by it
+(ADR-038), and `currentClass` is saved and restored around every class, so a plain
+class declared inside a subclass method has no superclass of its own.

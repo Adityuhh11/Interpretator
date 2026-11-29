@@ -59,3 +59,14 @@ SE_08 — Temporal Coupling named and left as a known risk; the rule of three fo
 repeated name check.
 SE_10 — behaviour that a test can only reach through the public API (`Point(1)`,
 `p.init()`), pinned by mutation checks.
+
+## Update 2026-11-29 (chapter 13)
+
+An initializer is inherited like any method (ADR-036): a subclass without `init`
+takes the arguments of its superclass's `init`, a subclass `init` replaces it, and
+`super.init(x)` is an ordinary call that returns `this`. The two checks of the name
+`init`, in `executeClass` and in the resolver, became one helper,
+`FunctionStmt.HasInitializerName` (`7cc06b2`). It checks the name only, because a
+plain `fun init` is not an initializer. An initializer is still only valid after
+`bind`; every path that reaches one binds it (`Class.Call`, `Instance.get`,
+`super`), so the comment is still the only guard.

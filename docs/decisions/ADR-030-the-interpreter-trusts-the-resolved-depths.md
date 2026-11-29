@@ -56,3 +56,12 @@ SE_03 — static analysis result consumed by the evaluator, an invariant between
 stages. SE_08 — design by contract: internal errors panic, user errors are values.
 SE_10 — fuzzing finds violations of a contract; mutation checking found a missing
 test.
+
+## Update 2026-11-29 (chapter 13)
+
+`super` is one more use that trusts its depth: `evaluateSuper` reads `super` at the
+recorded distance and `this` one scope nearer. A wrong depth panics in `GetAt` with
+the variable name and the distance, and the type assertions after it cannot fail
+(ADR-037). What keeps this safe for users is the resolver check "A class can't
+inherit from itself." (ADR-038): without it a local class would be recorded as its
+own superclass at depth 0, and evaluating it would crash.
