@@ -1364,3 +1364,25 @@ func TestInterpretInitializer(t *testing.T) {
 		{name: "given an init that makes an instance of its own class, stops with a stack overflow", source: "class A { init() { A(); } } A();", wantError: "1:22 Runtime error at ')': Stack overflow."},
 	})
 }
+
+// Exercise 12.20. init is a method like any other, so it can also be called
+// directly on an instance. A call like that, and a bare "return;" in init, give
+// back the instance (this) and not nil, as in the book. Only a method called init
+// of a class is an initializer: the flag is set where the class is declared, not
+// found by the name at every call, so a plain function named init is not one.
+func TestInterpretInitializerGivesBackThis(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a direct call of init, runs it again and gives back the instance", source: `class A { init() { print "init"; } } var a = A(); print a.init();`, wantOutput: "init\ninit\nA instance\n"},
+		{name: "given a direct call of init, the value is the same instance", source: "class A { init() {} } var a = A(); print a.init() == a;", wantOutput: "true\n"},
+		{name: "given a bare return in init, a direct call still gives back the instance", source: "class A { init() { return; } } var a = A(); print a.init() == a;", wantOutput: "true\n"},
+		{name: "given an early return in init, the call of the class still gives back the instance", source: "class A { init(x) { if (x) return; this.y = 1; } } print A(true);", wantOutput: "A instance\n"},
+		{name: "given an early return in init, the rest of the body is skipped, and a later direct call runs it", source: "class A { init(x) { if (x) return; this.y = 1; } } var a = A(true); a.init(false); print a.y;", wantOutput: "1\n"},
+		{name: "given init read into a variable, calling it later gives back its instance", source: "class A { init() {} } var a = A(); var m = a.init; print m() == a;", wantOutput: "true\n"},
+		{name: "given a direct call of init with arguments, sets up the instance again", source: "class A { init(n) { this.n = n; } } var a = A(1); a.init(2); print a.n;", wantOutput: "2\n"},
+		{name: "given init read without a call, shows it as a function", source: "class A { init() {} } print A().init;", wantOutput: "<fn init>\n"},
+		{name: "given a method that is not init, a call without return gives nil", source: "class A { f() {} } print A().f();", wantOutput: "nil\n"},
+		{name: "given a method that is not init, a bare return gives nil", source: "class A { f() { return; } } print A().f();", wantOutput: "nil\n"},
+		{name: "given a function named init outside a class, it is an ordinary function", source: "fun init() { return 1; } print init();", wantOutput: "1\n"},
+		{name: "given a function named init inside an init, it is an ordinary function", source: "class A { init() { fun init() { return 1; } print init(); } } A();", wantOutput: "1\n"},
+	})
+}

@@ -15,13 +15,19 @@ import (
 // closure is the environment that was current when the declaration ran. Together
 // with the declaration it is a closure: the function can keep reading and
 // changing those variables after the code that declared them has finished.
+//
+// isInitializer is true for the method called init of a class. It is a flag set
+// when the class is declared, and not a test of the name at every call, so a plain
+// function that happens to be named init is not an initializer. An initializer
+// always gives back its instance (see Call).
 type Function struct {
-	declaration *ast.FunctionStmt
-	closure     *Environment
+	declaration   *ast.FunctionStmt
+	closure       *Environment
+	isInitializer bool
 }
 
-func newFunction(declaration *ast.FunctionStmt, closure *Environment) *Function {
-	return &Function{declaration: declaration, closure: closure}
+func newFunction(declaration *ast.FunctionStmt, closure *Environment, isInitializer bool) *Function {
+	return &Function{declaration: declaration, closure: closure, isInitializer: isInitializer}
 }
 
 // Arity is the number of declared parameters.
@@ -48,6 +54,12 @@ func (f *Function) Arity() int {
 // value per parameter. A return statement in the body arrives here as a
 // *returnSignal error and becomes the call's value (D39); a body that ends
 // without one gives nil.
+//
+// An initializer is the exception: whichever way its body ends, by a bare
+// "return;" or by running off the end, the call gives back the instance. The
+// resolver has already rejected "return value;" in an initializer. The instance
+// is read from "this" in the closure, which bind made, so an initializer must
+// only ever be run after bind.
 func (f *Function) Call(interpreter *Interpreter, arguments []any) (any, error) {
 	environment := NewEnclosedEnvironment(f.closure)
 	for index, parameter := range f.declaration.Params {
@@ -55,10 +67,18 @@ func (f *Function) Call(interpreter *Interpreter, arguments []any) (any, error) 
 	}
 	err := interpreter.executeBlock(f.declaration.Body, environment)
 	var returned *returnSignal
-	if errors.As(err, &returned) {
+	switch {
+	case errors.As(err, &returned):
+		if f.isInitializer {
+			return f.closure.GetAt(0, "this"), nil
+		}
 		return returned.value, nil
+	case err != nil:
+		return nil, err
+	case f.isInitializer:
+		return f.closure.GetAt(0, "this"), nil
 	}
-	return nil, err
+	return nil, nil
 }
 
 // bind returns a copy of the method that has an instance to call "this". The copy
@@ -71,7 +91,7 @@ func (f *Function) Call(interpreter *Interpreter, arguments []any) (any, error) 
 func (f *Function) bind(instance *Instance) *Function {
 	environment := NewEnclosedEnvironment(f.closure)
 	environment.Define("this", instance)
-	return newFunction(f.declaration, environment)
+	return newFunction(f.declaration, environment, f.isInitializer)
 }
 
 // String is what print shows for a function: its name, so "print f;" gives

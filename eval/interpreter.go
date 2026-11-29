@@ -190,7 +190,8 @@ func (i *Interpreter) executeReturn(node *ast.ReturnStmt) error {
 func (i *Interpreter) executeClass(node *ast.ClassStmt) error {
 	methods := make(map[string]*Function, len(node.Methods))
 	for _, method := range node.Methods {
-		methods[method.Name.Lexeme] = newFunction(method, i.environment)
+		isInitializer := method.Name.Lexeme == ast.InitializerName
+		methods[method.Name.Lexeme] = newFunction(method, i.environment, isInitializer)
 	}
 	i.environment.Define(node.Name.Lexeme, newClass(node.Name.Lexeme, methods))
 	return nil
@@ -220,7 +221,7 @@ func (i *Interpreter) execute(statement ast.Stmt) error {
 		// Only the function value is made here; the body runs at each call. The
 		// name is defined in the current scope, so a function declared in a block
 		// belongs to that block, and the function keeps that scope as its closure.
-		i.environment.Define(node.Name.Lexeme, newFunction(node, i.environment))
+		i.environment.Define(node.Name.Lexeme, newFunction(node, i.environment, false))
 		return nil
 	default:
 		// Only a bug can reach this, never the user's program. See ADR-005.
