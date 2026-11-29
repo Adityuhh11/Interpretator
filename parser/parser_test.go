@@ -464,6 +464,9 @@ func FuzzParse(f *testing.F) {
 		"fun f() {}", "fun f(a, b) { return a + b; }", "fun", "fun f", "fun f(", "fun f(a,", "fun f(a,)", "fun f() {", "fun f() print 1;",
 		"fun outer() { fun inner() { return 1; } return inner; }", "if (a) fun f() {}",
 		"return;", "return 1;", "return", "return 1", "return 1 2;", "fun f() { return f(f); }",
+		"class A {}", "class A { f() {} g(a, b) { return a; } }", "class", "class A", "class A {", "class A { f() }", "class A { fun f() {} }",
+		"class A { init(x) { this.x = x; } }", "class A { f() { class B { g() { return this; } } } }", "if (a) class A {}",
+		"a.b;", "a.b.c();", "a().b = 1;", "a.b = c.d = 1;", "a.", "a..b;", "a.1;", "a.b() = 1;", "(a.b) = 1;", "this;", "this.x = this;", "this = 1;",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)

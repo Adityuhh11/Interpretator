@@ -351,7 +351,8 @@ func TestResolvePanicsOnUnknownNode(t *testing.T) {
 // its only possible error is a *resolver.Error. Unlike FuzzInterpret, programs
 // with loops and functions are included: the resolver reads the tree once and
 // never runs it, so it always terminates (D36 does not apply). The seeds cover
-// every node kind, nesting, shadowing and each of the three errors.
+// every node kind, nesting, shadowing, each of the errors, and classes with
+// methods, this, initializers and properties.
 func FuzzResolve(f *testing.F) {
 	seeds := []string{
 		"", "var a = 1; print a;", "{ var a = 1; { print a; } }", "{ var a = a; }", "{ var a; var a; }",
@@ -363,6 +364,11 @@ func FuzzResolve(f *testing.F) {
 		"{ { { { var a; { a = 1; } } } } }", "fun f() { fun g() { fun h() { return h; } } }",
 		"var a = \"global\"; { fun showA() { print a; } showA(); var a = \"block\"; showA(); }",
 		"{ var a = 1; var b = a; var a = b; }", "return; return;", "{var a=a=0;}",
+		"class A {}", "{ class A {} class A {} }", "class A { f() { return A; } }", "{ class A { f() { return A; } } }",
+		"class A { init() { return; } }", "class A { init() { return 1; } }", "class A { f() { return this; } }",
+		"this;", "fun f() { this; }", "class A { f() { fun g() { return this; } return g; } }",
+		"class A { f() { class B { g() { return this; } } return this; } }", "{ var a = 1; class A { f() { print a; print this; } } }",
+		"var a; a.b = a.c;", "{ var a = a.b; }", "{ var a = q.x = a; }", "class A { f(a, a) {} }", "class A { init() { fun g() { return 1; } } }",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)

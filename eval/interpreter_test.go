@@ -401,10 +401,12 @@ func TestInterpreterIsUnaffectedByAnEarlierFailure(t *testing.T) {
 }
 
 // mayNotTerminate reports whether tokens hold a keyword that lets a program run
-// for ever or for an astronomical time: while and for (loops) and fun (recursion).
+// for ever or for an astronomical time: while and for (loops), fun (recursion)
+// and class (a method recurses through this without any fun, and init can make
+// instances of its own class).
 func mayNotTerminate(tokens []token.Token) bool {
 	return slices.ContainsFunc(tokens, func(tok token.Token) bool {
-		return tok.Type == token.While || tok.Type == token.For || tok.Type == token.Fun
+		return tok.Type == token.While || tok.Type == token.For || tok.Type == token.Fun || tok.Type == token.Class
 	})
 }
 
@@ -415,18 +417,19 @@ func mayNotTerminate(tokens []token.Token) bool {
 // disagreement between the resolver's depths and the environments would panic in
 // GetAt or AssignAt (D51), so this run checks that agreement for blocks.
 //
-// Programs with a while, for or fun are skipped (D36, D41). "while (true) {}" is
+// Programs with a while, for, fun or class are skipped (D36, D41, D64). "while (true) {}" is
 // a valid program that never stops. The call depth limit turns endless recursion
 // into an error, but it does not bound the time: with fun a, a program can make
 // an exponential number of calls (two recursive calls per call, 60 levels deep),
 // and a fuzz run that hangs finds nothing. Parsing those programs is still
 // fuzzed by FuzzParse, and loops and functions are tested with terminating
-// programs above and end to end. Without those three keywords a program can only
-// call clock or something that is not callable, so it always stops. Ceiling:
-// function and loop execution never sees random input, so the depth agreement for
-// function scopes is not fuzzed here; FuzzResolve covers the resolver on such
-// programs and the behaviour tests cover the interpreter. A step budget in the
-// Interpreter would change that.
+// programs above and end to end. Without those four keywords a program can only
+// call clock or something that is not callable, and read or set properties on
+// values that are never instances, so it always stops. Ceiling: function, loop
+// and class execution never sees random input, so the depth agreement for
+// function scopes and for the scope that holds this is not fuzzed here;
+// FuzzResolve covers the resolver on such programs and the behaviour tests cover
+// the interpreter. A step budget in the Interpreter would change that.
 func FuzzInterpret(f *testing.F) {
 	seeds := []string{
 		"", "print 1;", "1 + 2;", "print -\"a\";", "var a = 1; print a;", "var a; print a;",
@@ -446,6 +449,7 @@ func FuzzInterpret(f *testing.F) {
 		"{ var a = 1; { var a = 2; a = a + 1; print a; } print a; }", "{ var a = a; }",
 		"{ var a; var a; }", "{ var a = 1; { { a = 2; print a; } } }", "var a = 1; { a = 2; } print a;",
 		"{var a=a=0;}", "{ var a = 1; { var b = a; print b; } print b; }", "{ var a = 1; if (a) { var a = 2; print a; } print a; }",
+		"nil.x;", "nil.x = 1;", "var a = 1; a.b;", "print clock.x;", "clock.x = 1;", "this;", "a.b = c;", "var n; n.x = n.y;",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)
