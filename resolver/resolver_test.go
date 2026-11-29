@@ -406,3 +406,26 @@ func TestResolvePropertiesInTheirOwnInitializer(t *testing.T) {
 		{name: "given a get on another local in an initializer, is not an error", source: "{ var a; var b = a.c; }", wantError: ""},
 	})
 }
+
+// Exercise 12.17. "this" only has a meaning inside a method, where there is an
+// instance it refers to. Anywhere else it is a mistake the resolver can see, so
+// it is reported before the program runs, at the keyword. A plain function is not
+// a method: a "fun" inside a class body's method is fine, but a "fun" next to a
+// class is not. The cases after a class show that "inside a class" is put back
+// when the class ends, also for a class inside a method.
+func TestResolveThisOutsideAClass(t *testing.T) {
+	const message = "Can't use 'this' outside of a class."
+	assertErrors(t, []errorCase{
+		{name: "given this at top level, reports it at the keyword", source: "this;", wantError: "1:1 Error at 'this': " + message},
+		{name: "given this in a print at top level, reports it", source: "print this;", wantError: "1:7 Error at 'this': " + message},
+		{name: "given this in a plain function, reports it", source: "fun f() { return this; }", wantError: "1:18 Error at 'this': " + message},
+		{name: "given this after a class ended, reports it", source: "class A { f() {} } print this;", wantError: "1:26 Error at 'this': " + message},
+		{name: "given this after a function that follows a class, reports it", source: "class A { f() {} } fun g() { this; }", wantError: "1:30 Error at 'this': " + message},
+		{name: "given this after a class that was inside a method and after the outer class, reports it", source: "class A { f() { class B { g() {} } } } this;", wantError: "1:40 Error at 'this': " + message},
+		{name: "given two uses outside a class, reports both", source: "this; this;", wantError: "1:1 Error at 'this': " + message + "\n1:7 Error at 'this': " + message},
+		{name: "given this in a method, is not an error", source: "class A { f() { print this; } }", wantError: ""},
+		{name: "given this in a function inside a method, is not an error", source: "class A { f() { fun g() { print this; } } }", wantError: ""},
+		{name: "given this in a method of a class inside a method, is not an error", source: "class A { f() { class B { g() { print this; } } } }", wantError: ""},
+		{name: "given this after an inner class ended, still inside the outer method", source: "class A { f() { class B {} print this; } }", wantError: ""},
+	})
+}

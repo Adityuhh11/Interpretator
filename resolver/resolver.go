@@ -27,6 +27,17 @@ const (
 	methodFunction
 )
 
+// classKind says whether the resolver is inside a class body, which decides
+// whether "this" means anything. Inheritance in chapter 13 adds a third kind.
+type classKind int
+
+const (
+	// notInClass is everything outside a class declaration.
+	notInClass classKind = iota
+	// inClass is a class body, including the methods and whatever they contain.
+	inClass
+)
+
 // resolver is the state of one Resolve call. It is created per call, so there is
 // no package-level state.
 type resolver struct {
@@ -49,6 +60,10 @@ type resolver struct {
 	// notInFunction at top level. It started as a bool (D49) and became a type
 	// when chapter 12 added kinds of functions.
 	currentFunction functionKind
+
+	// currentClass is whether the walk is inside a class body, so that "this"
+	// outside one can be reported.
+	currentClass classKind
 }
 
 // Resolve walks statements and returns the table of depths for the variable uses
@@ -152,6 +167,10 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 		for _, argument := range node.Arguments {
 			r.resolveExpression(argument)
 		}
+	case *ast.This:
+		if r.currentClass == notInClass {
+			r.report(node.Keyword, "Can't use 'this' outside of a class.")
+		}
 	case *ast.Get:
 		// Only the object is walked. The property name is looked up at run time,
 		// on whatever value the object turns out to be, so there is nothing to
@@ -170,7 +189,15 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 // resolveClass declares and defines the class name first, so it is a local of
 // the current scope when this is not top level and a method can mention its own
 // class. The methods are walked right away, once each, like any function body.
+//
+// The previous value of currentClass is put back at the end, not set to
+// notInClass: a class inside a method must leave the outer method still inside a
+// class, and "this" there still legal.
 func (r *resolver) resolveClass(class *ast.ClassStmt) {
+	enclosing := r.currentClass
+	r.currentClass = inClass
+	defer func() { r.currentClass = enclosing }()
+
 	r.declare(class.Name)
 	r.define(class.Name)
 	for _, method := range class.Methods {
