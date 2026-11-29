@@ -48,8 +48,10 @@ func resolveDepths(t *testing.T, source string) map[string]int {
 			name = node.Name
 		case *ast.Assign:
 			name = node.Name
+		case *ast.This:
+			name = node.Keyword
 		default:
-			t.Fatalf("Resolve(%q) recorded a %T, want a variable use or an assignment", source, expression)
+			t.Fatalf("Resolve(%q) recorded a %T, want a variable use, an assignment or this", source, expression)
 		}
 		depths[fmt.Sprintf("%d:%d", name.Line, name.Column)] = depth
 	}
@@ -265,6 +267,40 @@ func TestResolveAssignmentToLocalInItsOwnInitializer(t *testing.T) {
 	})
 }
 
+// Exercise 12.6. A class declaration names the class in the current scope, and
+// every method is walked like a function: its own scope for the parameters and
+// the body. Since 12.17 there is one more scope between that and the one where
+// the class is written, the one that holds "this", so a local around the class is
+// two scopes out.
+func TestResolveClassDepth(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{name: "given a method that reads a local around the class, finds it two scopes out", source: "{ var a = 1; class A { f() { print a; } } }", want: map[string]int{"1:36": 2}},
+		{name: "given a method parameter, finds it in the method's own scope", source: "class A { f(p) { print p; } }", want: map[string]int{"1:24": 0}},
+		{name: "given a local class read inside its own method, finds it two scopes out", source: "{ class A { f() { return A; } } }", want: map[string]int{"1:26": 2}},
+		{name: "given a local class read after its declaration, finds it in the same scope", source: "{ class A {} print A; }", want: map[string]int{"1:20": 0}},
+		{name: "given a method that reads a global, leaves it out of the table", source: "var g = 1; class A { f() { print g; } }", want: map[string]int{}},
+		{name: "given a parameter of one method read in another, does not find it", source: "class A { f(p) {} g() { print p; } }", want: map[string]int{}},
+	})
+}
+
+// Exercise 12.6. The class name is declared in the current scope like a var or a
+// fun, so a local class follows the same duplicate rule and a global one is
+// exempt. The methods' parameters and bodies are checked like a function's.
+func TestResolveClassErrors(t *testing.T) {
+	const duplicate = "Already a variable with this name in this scope."
+	assertErrors(t, []errorCase{
+		{name: "given two local classes with one name, reports the second", source: "{ class A {} class A {} }", wantError: "1:20 Error at 'A': " + duplicate},
+		{name: "given a local var and a local class with one name, reports the class", source: "{ var A; class A {} }", wantError: "1:16 Error at 'A': " + duplicate},
+		{name: "given two parameters of a method with one name, reports the second", source: "class A { f(a, a) {} }", wantError: "1:16 Error at 'a': " + duplicate},
+		{name: "given a local with a parameter's name in a method, reports the local", source: "class A { f(a) { var a; } }", wantError: "1:22 Error at 'a': " + duplicate},
+		{name: "given a return after a class, reports it as top-level code again", source: "class A { f() {} } return;", wantError: "1:20 Error at 'return': Can't return from top-level code."},
+		{name: "given a global class declared twice, is not an error", source: "class A {} class A {}", wantError: ""},
+		{name: "given a return with a value in a method, is not an error", source: "class A { f() { return 1; } }", wantError: ""},
+		{name: "given the same parameter name in two methods, is not an error", source: "class A { f(a) {} g(a) {} }", wantError: ""},
+		{name: "given a global class read inside its own method, is not an error", source: "class A { f() { return A; } }", wantError: ""},
+	})
+}
+
 // Exercise 11.2. One program with every kind of statement and expression the
 // parser can make. Resolve has to walk into all of them without failing; whether
 // each variable use gets the right depth is what the tests below check.
@@ -277,7 +313,9 @@ fun f(p) { return p; }
   if (a) print -a; else print "no";
   while (a < 2) a = a + 1;
   f((a and true) or nil);
+  a.field = a.field;
 }
+class C { m(q) { return q; } }
 `
 	if _, err := resolver.Resolve(parseProgram(t, source)); err != nil {
 		t.Errorf("Resolve(%q) error = %v, want nil", source, err)
@@ -313,7 +351,8 @@ func TestResolvePanicsOnUnknownNode(t *testing.T) {
 // its only possible error is a *resolver.Error. Unlike FuzzInterpret, programs
 // with loops and functions are included: the resolver reads the tree once and
 // never runs it, so it always terminates (D36 does not apply). The seeds cover
-// every node kind, nesting, shadowing and each of the three errors.
+// every node kind, nesting, shadowing, each of the errors, and classes with
+// methods, this, initializers and properties.
 func FuzzResolve(f *testing.F) {
 	seeds := []string{
 		"", "var a = 1; print a;", "{ var a = 1; { print a; } }", "{ var a = a; }", "{ var a; var a; }",
@@ -325,6 +364,11 @@ func FuzzResolve(f *testing.F) {
 		"{ { { { var a; { a = 1; } } } } }", "fun f() { fun g() { fun h() { return h; } } }",
 		"var a = \"global\"; { fun showA() { print a; } showA(); var a = \"block\"; showA(); }",
 		"{ var a = 1; var b = a; var a = b; }", "return; return;", "{var a=a=0;}",
+		"class A {}", "{ class A {} class A {} }", "class A { f() { return A; } }", "{ class A { f() { return A; } } }",
+		"class A { init() { return; } }", "class A { init() { return 1; } }", "class A { f() { return this; } }",
+		"this;", "fun f() { this; }", "class A { f() { fun g() { return this; } return g; } }",
+		"class A { f() { class B { g() { return this; } } return this; } }", "{ var a = 1; class A { f() { print a; print this; } } }",
+		"var a; a.b = a.c;", "{ var a = a.b; }", "{ var a = q.x = a; }", "class A { f(a, a) {} }", "class A { init() { fun g() { return 1; } } }",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)
@@ -345,5 +389,91 @@ func FuzzResolve(f *testing.F) {
 		if _, isResolutionError := errors.AsType[*resolver.Error](err); !isResolutionError {
 			t.Fatalf("Resolve(%q) error = %v, want nil or *resolver.Error values", source, err)
 		}
+	})
+}
+
+// Exercise 12.11. A property name is looked up on the object at run time, so it
+// is not a variable use and gets no depth. Only the expressions around it do: the
+// object of a get, and the object and the value of a set.
+func TestResolveProperties(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{name: "given a get on a local, finds the local", source: "{ var a; print a.b; }", want: map[string]int{"1:16": 0}},
+		{name: "given a set on a local from an inner block, finds it one scope out", source: "{ var a; { a.x = 1; } }", want: map[string]int{"1:12": 1}},
+		{name: "given a set, resolves both the object and the value", source: "{ var o; var v = 1; { o.x = v; } }", want: map[string]int{"1:23": 1, "1:29": 1}},
+		{name: "given a property named like a local, does not resolve the name", source: "{ var a; { var b; print a.b.c; } }", want: map[string]int{"1:25": 1}},
+		{name: "given a property named like a local and a global object, records nothing", source: "var a; { var b; print a.b; }", want: map[string]int{}},
+	})
+}
+
+// Exercise 12.11. A get or a set is a place where a local can be read before it
+// exists, so the checks of 11.6 reach into them. A global is left to run time.
+func TestResolvePropertiesInTheirOwnInitializer(t *testing.T) {
+	const message = "Can't read local variable in its own initializer."
+	assertErrors(t, []errorCase{
+		{name: "given a get on a local in its own initializer, reports it at the name", source: "{ var a = a.b; }", wantError: "1:11 Error at 'a': " + message},
+		{name: "given the local as the value of a set in its own initializer, reports it", source: "{ var a = q.x = a; }", wantError: "1:17 Error at 'a': " + message},
+		{name: "given a get on a global in its own initializer, is not an error", source: "var a = a.b;", wantError: ""},
+		{name: "given a get on another local in an initializer, is not an error", source: "{ var a; var b = a.c; }", wantError: ""},
+	})
+}
+
+// Exercise 12.17. "this" only has a meaning inside a method, where there is an
+// instance it refers to. Anywhere else it is a mistake the resolver can see, so
+// it is reported before the program runs, at the keyword. A plain function is not
+// a method: a "fun" inside a class body's method is fine, but a "fun" next to a
+// class is not. The cases after a class show that "inside a class" is put back
+// when the class ends, also for a class inside a method.
+func TestResolveThisOutsideAClass(t *testing.T) {
+	const message = "Can't use 'this' outside of a class."
+	assertErrors(t, []errorCase{
+		{name: "given this at top level, reports it at the keyword", source: "this;", wantError: "1:1 Error at 'this': " + message},
+		{name: "given this in a print at top level, reports it", source: "print this;", wantError: "1:7 Error at 'this': " + message},
+		{name: "given this in a plain function, reports it", source: "fun f() { return this; }", wantError: "1:18 Error at 'this': " + message},
+		{name: "given this after a class ended, reports it", source: "class A { f() {} } print this;", wantError: "1:26 Error at 'this': " + message},
+		{name: "given this after a function that follows a class, reports it", source: "class A { f() {} } fun g() { this; }", wantError: "1:30 Error at 'this': " + message},
+		{name: "given this after a class that was inside a method and after the outer class, reports it", source: "class A { f() { class B { g() {} } } } this;", wantError: "1:40 Error at 'this': " + message},
+		{name: "given two uses outside a class, reports both", source: "this; this;", wantError: "1:1 Error at 'this': " + message + "\n1:7 Error at 'this': " + message},
+		{name: "given this in a method, is not an error", source: "class A { f() { print this; } }", wantError: ""},
+		{name: "given this in a function inside a method, is not an error", source: "class A { f() { fun g() { print this; } } }", wantError: ""},
+		{name: "given this in a method of a class inside a method, is not an error", source: "class A { f() { class B { g() { print this; } } } }", wantError: ""},
+		{name: "given this after an inner class ended, still inside the outer method", source: "class A { f() { class B {} print this; } }", wantError: ""},
+	})
+}
+
+// Exercise 12.17. Every method sits in one extra scope that holds "this": it is
+// between the scope around the class and the method's own scope for parameters
+// and body. So "this" in a method body is one scope out, a function inside the
+// method is two out, and a local around the class is now two scopes further than
+// the method's own scope. The interpreter builds the same layout when a method is
+// bound (Function.bind), and the two have to change together.
+func TestResolveThisDepth(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{name: "given this in a method body, finds it one scope out", source: "class A { f() { print this; } }", want: map[string]int{"1:23": 1}},
+		{name: "given this in a function inside a method, finds it two scopes out", source: "class A { f() { fun g() { print this; } } }", want: map[string]int{"1:33": 2}},
+		{name: "given a parameter and this, finds the parameter in the method scope and this one out", source: "class A { f(p) { print p; print this; } }", want: map[string]int{"1:24": 0, "1:33": 1}},
+		{name: "given this twice, resolves both uses", source: "class A { f() { print this; print this; } }", want: map[string]int{"1:23": 1, "1:35": 1}},
+		{name: "given a local around the class and this, finds the local two scopes out and this one", source: "{ var a = 1; class A { f() { print a; print this; } } }", want: map[string]int{"1:36": 2, "1:45": 1}},
+	})
+}
+
+// Exercise 12.21. An initializer always gives back its instance, so a "return"
+// with a value in it would be silently thrown away: it is reported before the
+// program runs, at the "return" keyword. A bare "return;" is fine, it is a way to
+// stop early. Only a method called init is an initializer: other methods, plain
+// functions (also one named init) and functions inside an initializer may return
+// values.
+func TestResolveReturnValueInAnInitializer(t *testing.T) {
+	const message = "Can't return a value from an initializer."
+	assertErrors(t, []errorCase{
+		{name: "given a return with a value in init, reports it at the keyword", source: "class A { init() { return 1; } }", wantError: "1:20 Error at 'return': " + message},
+		{name: "given a return with a value in an if inside init, reports it", source: "class A { init() { if (true) return 1; } }", wantError: "1:30 Error at 'return': " + message},
+		{name: "given the init of a class inside a method, reports it", source: "class A { f() { class B { init() { return 1; } } } }", wantError: "1:36 Error at 'return': " + message},
+		{name: "given two returns with a value in init, reports both", source: "class A { init() { return 1; return 2; } }", wantError: "1:20 Error at 'return': " + message + "\n1:30 Error at 'return': " + message},
+		{name: "given a bare return in init, is not an error", source: "class A { init() { return; } }", wantError: ""},
+		{name: "given an init without return, is not an error", source: "class A { init() { print 1; } }", wantError: ""},
+		{name: "given a return with a value in another method, is not an error", source: "class A { f() { return 1; } }", wantError: ""},
+		{name: "given a return with a value in a function named init, is not an error", source: "fun init() { return 1; }", wantError: ""},
+		{name: "given a return with a value in a function inside init, is not an error", source: "class A { init() { fun f() { return 1; } } }", wantError: ""},
+		{name: "given a return with a value in a method after init, is not an error", source: "class A { init() { return; } f() { return 1; } }", wantError: ""},
 	})
 }

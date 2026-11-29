@@ -1,0 +1,34 @@
+class Person {
+  sayName() {
+    print this.name;
+  }
+}
+
+var jane = Person();
+jane.name = "Jane";
+
+var bill = Person();
+bill.name = "Bill";
+
+bill.sayName = jane.sayName;
+bill.sayName();
+
+var detached = jane.sayName;
+detached();
+
+class Box {
+  init(value) {
+    this.value = value;
+  }
+  getter() {
+    fun get() {
+      return this.value;
+    }
+    return get;
+  }
+}
+
+var box = Box("kept");
+var get = box.getter();
+box.value = "changed";
+print get();

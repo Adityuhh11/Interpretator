@@ -490,3 +490,114 @@ func TestPrintFunctionAndReturnStatements(t *testing.T) {
 		})
 	}
 }
+
+// Exercise 12.2. Get and Set print the object, then the property name as plain
+// text: the name is not an expression. A chain nests to the left, like a call.
+func TestPrintPropertiesAndThis(t *testing.T) {
+	a := &ast.Variable{Name: identifier("a")}
+	this := &ast.This{Keyword: operator(token.This, "this")}
+
+	tests := []struct {
+		name string
+		expr ast.Expr
+		want string
+	}{
+		{
+			name: "given this, prints the word this",
+			expr: this,
+			want: "this",
+		},
+		{
+			name: "given a get, prints the object and then the property name",
+			expr: &ast.Get{Object: a, Name: identifier("b")},
+			want: "(get a b)",
+		},
+		{
+			name: "given a get of a get, nests the inner one as the object",
+			expr: &ast.Get{Object: &ast.Get{Object: a, Name: identifier("b")}, Name: identifier("c")},
+			want: "(get (get a b) c)",
+		},
+		{
+			name: "given a get on this, prints this as the object",
+			expr: &ast.Get{Object: this, Name: identifier("name")},
+			want: "(get this name)",
+		},
+		{
+			name: "given a get on a call, prints the call as the object",
+			expr: &ast.Get{
+				Object: &ast.Call{Callee: &ast.Variable{Name: identifier("f")}, Paren: operator(token.RightParen, ")")},
+				Name:   identifier("b"),
+			},
+			want: "(get (call f) b)",
+		},
+		{
+			name: "given a set, prints the object, the property name and the value",
+			expr: &ast.Set{Object: a, Name: identifier("b"), Value: number(1)},
+			want: "(set a b 1)",
+		},
+		{
+			name: "given a set on a get, nests the get as the object",
+			expr: &ast.Set{Object: &ast.Get{Object: a, Name: identifier("b")}, Name: identifier("c"), Value: number(2)},
+			want: "(set (get a b) c 2)",
+		},
+		{
+			name: "given a set whose value is a set, nests it as the value",
+			expr: &ast.Set{Object: a, Name: identifier("b"), Value: &ast.Set{Object: a, Name: identifier("c"), Value: number(1)}},
+			want: "(set a b (set a c 1))",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ast.Print(tt.expr); got != tt.want {
+				t.Errorf("Print = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// Exercise 12.2. A class prints its name and then each method in the same shape
+// as a function, in source order. A class with no methods has nothing after the
+// name.
+func TestPrintClassStatement(t *testing.T) {
+	printA := &ast.PrintStmt{Expression: &ast.Variable{Name: identifier("a")}}
+
+	tests := []struct {
+		name string
+		stmt ast.Stmt
+		want string
+	}{
+		{
+			name: "given a class without methods, prints only its name",
+			stmt: &ast.ClassStmt{Name: identifier("Bagel")},
+			want: "(class Bagel)",
+		},
+		{
+			name: "given one method, prints it like a function",
+			stmt: &ast.ClassStmt{
+				Name:    identifier("Bagel"),
+				Methods: []*ast.FunctionStmt{{Name: identifier("eat")}},
+			},
+			want: "(class Bagel (fun eat ()))",
+		},
+		{
+			name: "given methods with parameters and bodies, keeps them and their order",
+			stmt: &ast.ClassStmt{
+				Name: identifier("Cake"),
+				Methods: []*ast.FunctionStmt{
+					{Name: identifier("taste"), Params: []token.Token{identifier("a"), identifier("b")}, Body: []ast.Stmt{printA}},
+					{Name: identifier("bake")},
+				},
+			},
+			want: "(class Cake (fun taste (a b) (print a)) (fun bake ()))",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ast.PrintStatement(tt.stmt); got != tt.want {
+				t.Errorf("PrintStatement = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

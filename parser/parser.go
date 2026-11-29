@@ -105,7 +105,9 @@ func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 // is false when the declaration was dropped because of an error.
 func (p *Parser) declaration() (statement ast.Stmt, ok bool) {
 	var err error
-	if p.match(token.Fun) {
+	if p.match(token.Class) {
+		statement, err = p.classDeclaration()
+	} else if p.match(token.Fun) {
 		statement, err = p.functionDeclaration()
 	} else if p.match(token.Var) {
 		statement, err = p.varDeclaration()
@@ -139,17 +141,59 @@ func (p *Parser) synchronize() {
 	}
 }
 
-// functionDeclaration parses the rest of a function after its "fun" token. The
-// body goes through block, which also reads the closing "}"; the "{" is consumed
-// here first so a missing one gets its own message instead of "Expect
-// expression.". A function is a declaration and not a statement, so "if (a) fun
-// f() {}" is a syntax error, like the same position for var.
-func (p *Parser) functionDeclaration() (ast.Stmt, error) {
-	name, err := p.consume(token.Identifier, "Expect function name.")
+// classDeclaration parses the rest of a class after its "class" token: the name
+// and the methods in braces. Each method goes through function, so it is a
+// function without the "fun" keyword. The loop stops at the "}" and also at the
+// end of the tokens: without the second test a missing "}" would be reported as
+// "Expect method name." at the end, which hides the real mistake, instead of
+// reaching the "Expect '}' after class body." error below.
+func (p *Parser) classDeclaration() (ast.Stmt, error) {
+	name, err := p.consume(token.Identifier, "Expect class name.")
 	if err != nil {
 		return nil, err
 	}
-	if _, err := p.consume(token.LeftParen, "Expect '(' after function name."); err != nil {
+	if _, err := p.consume(token.LeftBrace, "Expect '{' before class body."); err != nil {
+		return nil, err
+	}
+	var methods []*ast.FunctionStmt
+	for !p.check(token.RightBrace) && !p.isAtEnd() {
+		method, err := p.function("method")
+		if err != nil {
+			return nil, err
+		}
+		methods = append(methods, method)
+	}
+	if _, err := p.consume(token.RightBrace, "Expect '}' after class body."); err != nil {
+		return nil, err
+	}
+	return &ast.ClassStmt{Name: name, Methods: methods}, nil
+}
+
+// functionDeclaration parses a function after its "fun" token. A function is a
+// declaration and not a statement, so "if (a) fun f() {}" is a syntax error, like
+// the same position for var. The work is in function, which returns the concrete
+// *ast.FunctionStmt; this wrapper turns a failure into a plain nil Stmt, because
+// a nil *ast.FunctionStmt put into the Stmt interface would not compare equal to
+// nil.
+func (p *Parser) functionDeclaration() (ast.Stmt, error) {
+	function, err := p.function("function")
+	if err != nil {
+		return nil, err
+	}
+	return function, nil
+}
+
+// function parses name, parameters and body, the part that a function declaration
+// and a method have in common. kind is "function" or "method" and only goes into
+// the error messages, so each one names what the user was writing. The body goes
+// through block, which also reads the closing "}"; the "{" is consumed here first
+// so a missing one gets its own message instead of "Expect expression.".
+func (p *Parser) function(kind string) (*ast.FunctionStmt, error) {
+	name, err := p.consume(token.Identifier, "Expect "+kind+" name.")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.LeftParen, "Expect '(' after "+kind+" name."); err != nil {
 		return nil, err
 	}
 	params, err := p.parameters()
@@ -159,7 +203,7 @@ func (p *Parser) functionDeclaration() (ast.Stmt, error) {
 	if _, err := p.consume(token.RightParen, "Expect ')' after parameters."); err != nil {
 		return nil, err
 	}
-	if _, err := p.consume(token.LeftBrace, "Expect '{' before function body."); err != nil {
+	if _, err := p.consume(token.LeftBrace, "Expect '{' before "+kind+" body."); err != nil {
 		return nil, err
 	}
 	body, err := p.block()
@@ -458,7 +502,8 @@ func (p *Parser) expression() (ast.Expr, error) {
 // assignment parses the left side as an ordinary expression first and only then
 // looks for "=". One token of lookahead cannot tell "a = 1" from "a + 1" at the
 // start, but every valid target is also a valid expression, so the parser reads
-// the target as an expression and turns it into an Assign afterwards.
+// the target as an expression and turns it into an Assign afterwards, or into a
+// Set when the target is a property access.
 func (p *Parser) assignment() (ast.Expr, error) {
 	target, err := p.or()
 	if err != nil {
@@ -474,13 +519,15 @@ func (p *Parser) assignment() (ast.Expr, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Only a plain variable can be assigned to. "(a) = 1" is rejected because the
-	// parentheses stay in the tree as a Grouping.
-	variable, isVariable := target.(*ast.Variable)
-	if !isVariable {
-		return nil, &Error{Token: equals, Message: "Invalid assignment target."}
+	// Only a plain variable or a property can be assigned to. "(a) = 1" is
+	// rejected because the parentheses stay in the tree as a Grouping.
+	switch node := target.(type) {
+	case *ast.Variable:
+		return &ast.Assign{Name: node.Name, Value: value}, nil
+	case *ast.Get:
+		return &ast.Set{Object: node.Object, Name: node.Name, Value: value}, nil
 	}
-	return &ast.Assign{Name: variable.Name, Value: value}, nil
+	return nil, &Error{Token: equals, Message: "Invalid assignment target."}
 }
 
 // or calls and, so and binds tighter. Both build *ast.Logical: it is its own node
@@ -553,23 +600,35 @@ func (p *Parser) unary() (ast.Expr, error) {
 	return p.call()
 }
 
-// call parses a primary followed by any number of "(...)" suffixes. The callee
-// is any expression, so each suffix wraps everything parsed so far: f(1)(2) is a
-// call whose callee is the call f(1). The loop (not recursion) nests to the
-// left, like the binary operators. Binding tighter than unary comes from unary
-// calling call instead of primary.
+// call parses a primary followed by any number of suffixes, each either "(...)"
+// or ".name". The callee is any expression, so each suffix wraps everything
+// parsed so far: f(1)(2) is a call whose callee is the call f(1), and a.b.c is a
+// get whose object is the get a.b. The loop (not recursion) nests to the left,
+// like the binary operators, and a call and a dot may follow each other in any
+// order, as in a.b(1).c. Binding tighter than unary comes from unary calling
+// call instead of primary.
 func (p *Parser) call() (ast.Expr, error) {
 	expr, err := p.primary()
 	if err != nil {
 		return nil, err
 	}
-	for p.match(token.LeftParen) {
-		expr, err = p.finishCall(expr)
-		if err != nil {
-			return nil, err
+	for {
+		switch {
+		case p.match(token.LeftParen):
+			expr, err = p.finishCall(expr)
+			if err != nil {
+				return nil, err
+			}
+		case p.match(token.Dot):
+			name, err := p.consume(token.Identifier, "Expect property name after '.'.")
+			if err != nil {
+				return nil, err
+			}
+			expr = &ast.Get{Object: expr, Name: name}
+		default:
+			return expr, nil
 		}
 	}
-	return expr, nil
 }
 
 // finishCall parses the arguments after an already consumed "(" up to the
@@ -653,6 +712,8 @@ func (p *Parser) primary() (ast.Expr, error) {
 		return &ast.Literal{Value: nil}, nil
 	case p.match(token.Number, token.String):
 		return &ast.Literal{Value: p.previous().Literal}, nil
+	case p.match(token.This):
+		return &ast.This{Keyword: p.previous()}, nil
 	case p.match(token.Identifier):
 		return &ast.Variable{Name: p.previous()}, nil
 	case p.match(token.LeftParen):

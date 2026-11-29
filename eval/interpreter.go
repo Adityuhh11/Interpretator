@@ -177,6 +177,26 @@ func (i *Interpreter) executeReturn(node *ast.ReturnStmt) error {
 	return &returnSignal{value: value}
 }
 
+// executeClass binds the class name in the current scope, like a function
+// declaration does, so a class declared in a block belongs to that block. Each
+// method becomes a function that keeps the current environment as its closure,
+// exactly as a "fun" declaration there would.
+//
+// The name is defined once, after the class exists. The book defines it as nil
+// first and assigns after, so that methods can name their own class; here a
+// method body runs only when it is called, long after the name is defined, and
+// the environment it looks in is held by reference, so one Define is enough
+// (D62, pinned by the "makes an instance of its own class" cases).
+func (i *Interpreter) executeClass(node *ast.ClassStmt) error {
+	methods := make(map[string]*Function, len(node.Methods))
+	for _, method := range node.Methods {
+		isInitializer := method.Name.Lexeme == ast.InitializerName
+		methods[method.Name.Lexeme] = newFunction(method, i.environment, isInitializer)
+	}
+	i.environment.Define(node.Name.Lexeme, newClass(node.Name.Lexeme, methods))
+	return nil
+}
+
 func (i *Interpreter) execute(statement ast.Stmt) error {
 	switch node := statement.(type) {
 	case *ast.ExpressionStmt:
@@ -195,11 +215,13 @@ func (i *Interpreter) execute(statement ast.Stmt) error {
 		return i.executeWhile(node)
 	case *ast.ReturnStmt:
 		return i.executeReturn(node)
+	case *ast.ClassStmt:
+		return i.executeClass(node)
 	case *ast.FunctionStmt:
 		// Only the function value is made here; the body runs at each call. The
 		// name is defined in the current scope, so a function declared in a block
 		// belongs to that block, and the function keeps that scope as its closure.
-		i.environment.Define(node.Name.Lexeme, newFunction(node, i.environment))
+		i.environment.Define(node.Name.Lexeme, newFunction(node, i.environment, false))
 		return nil
 	default:
 		// Only a bug can reach this, never the user's program. See ADR-005.

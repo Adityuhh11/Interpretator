@@ -73,6 +73,21 @@ type ReturnStmt struct {
 	Value   Expr
 }
 
+// ClassStmt is "class Name { methods }". Methods reuse FunctionStmt: inside a
+// class body a method is written like a function without the "fun" keyword, and
+// it has the same name, parameters and body. They are pointers, as every node is
+// (D7), so the resolver and the interpreter can refer to the very same node.
+type ClassStmt struct {
+	Name    token.Token
+	Methods []*FunctionStmt
+}
+
+// InitializerName is the name of the method that sets up a new instance. A class
+// call runs the method with this name, if there is one, and the resolver gives it
+// its own rules for "return". The name is part of the language, so it is defined
+// once here, next to the node whose methods it names, for both to use.
+const InitializerName = "init"
+
 func (*ExpressionStmt) stmtNode() {}
 func (*PrintStmt) stmtNode()      {}
 func (*VarStmt) stmtNode()        {}
@@ -81,6 +96,7 @@ func (*IfStmt) stmtNode()         {}
 func (*WhileStmt) stmtNode()      {}
 func (*FunctionStmt) stmtNode()   {}
 func (*ReturnStmt) stmtNode()     {}
+func (*ClassStmt) stmtNode()      {}
 
 // Compile-time checks that every node is a Stmt. There is no node for "for": the
 // parser desugars it into the nodes above (D32).
@@ -93,4 +109,5 @@ var (
 	_ Stmt = (*WhileStmt)(nil)
 	_ Stmt = (*FunctionStmt)(nil)
 	_ Stmt = (*ReturnStmt)(nil)
+	_ Stmt = (*ClassStmt)(nil)
 )

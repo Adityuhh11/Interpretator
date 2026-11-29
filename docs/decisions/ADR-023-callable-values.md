@@ -46,3 +46,11 @@ two `any` values.
 SE_03 — functions as first-class values; identity versus structural equality.
 SE_08 — an interface belongs to its consumer. SE_10 — a test that pins a runtime
 panic which would otherwise only appear in a program.
+
+## Update 2026-11-29 (chapter 12)
+
+A class is the third `Callable`, as planned, and `*Class` and `*Function` were not
+touched to add it. One thing changed: `Stringify` now has `case fmt.Stringer`, not
+`case Callable`, because an instance prints but is not callable (ADR-032, D55).
+`Callable` still embeds `fmt.Stringer`, so the compiler still rejects a callable
+without `String`. The arity of a class is the arity of its `init` (ADR-034).

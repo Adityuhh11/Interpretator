@@ -464,6 +464,9 @@ func FuzzParse(f *testing.F) {
 		"fun f() {}", "fun f(a, b) { return a + b; }", "fun", "fun f", "fun f(", "fun f(a,", "fun f(a,)", "fun f() {", "fun f() print 1;",
 		"fun outer() { fun inner() { return 1; } return inner; }", "if (a) fun f() {}",
 		"return;", "return 1;", "return", "return 1", "return 1 2;", "fun f() { return f(f); }",
+		"class A {}", "class A { f() {} g(a, b) { return a; } }", "class", "class A", "class A {", "class A { f() }", "class A { fun f() {} }",
+		"class A { init(x) { this.x = x; } }", "class A { f() { class B { g() { return this; } } } }", "if (a) class A {}",
+		"a.b;", "a.b.c();", "a().b = 1;", "a.b = c.d = 1;", "a.", "a..b;", "a.1;", "a.b() = 1;", "(a.b) = 1;", "this;", "this.x = this;", "this = 1;",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)
@@ -886,5 +889,174 @@ func TestParseReturnErrors(t *testing.T) {
 		{name: "given two values, reports the second as a missing semicolon", source: "return 1 2;", want: "1:10 Error at '2': Expect ';' after return value."},
 		{name: "given nothing after return at end, reports a missing expression at end", source: "return", want: "1:7 Error at end: Expect expression."},
 		{name: "given a broken value, reports the error of the expression", source: "return +;", want: "1:8 Error at '+': Expect expression."},
+	})
+}
+
+// Exercise 12.4. A class is a declaration, allowed wherever var and fun are. Its
+// methods are written like functions without the "fun" keyword, and they keep
+// their source order.
+func TestParseClass(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given an empty class, builds a class without methods", source: "class A {}", want: "(class A)"},
+		{name: "given one method, keeps it", source: "class A { f() {} }", want: "(class A (fun f ()))"},
+		{name: "given a method with parameters and a body, keeps both", source: "class A { f(a, b) { print a; } }", want: "(class A (fun f (a b) (print a)))"},
+		{name: "given several methods, keeps them in source order", source: "class A { f() {} g() {} h() {} }", want: "(class A (fun f ()) (fun g ()) (fun h ()))"},
+		{name: "given a class in a block, nests it in the block", source: "{ class A {} }", want: "(block (class A))"},
+		{name: "given a statement after the class, keeps it outside the class", source: "class A {} print 1;", want: "(class A) (print 1)"},
+		{name: "given two classes, keeps both in order", source: "class A {} class B {}", want: "(class A) (class B)"},
+		{name: "given a function inside a method, nests it in the method body", source: "class A { f() { fun g() {} } }", want: "(class A (fun f () (fun g ())))"},
+		{name: "given a class inside a method, nests it in the method body", source: "class A { f() { class B {} } }", want: "(class A (fun f () (class B)))"},
+		{name: "given a method named like a method of another class, keeps each with its own class", source: "class A { f() {} } class B { f() {} }", want: "(class A (fun f ())) (class B (fun f ()))"},
+	})
+}
+
+// Exercise 12.4. Each source ends right after the mistake, so exactly one error
+// is reported. The messages name a "method", not a "function", for what is
+// inside the class body.
+func TestParseClassErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given no name at end, reports the missing name at end", source: "class", want: "1:6 Error at end: Expect class name."},
+		{name: "given a number as name, reports it", source: "class 1 {}", want: "1:7 Error at '1': Expect class name."},
+		{name: "given no body at end, reports the missing brace at end", source: "class A", want: "1:8 Error at end: Expect '{' before class body."},
+		{name: "given a method instead of a body, reports the method name", source: "class A f() {}", want: "1:9 Error at 'f': Expect '{' before class body."},
+		{name: "given an unclosed body, reports the missing class brace and not a missing method name", source: "class A {", want: "1:10 Error at end: Expect '}' after class body."},
+		{name: "given an unclosed body after a method, reports the missing brace at end", source: "class A { f() {} ", want: "1:18 Error at end: Expect '}' after class body."},
+		{name: "given the fun keyword before a method, reports it as a missing method name", source: "class A { fun f() {} }", want: "1:11 Error at 'fun': Expect method name."},
+		{name: "given a number as method name, reports it", source: "class A { 1() {} }", want: "1:11 Error at '1': Expect method name."},
+		{name: "given a method without parameter list, reports the next token", source: "class A { f }", want: "1:13 Error at '}': Expect '(' after method name."},
+		{name: "given a bad parameter, reports it", source: "class A { f(1) {} }", want: "1:13 Error at '1': Expect parameter name."},
+		{name: "given a method without body, reports the next token", source: "class A { f() }", want: "1:15 Error at '}': Expect '{' before method body."},
+		{name: "given an unclosed method body, reports the missing brace at end", source: "class A { f() {", want: "1:16 Error at end: Expect '}' after block."},
+		{name: "given a class as the body of an if, rejects it because only statements are allowed", source: "if (a) class A {}", want: "1:8 Error at 'class': Expect expression."},
+	})
+}
+
+// Exercise 12.4. A syntax error inside a class does not hide the next
+// declaration: synchronize stops at the "class" keyword.
+func TestParseReportsTheErrorBeforeAClassAndTheOneInsideIt(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{
+			name:   "given a mistake before a class and another inside it, reports both",
+			source: "print;\nclass A { 1() {} }",
+			want:   "1:6 Error at ';': Expect expression.\n2:11 Error at '1': Expect method name.",
+		},
+	})
+}
+
+// Exercise 12.4. Same limit of panic mode as in 8.14: a statement in the class
+// body is a mistake, synchronize skips to the end of that statement, and the
+// class's own "}" is then read as a statement of its own.
+func TestParseReportsTheClosingBraceOfAClassWithAStatementInIt(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{
+			name:   "given a statement in the class body, reports the missing method name and the stray brace",
+			source: "class A { print 1; }",
+			want:   "1:11 Error at 'print': Expect method name.\n1:20 Error at '}': Expect expression.",
+		},
+	})
+}
+
+// Exercise 12.9. A dot and a name bind exactly as tightly as the parentheses of a
+// call, so the two can be mixed in any order and nest to the left. The name is
+// text, not an expression.
+func TestParseGet(t *testing.T) {
+	assertTrees(t, []parseCase{
+		{name: "given a property, builds a get of the object", source: "a.b", want: "(get a b)"},
+		{name: "given two dots, nests the first get as the object of the second", source: "a.b.c", want: "(get (get a b) c)"},
+		{name: "given three dots, keeps nesting to the left", source: "a.b.c.d", want: "(get (get (get a b) c) d)"},
+		{name: "given a call on a property, makes the get the callee", source: "a.b()", want: "(call (get a b))"},
+		{name: "given arguments to a method call, keeps them after the callee", source: "a.b(1, 2)", want: "(call (get a b) 1 2)"},
+		{name: "given a property of a call result, makes the call the object", source: "a().b", want: "(get (call a) b)"},
+		{name: "given a property of a method call, nests the call inside the get", source: "a.b(1).c", want: "(get (call (get a b) 1) c)"},
+		{name: "given a call after two properties, calls the last one", source: "a.b.c()", want: "(call (get (get a b) c))"},
+		{name: "given a property of a grouping, keeps the grouping as the object", source: "(a).b", want: "(get (group a) b)"},
+		{name: "given a property of nil, parses it (it fails when it runs)", source: "nil.b", want: "(get nil b)"},
+		{name: "given a minus before a property, applies the minus to the whole get", source: "-a.b", want: "(- (get a b))"},
+		{name: "given a not before a property, applies the not to the whole get", source: "!a.b", want: "(! (get a b))"},
+		{name: "given gets as operands, groups each get before the operator", source: "a.b + c.d * 2", want: "(+ (get a b) (* (get c d) 2))"},
+		{name: "given a comparison of a property, keeps the get as an operand", source: "a.b == c", want: "(== (get a b) c)"},
+	})
+}
+
+// Exercise 12.9. Each source ends right after the mistake. The name must be an
+// identifier: a keyword, a number or a symbol after the dot is reported at that
+// token, or at the end of the source when nothing follows.
+func TestParseGetErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given a dot at the end, reports the missing name at end", source: "a.", want: "1:3 Error at end: Expect property name after '.'."},
+		{name: "given a dot and a semicolon, reports the semicolon", source: "a.;", want: "1:3 Error at ';': Expect property name after '.'."},
+		{name: "given a number after the dot, reports it", source: "a.1;", want: "1:3 Error at '1': Expect property name after '.'."},
+		{name: "given two dots in a row, reports the second", source: "a..b;", want: "1:3 Error at '.': Expect property name after '.'."},
+		{name: "given a parenthesis after the dot, reports it", source: "a.(b);", want: "1:3 Error at '(': Expect property name after '.'."},
+		{name: "given a keyword after the dot, reports it because a property name is an identifier", source: "a.nil;", want: "1:3 Error at 'nil': Expect property name after '.'."},
+	})
+}
+
+// Exercise 12.10. An assignment whose target is a property access becomes a set:
+// the left side is read as an ordinary expression first, and a get on it is
+// turned into a set once the "=" is seen. Everything left of the last dot is an
+// ordinary expression, so it can be a call or another get.
+func TestParseSet(t *testing.T) {
+	assertTrees(t, []parseCase{
+		{name: "given a property, an equals sign and a value, builds a set", source: "a.b = 1", want: "(set a b 1)"},
+		{name: "given a variable as value, sets a variable read", source: "a.b = c", want: "(set a b c)"},
+		{name: "given an expression as value, sets the whole expression", source: "a.b = 1 + 2", want: "(set a b (+ 1 2))"},
+		{name: "given two dots, keeps the first get as the object", source: "a.b.c = 1", want: "(set (get a b) c 1)"},
+		{name: "given a call as the object, keeps the call", source: "f().x = 1", want: "(set (call f) x 1)"},
+		{name: "given a method call as the object, keeps it", source: "a.b(1).c = 2", want: "(set (call (get a b) 1) c 2)"},
+		{name: "given a chain of sets, nests to the right", source: "a.b = c.d = 1", want: "(set a b (set c d 1))"},
+		{name: "given a variable assignment as value, nests it", source: "a.b = c = 1", want: "(set a b (= c 1))"},
+		{name: "given a set as the value of a variable assignment, nests it", source: "a = b.c = 1", want: "(= a (set b c 1))"},
+		{name: "given a set inside parentheses, keeps the group", source: "(a.b = 1)", want: "(group (set a b 1))"},
+		{name: "given a double equals sign after a property, builds an equality and not a set", source: "a.b == c", want: "(== (get a b) c)"},
+	})
+}
+
+// Exercise 12.10. Only a plain property can be assigned to, like only a plain
+// variable (D27): the error is the same one, reported at the equals sign.
+func TestParseSetErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given a method call as target, reports invalid target at the equals sign", source: "a.b() = 1;", want: "1:7 Error at '=': Invalid assignment target."},
+		{name: "given a parenthesised property as target, reports invalid target", source: "(a.b) = 1;", want: "1:7 Error at '=': Invalid assignment target."},
+		{name: "given a sum with a property as target, reports invalid target", source: "a.b + 1 = 2;", want: "1:9 Error at '=': Invalid assignment target."},
+		{name: "given a negated property as target, reports invalid target", source: "-a.b = 1;", want: "1:6 Error at '=': Invalid assignment target."},
+		{name: "given a set without a value, reports expected expression at the semicolon", source: "a.b = ;", want: "1:7 Error at ';': Expect expression."},
+		{name: "given a chain with a missing value, reports the missing value", source: "a.b = c.d = ;", want: "1:13 Error at ';': Expect expression."},
+	})
+}
+
+// Exercise 12.16. "this" is a primary expression, like a variable, so everything
+// that can follow a variable can follow it: a property, a call, an assignment to
+// a property. Whether it is allowed at that place is not the parser's business;
+// the resolver decides (12.17).
+func TestParseThis(t *testing.T) {
+	assertTrees(t, []parseCase{
+		{name: "given this alone, builds a this", source: "this", want: "this"},
+		{name: "given a property of this, makes this the object", source: "this.x", want: "(get this x)"},
+		{name: "given a property set on this, makes this the object", source: "this.x = 1", want: "(set this x 1)"},
+		{name: "given a method call on this, makes the get the callee", source: "this.f(1)", want: "(call (get this f) 1)"},
+		{name: "given this called like a function, builds a call of this", source: "this()", want: "(call this)"},
+		{name: "given this in a grouping, keeps the group", source: "(this)", want: "(group this)"},
+		{name: "given this as an operand, groups it like any primary", source: "this.a + this.b", want: "(+ (get this a) (get this b))"},
+		{name: "given a minus before this, applies it to this", source: "-this", want: "(- this)"},
+	})
+}
+
+// Exercise 12.16. "this" is a keyword, not a variable, so it cannot be assigned
+// to; the error is the usual one at the equals sign.
+func TestParseThisErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given an assignment to this, reports invalid target at the equals sign", source: "this = 1;", want: "1:6 Error at '=': Invalid assignment target."},
+		{name: "given a dot after this and no name, reports the missing property name", source: "this.;", want: "1:6 Error at ';': Expect property name after '.'."},
+	})
+}
+
+// Exercise 12.16. Inside a method body "this" is an ordinary expression in a
+// statement.
+func TestParseThisInAMethod(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given a print of this, builds a print statement", source: "print this;", want: "(print this)"},
+		{name: "given a method that returns this, keeps it in the method body", source: "class A { me() { return this; } }", want: "(class A (fun me () (return this)))"},
+		{name: "given a method that sets a field of this, keeps the set", source: "class A { f(v) { this.x = v; } }", want: "(class A (fun f (v) (expr (set this x v))))"},
 	})
 }

@@ -13,6 +13,34 @@ import (
 	"github.com/Adityuhh11/Interpretator/token"
 )
 
+// functionKind says what kind of function body the resolver is inside, so that
+// "return" can be checked against it. It grows with the chapters: methods and
+// initializers add their own kinds, because the rules for return differ.
+type functionKind int
+
+const (
+	// notInFunction is top-level code, where "return" has nowhere to go.
+	notInFunction functionKind = iota
+	// plainFunction is the body of a "fun" declaration.
+	plainFunction
+	// methodFunction is the body of a method inside a class.
+	methodFunction
+	// initializerFunction is the body of the method called init. It gives back
+	// its instance, so "return" there may not carry a value.
+	initializerFunction
+)
+
+// classKind says whether the resolver is inside a class body, which decides
+// whether "this" means anything. Inheritance in chapter 13 adds a third kind.
+type classKind int
+
+const (
+	// notInClass is everything outside a class declaration.
+	notInClass classKind = iota
+	// inClass is a class body, including the methods and whatever they contain.
+	inClass
+)
+
 // resolver is the state of one Resolve call. It is created per call, so there is
 // no package-level state.
 type resolver struct {
@@ -31,10 +59,14 @@ type resolver struct {
 	// run reports them all (D48).
 	errs []error
 
-	// insideFunction is true while a function body is being walked. It is a bool
-	// because "return" only needs to know whether there is any function around it
-	// (D49); chapter 12 needs more kinds and turns it into a type.
-	insideFunction bool
+	// currentFunction is the kind of the innermost function body being walked, or
+	// notInFunction at top level. It started as a bool (D49) and became a type
+	// when chapter 12 added kinds of functions.
+	currentFunction functionKind
+
+	// currentClass is whether the walk is inside a class body, so that "this"
+	// outside one can be reported.
+	currentClass classKind
 }
 
 // Resolve walks statements and returns the table of depths for the variable uses
@@ -88,12 +120,17 @@ func (r *resolver) resolveStatement(statement ast.Stmt) {
 		// until the function is called, after the name exists.
 		r.declare(node.Name)
 		r.define(node.Name)
-		r.resolveFunction(node)
+		r.resolveFunction(node, plainFunction)
+	case *ast.ClassStmt:
+		r.resolveClass(node)
 	case *ast.ReturnStmt:
-		if !r.insideFunction {
+		if r.currentFunction == notInFunction {
 			r.report(node.Keyword, "Can't return from top-level code.")
 		}
 		if node.Value != nil {
+			if r.currentFunction == initializerFunction {
+				r.report(node.Keyword, "Can't return a value from an initializer.")
+			}
 			r.resolveExpression(node.Value)
 		}
 	default:
@@ -136,10 +173,58 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 		for _, argument := range node.Arguments {
 			r.resolveExpression(argument)
 		}
+	case *ast.This:
+		if r.currentClass == notInClass {
+			r.report(node.Keyword, "Can't use 'this' outside of a class.")
+		}
+		// "this" is looked up like a local variable that every method has. Outside
+		// a class no scope holds that name, so nothing is recorded and the error
+		// above is the only effect.
+		r.resolveLocal(node, node.Keyword)
+	case *ast.Get:
+		// Only the object is walked. The property name is looked up at run time,
+		// on whatever value the object turns out to be, so there is nothing to
+		// resolve for it.
+		r.resolveExpression(node.Object)
+	case *ast.Set:
+		// Like Assign: the value first, then the place it is stored in.
+		r.resolveExpression(node.Value)
+		r.resolveExpression(node.Object)
 	default:
 		// Only a bug can reach this, never the user's program. See ADR-005.
 		panic(fmt.Sprintf("resolver.resolveExpression: unknown expression %T", expression))
 	}
+}
+
+// resolveClass declares and defines the class name first, so it is a local of
+// the current scope when this is not top level and a method can mention its own
+// class. The methods are walked right away, once each, like any function body.
+//
+// The previous value of currentClass is put back at the end, not set to
+// notInClass: a class inside a method must leave the outer method still inside a
+// class, and "this" there still legal.
+func (r *resolver) resolveClass(class *ast.ClassStmt) {
+	enclosing := r.currentClass
+	r.currentClass = inClass
+	defer func() { r.currentClass = enclosing }()
+
+	r.declare(class.Name)
+	r.define(class.Name)
+
+	// One scope around all the methods holds "this". It is the scope that
+	// Function.bind makes at run time when a method is read from an instance, and
+	// the two have to stay in step: a method's own scope is its parameters and
+	// body, one scope inside this one.
+	r.beginScope()
+	r.innermostScope()[ast.ThisName] = true
+	for _, method := range class.Methods {
+		kind := methodFunction
+		if method.Name.Lexeme == ast.InitializerName {
+			kind = initializerFunction
+		}
+		r.resolveFunction(method, kind)
+	}
+	r.endScope()
 }
 
 func (r *resolver) beginScope() {
@@ -199,17 +284,18 @@ func (r *resolver) resolveLocal(use ast.Expr, name token.Token) {
 
 // resolveFunction opens one scope for the parameters and the body together, the
 // same single scope the interpreter makes for each call (Function.Call in eval
-// builds it; the two must change together, for example when methods get a scope
-// for "this"). Unlike the interpreter,
-// which runs the body only when the function is called, the resolver walks it
-// right away, once.
+// builds it; the two must change together). For a method there is one more scope
+// outside this one, which holds "this" (resolveClass and Function.bind). Unlike
+// the interpreter, which runs the body only when the function is called, the
+// resolver walks it right away, once.
 //
-// The previous value of insideFunction is put back at the end, not set to false:
-// a function inside a function must leave the outer body still inside a function.
-func (r *resolver) resolveFunction(function *ast.FunctionStmt) {
-	enclosing := r.insideFunction
-	r.insideFunction = true
-	defer func() { r.insideFunction = enclosing }()
+// The previous value of currentFunction is put back at the end, not set to
+// notInFunction: a function inside a function must leave the outer body still
+// inside a function, and of the same kind.
+func (r *resolver) resolveFunction(function *ast.FunctionStmt, kind functionKind) {
+	enclosing := r.currentFunction
+	r.currentFunction = kind
+	defer func() { r.currentFunction = enclosing }()
 
 	r.beginScope()
 	for _, parameter := range function.Params {

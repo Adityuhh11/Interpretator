@@ -66,6 +66,37 @@ type Call struct {
 	Arguments []Expr
 }
 
+// Get is "object.name", a read of a property, for example bagel.flavor. Object is
+// any expression, so a.b.c is a Get whose Object is the Get a.b. Name is only
+// text to look up on the value Object produces; it is not a variable and the
+// resolver never gives it a depth.
+type Get struct {
+	Object Expr
+	Name   token.Token
+}
+
+// Set is "object.name = value", a write to a field. It is made from a Get when
+// the parser finds an "=" after it. Like Assign it is an expression whose value
+// is the value that was assigned.
+type Set struct {
+	Object Expr
+	Name   token.Token
+	Value  Expr
+}
+
+// This is the word "this" inside a method. Keyword is the "this" token, kept for
+// the resolver's error position and as the name it is looked up by: "this" is
+// resolved like a local variable that every method has.
+type This struct {
+	Keyword token.Token
+}
+
+// ThisName is the name under which a method finds its instance. The resolver
+// declares it in the scope around the methods and Function.bind defines it in the
+// environment it makes at run time; the two must use the same name, so it is
+// defined once here, next to the node that is looked up by it.
+const ThisName = "this"
+
 func (*Binary) exprNode()   {}
 func (*Grouping) exprNode() {}
 func (*Literal) exprNode()  {}
@@ -74,6 +105,9 @@ func (*Variable) exprNode() {}
 func (*Assign) exprNode()   {}
 func (*Logical) exprNode()  {}
 func (*Call) exprNode()     {}
+func (*Get) exprNode()      {}
+func (*Set) exprNode()      {}
+func (*This) exprNode()     {}
 
 // Compile-time checks that every node is an Expr.
 var (
@@ -85,4 +119,7 @@ var (
 	_ Expr = (*Assign)(nil)
 	_ Expr = (*Logical)(nil)
 	_ Expr = (*Call)(nil)
+	_ Expr = (*Get)(nil)
+	_ Expr = (*Set)(nil)
+	_ Expr = (*This)(nil)
 )

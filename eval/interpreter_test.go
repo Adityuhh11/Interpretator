@@ -401,10 +401,12 @@ func TestInterpreterIsUnaffectedByAnEarlierFailure(t *testing.T) {
 }
 
 // mayNotTerminate reports whether tokens hold a keyword that lets a program run
-// for ever or for an astronomical time: while and for (loops) and fun (recursion).
+// for ever or for an astronomical time: while and for (loops), fun (recursion)
+// and class (a method recurses through this without any fun, and init can make
+// instances of its own class).
 func mayNotTerminate(tokens []token.Token) bool {
 	return slices.ContainsFunc(tokens, func(tok token.Token) bool {
-		return tok.Type == token.While || tok.Type == token.For || tok.Type == token.Fun
+		return tok.Type == token.While || tok.Type == token.For || tok.Type == token.Fun || tok.Type == token.Class
 	})
 }
 
@@ -415,18 +417,19 @@ func mayNotTerminate(tokens []token.Token) bool {
 // disagreement between the resolver's depths and the environments would panic in
 // GetAt or AssignAt (D51), so this run checks that agreement for blocks.
 //
-// Programs with a while, for or fun are skipped (D36, D41). "while (true) {}" is
+// Programs with a while, for, fun or class are skipped (D36, D41, D64). "while (true) {}" is
 // a valid program that never stops. The call depth limit turns endless recursion
 // into an error, but it does not bound the time: with fun a, a program can make
 // an exponential number of calls (two recursive calls per call, 60 levels deep),
 // and a fuzz run that hangs finds nothing. Parsing those programs is still
 // fuzzed by FuzzParse, and loops and functions are tested with terminating
-// programs above and end to end. Without those three keywords a program can only
-// call clock or something that is not callable, so it always stops. Ceiling:
-// function and loop execution never sees random input, so the depth agreement for
-// function scopes is not fuzzed here; FuzzResolve covers the resolver on such
-// programs and the behaviour tests cover the interpreter. A step budget in the
-// Interpreter would change that.
+// programs above and end to end. Without those four keywords a program can only
+// call clock or something that is not callable, and read or set properties on
+// values that are never instances, so it always stops. Ceiling: function, loop
+// and class execution never sees random input, so the depth agreement for
+// function scopes and for the scope that holds this is not fuzzed here;
+// FuzzResolve covers the resolver on such programs and the behaviour tests cover
+// the interpreter. A step budget in the Interpreter would change that.
 func FuzzInterpret(f *testing.F) {
 	seeds := []string{
 		"", "print 1;", "1 + 2;", "print -\"a\";", "var a = 1; print a;", "var a; print a;",
@@ -446,6 +449,7 @@ func FuzzInterpret(f *testing.F) {
 		"{ var a = 1; { var a = 2; a = a + 1; print a; } print a; }", "{ var a = a; }",
 		"{ var a; var a; }", "{ var a = 1; { { a = 2; print a; } } }", "var a = 1; { a = 2; } print a;",
 		"{var a=a=0;}", "{ var a = 1; { var b = a; print b; } print b; }", "{ var a = 1; if (a) { var a = 2; print a; } print a; }",
+		"nil.x;", "nil.x = 1;", "var a = 1; a.b;", "print clock.x;", "clock.x = 1;", "this;", "a.b = c;", "var n; n.x = n.y;",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)
@@ -1184,4 +1188,232 @@ func TestInterpretKeepsTheDepthsOfAnEarlierProgram(t *testing.T) {
 	if got, want := stdout.String(), "1\n"; got != want {
 		t.Errorf("second program printed %q, want %q", got, want)
 	}
+}
+
+// Exercise 12.7. Declaring a class creates the value and binds the name, the way
+// a function declaration does; nothing in the body runs. A class prints as its
+// name, and like a function it is compared by identity.
+func TestInterpretClassDeclaration(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a class, shows its name", source: "class Bagel {} print Bagel;", wantOutput: "Bagel\n"},
+		{name: "given a class with a method, runs nothing at declaration", source: "class A { f() { print 1; } }", wantOutput: ""},
+		{name: "given a class in a variable, shows the same class", source: "class A {} var B = A; print B;", wantOutput: "A\n"},
+		{name: "given a class compared with itself, is equal", source: "class A {} print A == A;", wantOutput: "true\n"},
+		{name: "given two classes, is not equal", source: "class A {} class B {} print A == B;", wantOutput: "false\n"},
+		{name: "given a name declared again, the old class is not equal to the new one", source: "class A {} var old = A; class A {} print old == A;", wantOutput: "false\n"},
+		{name: "given a class and a function, is not equal", source: "class A {} fun f() {} print A == f;", wantOutput: "false\n"},
+		{name: "given a class as a condition, is truthy", source: `class A {} if (A) print "yes";`, wantOutput: "yes\n"},
+		{name: "given a class declared in a block, is visible inside the block", source: "{ class A {} print A; }", wantOutput: "A\n"},
+		{name: "given a class declared in a block, is not visible after it", source: "{ class A {} } print A;", wantError: "1:22 Runtime error at 'A': Undefined variable 'A'."},
+		{name: "given a class in arithmetic, reports it at the operator", source: "class A {} print A + 1;", wantError: "1:20 Runtime error at '+': Operands must be two numbers or two strings."},
+	})
+}
+
+// Exercise 12.8. Calling a class makes a new instance of it; there is no "new"
+// keyword. Every call makes a different instance, and an instance, like a class,
+// is compared by identity.
+func TestInterpretClassCall(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a class call, shows the instance as its class name and the word instance", source: "class Bagel {} print Bagel();", wantOutput: "Bagel instance\n"},
+		{name: "given an instance in a variable, shows the same instance", source: "class A {} var a = A(); print a;", wantOutput: "A instance\n"},
+		{name: "given two classes, each instance shows its own class name", source: "class A {} class B {} print A(); print B();", wantOutput: "A instance\nB instance\n"},
+		{name: "given an instance compared with itself, is equal", source: "class A {} var a = A(); print a == a;", wantOutput: "true\n"},
+		{name: "given a copy in a variable, is equal", source: "class A {} var a = A(); var b = a; print a == b;", wantOutput: "true\n"},
+		{name: "given two calls of one class, makes two different instances", source: "class A {} print A() == A();", wantOutput: "false\n"},
+		{name: "given an instance and its class, is not equal", source: "class A {} print A() == A;", wantOutput: "false\n"},
+		{name: "given an instance as a condition, is truthy", source: `class A {} if (A()) print "yes";`, wantOutput: "yes\n"},
+		{name: "given a class call inside a function, returns the instance", source: "class A {} fun make() { return A(); } print make();", wantOutput: "A instance\n"},
+		{name: "given an argument, reports the expected and actual count at the closing parenthesis", source: "class A {} A(1);", wantError: "1:15 Runtime error at ')': Expected 0 arguments but got 1."},
+		{name: "given an instance called like a function, rejects it", source: "class A {} var a = A(); a();", wantError: "1:27 Runtime error at ')': Can only call functions and classes."},
+	})
+}
+
+// Exercise 12.12 and 12.13. Fields live on the instance and can be created by
+// assigning to them: there is no declaration. A get reads one back, and a set is
+// an expression whose value is the value stored.
+func TestInterpretFields(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a field set, a get reads it back", source: "class A {} var a = A(); a.x = 1; print a.x;", wantOutput: "1\n"},
+		{name: "given a set used as an expression, its value is the stored value", source: "class A {} var a = A(); print a.x = 3;", wantOutput: "3\n"},
+		{name: "given a chain of sets, stores the value in both fields", source: "class A {} var a = A(); a.x = a.y = 4; print a.x; print a.y;", wantOutput: "4\n4\n"},
+		{name: "given a field set twice, keeps the later value", source: "class A {} var a = A(); a.x = 1; a.x = 2; print a.x;", wantOutput: "2\n"},
+		{name: "given a field set to nil, the field exists and reads as nil", source: "class A {} var a = A(); a.x = nil; print a.x;", wantOutput: "nil\n"},
+		{name: "given a string in a field, reads the string back", source: `class A {} var a = A(); a.x = "hi"; print a.x;`, wantOutput: "hi\n"},
+		{name: "given a field computed from itself, reads then writes", source: "class A {} var a = A(); a.n = 1; a.n = a.n + 1; print a.n;", wantOutput: "2\n"},
+		{name: "given two instances, each has its own fields", source: "class A {} var a = A(); var b = A(); a.x = 1; b.x = 2; print a.x; print b.x;", wantOutput: "1\n2\n"},
+		{name: "given a copy of an instance, shares the fields because it is the same object", source: "class A {} var a = A(); var b = a; b.x = 5; print a.x;", wantOutput: "5\n"},
+		{name: "given an instance passed to a function, the function can set a field of it", source: "class A {} fun setX(o) { o.x = 7; } var a = A(); setX(a); print a.x;", wantOutput: "7\n"},
+		{name: "given an instance in a field, chains gets and sets through it", source: "class A {} var a = A(); a.next = A(); a.next.v = 2; print a.next.v;", wantOutput: "2\n"},
+		{name: "given a get on the result of a call, reads the field of the returned instance", source: "class A {} fun make() { var a = A(); a.v = 1; return a; } print make().v;", wantOutput: "1\n"},
+		{name: "given a function stored in a field, calls it through the field", source: `class A {} fun hi() { print "hi"; } var a = A(); a.f = hi; a.f();`, wantOutput: "hi\n"},
+		{name: "given a field named like a variable, keeps them apart", source: "var x = 1; class A {} var a = A(); a.x = 2; print x; print a.x;", wantOutput: "1\n2\n"},
+	})
+}
+
+// Exercise 12.12. A get can fail in two ways, both reported at the property name:
+// the object is not an instance, or it has no such field. Only an instance has
+// properties: numbers, nil, strings, functions and classes do not.
+func TestInterpretGetErrors(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a get on a number, reports that only instances have properties", source: "var n = 1; n.x;", wantError: "1:14 Runtime error at 'x': Only instances have properties."},
+		{name: "given a get on nil, reports that only instances have properties", source: "nil.x;", wantError: "1:5 Runtime error at 'x': Only instances have properties."},
+		{name: "given a get on a string, reports that only instances have properties", source: `"s".x;`, wantError: "1:5 Runtime error at 'x': Only instances have properties."},
+		{name: "given a get on a function, reports that only instances have properties", source: "fun f() {} f.x;", wantError: "1:14 Runtime error at 'x': Only instances have properties."},
+		{name: "given a get on a native function, reports that only instances have properties", source: "clock.x;", wantError: "1:7 Runtime error at 'x': Only instances have properties."},
+		{name: "given a get on a class, reports that only instances have properties", source: "class A {} A.x;", wantError: "1:14 Runtime error at 'x': Only instances have properties."},
+		{name: "given a get on a field that holds a number, reports that only instances have properties", source: "class A {} var a = A(); a.n = 1; a.n.x;", wantError: "1:38 Runtime error at 'x': Only instances have properties."},
+		{name: "given a field that was never set, reports it as undefined", source: "class A {} var a = A(); print a.x;", wantError: "1:33 Runtime error at 'x': Undefined property 'x'."},
+		{name: "given a chain with a missing first field, reports the first one", source: "class A {} var a = A(); a.b.c;", wantError: "1:27 Runtime error at 'b': Undefined property 'b'."},
+		{name: "given a field set on one instance, another instance does not have it", source: "class A {} var a = A(); a.x = 1; var b = A(); print b.x;", wantError: "1:55 Runtime error at 'x': Undefined property 'x'."},
+	})
+}
+
+// Exercise 12.13. A set on something that is not an instance fails at the
+// property name, and the order of evaluation is part of the language: the object
+// first, then the check that it is an instance, then the value. So the value of a
+// failed set is never evaluated (no output from say), while for a good set the
+// object is evaluated before the value.
+func TestInterpretSetErrorsAndOrder(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a set on a number, reports that only instances have fields", source: "var n = 1; n.x = 2;", wantError: "1:14 Runtime error at 'x': Only instances have fields."},
+		{name: "given a set on a class, reports that only instances have fields", source: "class A {} A.x = 1;", wantError: "1:14 Runtime error at 'x': Only instances have fields."},
+		{
+			name:       "given a set on a non-instance, does not evaluate the value",
+			source:     `var n = 1; fun say(v) { print v; return v; } n.x = say("value");`,
+			wantOutput: "",
+			wantError:  "1:48 Runtime error at 'x': Only instances have fields.",
+		},
+		{
+			name:       "given a set on an instance, evaluates the object before the value",
+			source:     `class A {} fun obj() { print "object"; return A(); } fun say(v) { print v; return v; } obj().x = say("value");`,
+			wantOutput: "object\nvalue\n",
+		},
+		{name: "given an error in the value, reports it at its own position", source: "class A {} var a = A(); a.x = missing;", wantError: "1:31 Runtime error at 'missing': Undefined variable 'missing'."},
+		{
+			name:       "given an error in the object, does not evaluate the value",
+			source:     "fun say(v) { print v; return v; } missing.x = say(1);",
+			wantOutput: "",
+			wantError:  "1:35 Runtime error at 'missing': Undefined variable 'missing'.",
+		},
+	})
+}
+
+// Exercise 12.14. Methods live on the class, not on the instance: reading a name
+// on an instance looks at its fields first and then at the methods of its class.
+// These cases use no "this" yet, so a method here is a function reached through
+// an instance.
+func TestInterpretMethods(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a method, calling it through an instance runs its body", source: `class A { f() { print "f"; } } A().f();`, wantOutput: "f\n"},
+		{name: "given a method with parameters, passes the arguments and returns the value", source: "class A { add(a, b) { return a + b; } } print A().add(1, 2);", wantOutput: "3\n"},
+		{name: "given a method read without a call, shows it as a function", source: "class A { f() {} } print A().f;", wantOutput: "<fn f>\n"},
+		{name: "given a method stored in a variable, calls it later", source: `class A { f() { print "f"; } } var m = A().f; m();`, wantOutput: "f\n"},
+		{name: "given two classes with a method of the same name, each class uses its own", source: `class A { f() { print "A"; } } class B { f() { print "B"; } } A().f(); B().f();`, wantOutput: "A\nB\n"},
+		{name: "given a method declared twice in one class, the later one wins", source: "class A { f() { print 1; } f() { print 2; } } A().f();", wantOutput: "2\n"},
+		{name: "given a method and a field of the same name, the field shadows the method", source: `class A { f() { print "method"; } } var a = A(); a.f = 1; print a.f;`, wantOutput: "1\n"},
+		{name: "given a field that holds a function, the call runs the function and not the method", source: `class A { f() { print "method"; } } fun g() { print "field"; } var a = A(); a.f = g; a.f();`, wantOutput: "field\n"},
+		{name: "given a method that reads a global, finds it at call time", source: `var x = "outer"; class A { f() { print x; } } A().f();`, wantOutput: "outer\n"},
+		{name: "given a method of a local class that reads a local around it, finds it", source: `{ var x = "local"; class A { f() { print x; } } A().f(); }`, wantOutput: "local\n"},
+		{name: "given a method that makes an instance of its own class, finds the class (global)", source: "class A { make() { return A(); } } print A().make();", wantOutput: "A instance\n"},
+		{name: "given a method that makes an instance of its own class, finds the class (local)", source: "{ class A { make() { return A(); } } print A().make(); }", wantOutput: "A instance\n"},
+		{name: "given a method with a wrong number of arguments, reports it at the closing parenthesis", source: "class A { f(a) {} } A().f();", wantError: "1:27 Runtime error at ')': Expected 1 arguments but got 0."},
+		{name: "given a name that is neither a field nor a method, reports it as undefined", source: "class A {} A().f();", wantError: "1:16 Runtime error at 'f': Undefined property 'f'."},
+		{name: "given a method read on the class itself, reports that only instances have properties", source: "class A { f() {} } A.f;", wantError: "1:22 Runtime error at 'f': Only instances have properties."},
+	})
+}
+
+// Exercise 12.15 and 12.18. A method is a function that remembers the instance it
+// was read from: reading it makes a bound method, a new function whose closure
+// has "this" in it. The instance is fixed at the read, not at the call, so the
+// method keeps it when it is stored, passed around or copied to another object.
+func TestInterpretThis(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a method that prints a field of this, reads it from the instance", source: `class Person { sayName() { print this.name; } } var jane = Person(); jane.name = "Jane"; jane.sayName();`, wantOutput: "Jane\n"},
+		{name: "given a method stored in a variable, still knows its instance", source: `class Person { sayName() { print this.name; } } var jane = Person(); jane.name = "Jane"; var m = jane.sayName; m();`, wantOutput: "Jane\n"},
+		{
+			name:       "given the book's example, a method copied to another object keeps its own instance",
+			source:     `class Person { sayName() { print this.name; } } var jane = Person(); jane.name = "Jane"; var bill = Person(); bill.name = "Bill"; bill.sayName = jane.sayName; bill.sayName();`,
+			wantOutput: "Jane\n",
+		},
+		{name: "given a method that returns this, gives back the instance it was called on", source: "class A { me() { return this; } } var a = A(); print a.me() == a;", wantOutput: "true\n"},
+		{name: "given a method that prints this, shows the instance", source: "class A { me() { print this; } } A().me();", wantOutput: "A instance\n"},
+		{name: "given a method that sets a field of this, the instance has it after the call", source: "class A { setX(v) { this.x = v; } } var a = A(); a.setX(3); print a.x;", wantOutput: "3\n"},
+		{name: "given a method that calls another method through this, runs it on the same instance", source: `class A { f() { return this.g(); } g() { return "g"; } } print A().f();`, wantOutput: "g\n"},
+		{name: "given two instances, each method call sees its own instance", source: "class A { show() { print this.n; } } var a = A(); var b = A(); a.n = 1; b.n = 2; a.show(); b.show();", wantOutput: "1\n2\n"},
+		{name: "given a function inside a method, keeps this", source: "class A { make() { fun inner() { print this.n; } return inner; } } var a = A(); a.n = 5; var f = a.make(); f();", wantOutput: "5\n"},
+		{name: "given a class inside a method, this in the inner method is the inner instance", source: "class Outer { make() { class Inner { who() { print this; } } Inner().who(); } } Outer().make();", wantOutput: "Inner instance\n"},
+		{name: "given a method of a local class, reads a local around the class and this", source: `{ var x = "local"; class A { f() { print x; print this; } } A().f(); }`, wantOutput: "local\nA instance\n"},
+		{name: "given a method with parameters, reads the parameter and this", source: "class A { add(n) { return this.base + n; } } var a = A(); a.base = 10; print a.add(5);", wantOutput: "15\n"},
+		{name: "given the same method read twice, makes two different bound functions", source: "class A { f() {} } var a = A(); print a.f == a.f;", wantOutput: "false\n"},
+		{name: "given a missing property read through this, reports it at the name", source: "class A { f() { return this.missing; } } A().f();", wantError: "1:29 Runtime error at 'missing': Undefined property 'missing'."},
+	})
+}
+
+// Exercise 12.19. Making an object takes two steps: the class call allocates an
+// instance, then runs the method called init on it, with the arguments of the
+// call. The call still gives back the instance, and the class takes as many
+// arguments as init does. A class without init takes none.
+func TestInterpretInitializer(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given an init, calling the class runs it", source: `class A { init() { print "init"; } } A();`, wantOutput: "init\n"},
+		{name: "given an init with parameters, passes the arguments of the call", source: "class A { init(a, b) { print a + b; } } A(1, 2);", wantOutput: "3\n"},
+		{name: "given an init that sets a field, the instance has it", source: "class A { init(n) { this.n = n; } } var a = A(5); print a.n;", wantOutput: "5\n"},
+		{name: "given an init, the call runs it first and still gives back the instance", source: `class A { init() { print "init"; } } print A();`, wantOutput: "init\nA instance\n"},
+		{name: "given two calls, runs init each time", source: `class A { init() { print "init"; } } A(); A();`, wantOutput: "init\ninit\n"},
+		{name: "given an init with an early bare return, stops there", source: "class A { init() { print 1; return; print 2; } } A();", wantOutput: "1\n"},
+		{name: "given an init that reads a local around a local class, finds it", source: `{ var x = "local"; class A { init() { print x; } } A(); }`, wantOutput: "local\n"},
+		{name: "given too few arguments for init, reports the expected and actual count", source: "class A { init(a) {} } A();", wantError: "1:26 Runtime error at ')': Expected 1 arguments but got 0."},
+		{name: "given too many arguments for init, reports the expected and actual count", source: "class A { init(a) {} } A(1, 2);", wantError: "1:30 Runtime error at ')': Expected 1 arguments but got 2."},
+		{name: "given an init that fails, the call fails with its error", source: "class A { init() { print missing; } } A();", wantError: "1:26 Runtime error at 'missing': Undefined variable 'missing'."},
+		{name: "given an init that makes an instance of its own class, stops with a stack overflow", source: "class A { init() { A(); } } A();", wantError: "1:22 Runtime error at ')': Stack overflow."},
+	})
+}
+
+// Exercise 12.20. init is a method like any other, so it can also be called
+// directly on an instance. A call like that, and a bare "return;" in init, give
+// back the instance (this) and not nil, as in the book. Only a method called init
+// of a class is an initializer: the flag is set where the class is declared, not
+// found by the name at every call, so a plain function named init is not one.
+func TestInterpretInitializerGivesBackThis(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a direct call of init, runs it again and gives back the instance", source: `class A { init() { print "init"; } } var a = A(); print a.init();`, wantOutput: "init\ninit\nA instance\n"},
+		{name: "given a direct call of init, the value is the same instance", source: "class A { init() {} } var a = A(); print a.init() == a;", wantOutput: "true\n"},
+		{name: "given a bare return in init, a direct call still gives back the instance", source: "class A { init() { return; } } var a = A(); print a.init() == a;", wantOutput: "true\n"},
+		{name: "given an early return in init, the call of the class still gives back the instance", source: "class A { init(x) { if (x) return; this.y = 1; } } print A(true);", wantOutput: "A instance\n"},
+		{name: "given an early return in init, the rest of the body is skipped, and a later direct call runs it", source: "class A { init(x) { if (x) return; this.y = 1; } } var a = A(true); a.init(false); print a.y;", wantOutput: "1\n"},
+		{name: "given init read into a variable, calling it later gives back its instance", source: "class A { init() {} } var a = A(); var m = a.init; print m() == a;", wantOutput: "true\n"},
+		{name: "given a direct call of init with arguments, sets up the instance again", source: "class A { init(n) { this.n = n; } } var a = A(1); a.init(2); print a.n;", wantOutput: "2\n"},
+		{name: "given init read without a call, shows it as a function", source: "class A { init() {} } print A().init;", wantOutput: "<fn init>\n"},
+		{name: "given a method that is not init, a call without return gives nil", source: "class A { f() {} } print A().f();", wantOutput: "nil\n"},
+		{name: "given a method that is not init, a bare return gives nil", source: "class A { f() { return; } } print A().f();", wantOutput: "nil\n"},
+		{name: "given a function named init outside a class, it is an ordinary function", source: "fun init() { return 1; } print init();", wantOutput: "1\n"},
+		{name: "given a function named init inside an init, it is an ordinary function", source: "class A { init() { fun init() { return 1; } print init(); } } A();", wantOutput: "1\n"},
+	})
+}
+
+// Exercise 12.22. Whole programs that use classes the way a user would, through
+// the real scanner, parser, resolver and interpreter. They pin how the pieces
+// work together: classes and instances are ordinary values (passed, stored,
+// returned, compared by identity), state lives in fields and is reached through
+// this, and methods can recurse, chain and close over this.
+func TestInterpretClassPrograms(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a class passed to a function, the function can call it", source: "fun make(c) { return c(); } class A {} print make(A);", wantOutput: "A instance\n"},
+		{name: "given a class stored in a field, calls it through the field", source: "class A {} class B {} var b = B(); b.k = A; print b.k();", wantOutput: "A instance\n"},
+		{name: "given a class declared in a function and returned, the caller can use it", source: "fun make() { class Local { hi() { print \"hi\"; } } return Local; } make()().hi();", wantOutput: "hi\n"},
+		{name: "given a class that makes an instance of another class in init, keeps it in a field", source: "class A {} class B { init() { this.a = A(); } } print B().a;", wantOutput: "A instance\n"},
+		{name: "given instances of two classes, they are not equal", source: "class A {} class B {} print A() == B();", wantOutput: "false\n"},
+		{name: "given a global class name reused for a variable, the variable replaces it", source: "class A {} var A = 1; print A;", wantOutput: "1\n"},
+		{name: "given a counter class, each instance counts on its own", source: "class Counter { init() { this.n = 0; } inc() { this.n = this.n + 1; return this.n; } } var c = Counter(); print c.inc(); print c.inc(); var d = Counter(); print d.inc();", wantOutput: "1\n2\n1\n"},
+		{name: "given a method that returns a function over this, the function shares the instance state", source: "class A { init() { this.n = 0; } counter() { fun inc() { this.n = this.n + 1; return this.n; } return inc; } } var a = A(); var inc = a.counter(); print inc(); print inc(); print a.n;", wantOutput: "1\n2\n2\n"},
+		{name: "given methods that return this, calls chain", source: "class A { init() { this.n = 0; } add(k) { this.n = this.n + k; return this; } } print A().add(1).add(2).n;", wantOutput: "3\n"},
+		{name: "given an init that calls a method, the method runs on the new instance", source: "class A { init() { this.setup(); } setup() { this.x = 1; } } print A().x;", wantOutput: "1\n"},
+		{name: "given a set as the value of a method, returns the stored value", source: "class A { f() { return this.x = 5; } } print A().f();", wantOutput: "5\n"},
+		{name: "given an instance that holds itself, the field is the same instance", source: "class A {} var a = A(); a.self = a; print a.self.self == a;", wantOutput: "true\n"},
+		{name: "given instances made in a loop, each is a new object", source: "class A {} for (var i = 0; i < 3; i = i + 1) { var a = A(); a.n = i; print a.n; }", wantOutput: "0\n1\n2\n"},
+		{name: "given a recursive method, each call has its own parameters and the same this", source: "class A { fact(n) { if (n <= 1) return 1; return n * this.fact(n - 1); } } print A().fact(5);", wantOutput: "120\n"},
+		{name: "given two methods that call each other through this, they find each other", source: "class A { even(n) { if (n == 0) return true; return this.odd(n - 1); } odd(n) { if (n == 0) return false; return this.even(n - 1); } } print A().even(10);", wantOutput: "true\n"},
+		{name: "given a method that recurses for ever, stops with a stack overflow at the recursive call", source: "class A { f() { return this.f(); } } A().f();", wantError: "1:31 Runtime error at ')': Stack overflow."},
+		{name: "given an error inside a method, reports it at its own position", source: "class A { f() { return -nil; } } A().f();", wantError: "1:24 Runtime error at '-': Operand must be a number."},
+	})
 }

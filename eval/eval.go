@@ -40,13 +40,21 @@ func (i *Interpreter) Evaluate(expr ast.Expr) (any, error) {
 	case *ast.Binary:
 		return i.evaluateBinary(node)
 	case *ast.Variable:
-		return i.lookUpVariable(node)
+		return i.lookUpVariable(node.Name, node)
 	case *ast.Assign:
 		return i.evaluateAssign(node)
 	case *ast.Logical:
 		return i.evaluateLogical(node)
 	case *ast.Call:
 		return i.evaluateCall(node)
+	case *ast.This:
+		// "this" is a local variable of the scope bind made, so it is looked up
+		// by the depth the resolver recorded, like any other variable.
+		return i.lookUpVariable(node.Keyword, node)
+	case *ast.Get:
+		return i.evaluateGet(node)
+	case *ast.Set:
+		return i.evaluateSet(node)
 	default:
 		// Only a bug can reach this (a nil tree, or a node type without a case
 		// here), never the user's program. Same rule as ast.Print, ADR-005.
@@ -88,11 +96,15 @@ func (i *Interpreter) evaluateAssign(node *ast.Assign) (any, error) {
 // environments out from the current one, or in the globals when the resolver
 // recorded nothing. Only the global lookup can fail for the user, because a global
 // may not exist (yet); a local always does, which is why GetAt has no error.
-func (i *Interpreter) lookUpVariable(node *ast.Variable) (any, error) {
-	if distance, local := i.locals[node]; local {
-		return i.environment.GetAt(distance, node.Name.Lexeme), nil
+//
+// It takes the name and the expression separately because the resolver's table is
+// keyed by the expression node, and more than one kind of node is looked up by a
+// name: a variable, and "this".
+func (i *Interpreter) lookUpVariable(name token.Token, expr ast.Expr) (any, error) {
+	if distance, local := i.locals[expr]; local {
+		return i.environment.GetAt(distance, name.Lexeme), nil
 	}
-	return i.globals.Get(node.Name)
+	return i.globals.Get(name)
 }
 
 // evaluateLogical is and/or. Unlike evaluateBinary it evaluates the left side
@@ -166,6 +178,42 @@ func (i *Interpreter) evaluateCall(node *ast.Call) (any, error) {
 	// Deferred so the count also goes back down when the call fails or returns.
 	defer func() { i.callDepth-- }()
 	return function.Call(i, arguments)
+}
+
+// evaluateGet reads a property. Only an instance has them: a number, a class or
+// a function does not, and the error says so at the property name.
+func (i *Interpreter) evaluateGet(node *ast.Get) (any, error) {
+	object, err := i.Evaluate(node.Object)
+	if err != nil {
+		return nil, err
+	}
+	instance, isInstance := object.(*Instance)
+	if !isInstance {
+		return nil, &RuntimeError{Token: node.Name, Message: "Only instances have properties."}
+	}
+	return instance.get(node.Name)
+}
+
+// evaluateSet stores a value in a field and returns it, so a set can be used
+// inside a larger expression, like an assignment. The order is part of the
+// language, because a program can see it: the object is evaluated first, then it
+// is checked to be an instance, and only then is the value evaluated. A set on
+// something that is not an instance therefore never runs the right-hand side.
+func (i *Interpreter) evaluateSet(node *ast.Set) (any, error) {
+	object, err := i.Evaluate(node.Object)
+	if err != nil {
+		return nil, err
+	}
+	instance, isInstance := object.(*Instance)
+	if !isInstance {
+		return nil, &RuntimeError{Token: node.Name, Message: "Only instances have fields."}
+	}
+	value, err := i.Evaluate(node.Value)
+	if err != nil {
+		return nil, err
+	}
+	instance.set(node.Name.Lexeme, value)
+	return value, nil
 }
 
 // evaluateArguments evaluates the argument expressions from left to right and
@@ -339,8 +387,8 @@ func (i *Interpreter) evaluateBinary(node *ast.Binary) (any, error) {
 }
 
 // Stringify returns the text a Lox user sees for a value: nil as "nil", strings
-// without quotes, numbers without a trailing ".0", and functions as "<fn name>"
-// or "<native fn>".
+// without quotes, numbers without a trailing ".0", functions as "<fn name>" or
+// "<native fn>", and classes and their instances by their own String method.
 func Stringify(value any) string {
 	switch typed := value.(type) {
 	case nil:
@@ -353,7 +401,10 @@ func Stringify(value any) string {
 		// 'f' never uses an exponent (fmt would print 1234567 as 1.234567e+06) and
 		// -1 keeps the fewest digits that read back as the same number (D22).
 		return strconv.FormatFloat(typed, 'f', -1, 64)
-	case Callable:
+	case fmt.Stringer:
+		// Every value that is not a Go basic type prints itself: callables, classes
+		// and instances. Not every one of them is a Callable (an instance is not),
+		// which is why the case is fmt.Stringer and not Callable (D55).
 		return typed.String()
 	default:
 		// Only a bug can hand over another Go type; Evaluate never produces one.

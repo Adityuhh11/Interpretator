@@ -733,3 +733,258 @@
   workflow. Next: chapter 11, resolving and binding, which fixes the scoping
   leak (the pinned test then expects `global` twice), moves the top-level return
   check out of `Interpret` and needs `globals` again.
+
+## 2026-11-27 · [decision] Resolving and binding: a separate pass (D45–D53)
+- The resolver is its own package with a pure `Resolve` and a side table keyed by
+  node pointer: ADR-029 (D45, D47, D50).
+- The depths are passed to `Interpret`, merged into the interpreter's table, and
+  trusted: a wrong depth panics, it is never a user error: ADR-030 (D46, D51).
+- The resolver collects errors and the program does not run; `return` outside a
+  function moves from run time to resolution; a bool tracks "inside a function":
+  ADR-031 (D48, D49, D52, D53).
+- ADR-022, ADR-024 and ADR-028 got an update note for chapter 11.
+- Deviations from the plan: `Interpret` merges the new depths into the table it
+  has (`maps.Copy`) instead of replacing it, so functions from an earlier call keep
+  working; `Environment.GetAt` and `AssignAt` are exported and take the name as a
+  string, so their tests stay black box. D53 was not planned: the book's checks
+  missed an assignment in an own initializer, and the fuzzer found it.
+- Concept: SE_03 — static versus dynamic scope, static errors, early binding of
+  names. SE_08 — single responsibility and a one-way package dependency. SE_10 —
+  a pure stage is testable alone, contracts are checked by fuzzing.
+
+## 2026-11-27 · [refactor] Remove the top-level return conversion
+- Smell: Dead Code. Once the resolver rejects `return` outside a function, the
+  conversion in `Interpret` and the `return` token kept in `returnSignal` could
+  never be reached by a user program.
+- Refactoring: Remove Dead Code, with the cases moved to the resolver tests. The
+  change also made `returnSignal.Error()` say "the resolver was skipped".
+- Commits: d5fa24c (before, wires the resolver in) → f0f51e7 (after).
+- Protected by: `TestResolveReturnOutsideAFunction` and the end-to-end case
+  `top_level_return`, now exit 65.
+- Concept: SE_08 — Dead Code, Beck's fourth rule (fewest elements).
+
+## 2026-11-27 · [refactor] Extract Function in the resolver and in `main`
+- Smell: Duplicate Code. `declare`, `define` and `isBeingDeclared` each repeated
+  "if there is no scope, do nothing, else take the last one". Refactoring:
+  Extract Function, `innermostScope`, which returns nil at top level; reading a nil
+  map finds nothing and writing panics, so `declare` and `define` check for nil.
+  Commits: 5144333 → f61c13d. Protected by the `TestResolve*` tables, especially
+  the global cases of 11.6 and 11.7.
+- Smell: Duplicate Code and Long Function. `run` in `main` had three copies of
+  "print the error and return exit 65", one per reading stage. Refactoring: Extract
+  Function, `analyze` (scan, parse, resolve), so the stages share one exit and
+  the comment about why a stage is skipped lives in one place. Commits: f61c13d →
+  65e78a7. Protected by `TestRun` and `TestEndToEnd`.
+- No test was changed in either commit. 5144333 is a comments-only commit that
+  explains why only the innermost scope is checked and links the resolver to
+  `Function.Call`.
+- Not done on purpose: one shared error type for `parser.Error` and
+  `resolver.Error` (five repeated lines, two users), splitting
+  `interpreter_test.go`.
+- Concept: SE_08 — one smell, one change, tests green.
+
+## 2026-11-27 · [bug] The fuzzer found an assignment in an own initializer
+- Input: `{var a=a=0;}`. The resolver rejected reading a local in its own
+  initializer but not assigning to it, so the assignment was resolved to a variable
+  that is declared and not yet defined. At run time `AssignAt` found no such name
+  and panicked.
+- The book's Java `assignAt` would have created the variable silently, which hides
+  the same mistake. Fix `a8ed2e2`: the check of 11.6 also runs for assignments,
+  with its own message, "Can't assign to local variable in its own initializer.".
+- Found because `FuzzInterpret` resolves first and `AssignAt` panics on
+  disagreement (ADR-030). Protected by
+  `TestResolveAssignmentToLocalInItsOwnInitializer`.
+- Concept: SE_10 — fuzzing finds contract violations. SE_03 — a variable must be
+  defined before it is assigned.
+
+## 2026-11-27 · [test] Resolver tests, behaviour tables and end to end
+- Resolver tests are sociable like D15: real scanner and parser, then `Resolve`.
+  Depths are checked through `resolveDepths`, a helper that maps "line:column" of
+  each use to its depth, so the tests never touch node pointers. Errors are
+  checked by exact text and position.
+- Mutation checks: removing `endScope`, breaking `isBeingDeclared`, removing the
+  duplicate declaration check, and breaking the restore of the "inside a function"
+  flag (the first attempt did not compile, the second run was caught) each made the
+  intended tests fail. Replacing the depth table in `Interpret` instead of merging passed
+  every earlier test, which led to `TestInterpretKeepsTheDepthsOfAnEarlierProgram`
+  (`9348d59`).
+- Behaviour tables through the whole pipeline: the book's program, a closure over
+  a later shadowed name, assignment through a closure, `var a = a;` at global and at
+  local level, mutual recursion of globals (`3872dc2`). End to end: `scope_fix`
+  and `resolution_errors`; the expected output and error positions were written by
+  hand before the binary ran (`6d4fc67`).
+- Fuzz: `FuzzResolve` includes loops and functions because the resolver always
+  stops; `FuzzInterpret` resolves first. Two 40-second runs, about 3.8 million and
+  4.2 million executions, no failure after `a8ed2e2`.
+- Tests changed on purpose (D52): the scoping-leak test now expects `global`
+  twice; the top-level return, shared-scope and `var a = a + 1` cases moved from
+  `eval` to the resolver tests; `top_level_return.out` is exit 65.
+- Test doubles: none new. `bytes.Buffer` is still the fake for stdout.
+- Concept: SE_10 — sociable tests, mutation checks, tests that change on purpose.
+
+## 2026-11-27 · [learned] Go details and limits (chapter 11)
+- A map keyed by an interface value that holds a pointer compares by pointer, so
+  two nodes that print the same are two keys and two programs never collide.
+- Reading from a nil map returns the zero value, writing to it panics. That decides
+  what `innermostScope` may return for top level.
+- `maps.Copy(dst, src)` adds src to dst; with a nil src it does nothing, so a nil
+  table means "every variable is a global" and does not panic.
+- A slice is the stack: `append` to push, `[:len-1]` to pop. No `Stack` type.
+- `errors.AsType[*resolver.Error](err)` is the generic form of `errors.As` and
+  finds the type inside a joined error without a target variable.
+- `defer` restores the "inside a function" flag on every way out of
+  `resolveFunction`; the old value is put back, not `false`.
+- Order facts: a function's name is defined before its body is walked (so it can
+  call itself), a variable is defined after its initializer; the resolver visits
+  both branches of an `if` and a loop body once because it reads the program and
+  does not run it.
+- Known limits, not fixed: unused locals are not reported (challenge 3); a name
+  lookup still walks maps, not slots (challenge 4); `resolver.Error` repeats
+  `parser.Error`; `FuzzInterpret` still skips `fun` and loops, so depths inside
+  function scopes are not fuzzed.
+
+## 2026-11-27 · [session] Chapter 11, exercises 11.1–11.15, review and refactors
+- Done: `resolver` package (scopes, blocks, variables, assignment, functions, three
+  errors), `Environment.GetAt` and `AssignAt`, depths passed to `Interpret`,
+  top-level return moved to resolution, `main` wired as scan, parse, resolve,
+  interpret, behaviour, end-to-end and fuzz tests, one fuzz-found bug, three
+  review commits, ADR-029 to ADR-031 and three ADR updates. PR #10 merged
+  2026-11-28.
+- Commits: eb5deb2, 2734200, c72e00c, 45a9c32, e092656, ebcbe3c, 454d650, a5ef62e,
+  e1f3807, d5fa24c, f0f51e7, 3872dc2, 6d4fc67, a8ed2e2, 20a0f3f, 9348d59, 5144333,
+  f61c13d, 65e78a7; docs c8142c5.
+- Coverage on main: ast 100.0%, eval 100.0%, parser 100.0%, resolver 100.0%,
+  scanner 100.0%, token 100.0%, cmd/interpretator 96.9%. `go test -race`, `go vet`
+  and `golangci-lint` (0 issues) pass.
+- Behaviour changes: a closure keeps the variable it was written with (the leak of
+  chapter 10 is gone); `fun f(a) { var a; }` and a top-level `return` are now
+  errors before the program runs (exit 65); `{ var a = a; }` and `{ var a = a = 0; }`
+  are errors.
+- Open: quiz (why a function name may be defined before its body is resolved and a
+  variable may not, `var a = a;` in other languages, static versus dynamic scope,
+  why globals stay late bound); stretch challenges 3 and 4. Next: chapter 12,
+  classes.
+
+## 2026-11-29 · [decision] Classes: objects, this, initializers, kinds (D54–D65)
+- Classes and instances are pointer values, fields shadow methods, property errors
+  are runtime errors at the name token, the class name is bound with one `Define`:
+  ADR-032 (D54–D57, D62).
+- `this` is a scope that the resolver and `Function.bind` build in step; a method
+  read from an instance is bound each time: ADR-033 (D58).
+- An initializer always gives back its instance, and the arity of a class is the
+  arity of its `init`: ADR-034 (D60, D61).
+- The parser's function rule takes a kind, the resolver tracks a `functionKind` and
+  a `classKind`: ADR-035 (D59, D63).
+- D64: class programs are not fuzzed by `FuzzInterpret`, because a method can recurse
+  without a `fun`: ADR-022 updated. D65, no ADR: static methods and getters are
+  stretch only. ADR-023, ADR-029 and ADR-031 got an update note.
+- Deviations from the plan: D55 landed with the class value (12.7) because a class
+  had to print before it was callable. D62 could not be tested until methods existed
+  and was decided in 12.14. `ast.InitializerName` was added because `eval` and the
+  resolver both need the name. The parser got `this` (12.16) before the resolver so
+  the resolver tests could use real sources. Two commits changed two stages at once:
+  a get and a set (`d730288`), and the `this` scope with `bind` (`342904f`).
+- Concept: SE_03 — objects, identity, encapsulation (open fields), closures as bound
+  methods, constructors. SE_08 — Primitive Obsession, two places that change
+  together. SE_10 — an observable evaluation order is a testable contract.
+
+## 2026-11-29 · [refactor] Preparing for classes: function kind, resolver kinds, lookUpVariable
+- Parser: the function rule was about to be copied for methods. Refactoring:
+  Parameterize Function, `function(kind)`, with `functionDeclaration` kept as a thin
+  wrapper. Commits: c2c01af (before) → 5b55e28 (after).
+- Resolver: Primitive Obsession, a bool `insideFunction` that had to become a kind.
+  Refactoring: Replace Type Code, an `int` type with `iota` constants. Commits:
+  57a3849 → 0d41e90.
+- Eval: `lookUpVariable` took a `*ast.Variable`, but `this` is looked up by a name
+  too. Refactoring: Change Function Declaration, it takes the name and the
+  expression. Commits: 3fb8a5a → f00af0f.
+- Each change is its own commit and no test changed. Protected by `TestParseFunction*`,
+  `TestResolveReturnOutsideAFunction` and the `TestResolve*` depth tables,
+  `TestInterpret*` for variables and closures.
+- Concept: SE_08 — a refactor first, behaviour after, one change per commit.
+
+## 2026-11-29 · [refactor] Review: Magic Literal and Duplicate Code
+- Smell: Magic Literal. The string `"this"` was spelled four times, in `Function.bind`,
+  twice in `Function.Call`, and in the resolver. If one changed, `GetAt` would panic.
+  Refactoring: Replace Magic Literal, `ast.ThisName` next to `ast.InitializerName`.
+  Commits: 9ea1604 (before) → 6e2fa2e (after).
+- Smell: Duplicate Code. `Function.Call` returned `this` in two branches of one
+  switch. Refactoring: Consolidate Duplicate Conditional Fragments, one `if
+  f.isInitializer` after the error check. Commits: 6e2fa2e → 5d0547f.
+- No test changed. Protected by `TestInterpretInitializerGivesBackThis` and
+  `TestInterpretInitializer`; swapping the initializer check with the `returned`
+  check made two tests fail.
+- Not done on purpose: keeping the instance on `Function` (needed only with static
+  methods), one helper for `== ast.InitializerName` (two copies), splitting
+  `interpreter_test.go`, a nesting depth limit.
+- Concept: SE_08 — Replace Magic Literal, Beck's third rule (no duplication).
+
+## 2026-11-29 · [test] Class tests
+- Sociable like D15: real scanner, parser and resolver. `eval` tests run through
+  `Interpret`; parser and resolver tests check exact text and positions. The helper
+  `resolveDepths` also maps a `this`.
+- Behaviour tables: declaration, call, fields, get and set errors, set order,
+  methods, `this`, initializers. `TestInterpretClassPrograms` has 17 cases through
+  the whole pipeline: independent instances, class identity, a method that names its
+  own class, a class as an argument, depth through methods, errors inside `init`.
+  It passed on the first run because it pins behaviour that already worked.
+- End to end: `classes`, `bound_methods`, `class_runtime_errors` (exit 70) and
+  `class_resolution_errors` (exit 65). Output and error positions were written by
+  hand before the binary ran, and matched.
+- Fuzz: class, `this` and property seeds in `FuzzParse` and `FuzzResolve`, property
+  error seeds in `FuzzInterpret`, which skips `class` (D64). 40-second runs, about
+  10.9 million, 8.8 million and 8.3 million executions, no failure.
+- Mutation checks, each caught: the restore of `currentFunction`, the class name
+  `declare` and `define`, the end-of-input guard in the class body, set evaluating
+  the value first, `bind` defining `nil` (13 tests), a wrong scope name (5), `bind`
+  dropping the initializer flag (4), every method an initializer (6), the wrong
+  function kind in the resolver (9), a fields map shared by all instances (23 cases).
+- Tests changed on purpose: two expected depths in `TestResolveClassDepth`, 1 → 2.
+  The `eval` tests cannot hold `return value;` in an `init`, because their helper
+  fails on resolution errors; that case is only in the resolver tests.
+- A test showed that the end-of-input guard in the class body does not prevent an
+  endless loop (the function rule fails at the end anyway). It only keeps the message
+  "Expect '}' after class body.", and the test pins the message.
+- Test doubles: none new. `bytes.Buffer` is still the fake for stdout.
+- Concept: SE_10 — mutation checks as a measure of a test, tests that pin existing
+  behaviour, expected output written before the run.
+
+## 2026-11-29 · [learned] Go details and limits (chapter 12)
+- A nil `*ast.FunctionStmt` stored in an `ast.Stmt` is not equal to nil: the
+  interface holds a type and a nil pointer. That is why `functionDeclaration` returns
+  a plain nil `Stmt` on failure.
+- A type satisfies `fmt.Stringer` by its method set. With pointer receivers only
+  `*Class` and `*Instance` do, so `case fmt.Stringer` matches the pointers.
+- `iota` after a typed constant gives an enumerated type; unexported, because
+  nothing outside the package needs it.
+- A method read from an instance is a new `*Function` with a new environment: a
+  closure over `this`. A map of methods is shared by all instances, the fields map
+  is per instance.
+- `errors.As` leaves its target nil when nothing matches, so `returned != nil` can
+  be tested after it.
+- Known limits, not fixed: a nesting depth of about two million (`print a.b.b.b…;`
+  or `f()()()…`) still ends in a fatal Go stack overflow, exit 2, as in the chapter 9
+  review; each method read allocates; a get on a class is an error until static
+  methods exist; two methods with one name are not an error; an initializer is only
+  valid after `bind`, which a comment and not a type keeps; `printer` builds Get and
+  Set strings by hand; `interpreter_test.go` is 1419 lines.
+
+## 2026-11-29 · [session] Chapter 12, exercises 12.1–12.24, review and refactors
+- Done: class declarations, instances, properties, methods, `this` with bound
+  methods, initializers; `ast` nodes and printer, parser, resolver kinds and the
+  `this` scope, `eval` `Class` and `Instance`; behaviour, end-to-end and fuzz tests;
+  a review with two refactors; ADR-032 to ADR-035 and three ADR updates.
+- Commits: e8f1caa, c2c01af, 5b55e28, 57a3849, 0d41e90, 9002fe5, 81bf9d9, 8c7fe70,
+  9b399fd, d18e99b, b68eceb, d730288, feec67c, c9b522c, 3fb8a5a, f00af0f, 342904f,
+  35d3c95, 4d80798, 00bd8dd, 74a85b9, 2bfd1c7, e70468c, 9ea1604, 6e2fa2e, 5d0547f.
+- Coverage on `feat/classes`: ast 100.0%, eval 100.0%, parser 100.0%, resolver
+  100.0%, scanner 100.0%, token 100.0%, cmd/interpretator 96.9%. `go test -race`,
+  `go vet` and `golangci-lint` (0 issues) pass.
+- Behaviour changes: `class`, `.name`, `this` and `init` are in the language. New
+  errors: "Can't use 'this' outside of a class.", "Can't return a value from an
+  initializer.", "Only instances have properties.", "Only instances have fields.",
+  "Undefined property 'x'.". `print` shows a class by its name and an instance as
+  `Name instance`.
+- Open: stretch challenges 1 and 2 (static methods, getters); review findings: the
+  initializer needs `bind`, the nesting depth crash, `interpreter_test.go` size.
+  Next: chapter 13, inheritance.

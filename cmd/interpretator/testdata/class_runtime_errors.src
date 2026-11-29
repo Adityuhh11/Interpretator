@@ -1,0 +1,9 @@
+class Cat {
+  init(name) {
+    this.name = name;
+  }
+}
+var cat = Cat("Tom");
+print cat.name;
+print cat.age;
+print "never";
