@@ -1449,3 +1449,51 @@ func TestInterpretSuperclassMustBeAClass(t *testing.T) {
 		{name: "given a name that does not exist, reports it as undefined", source: "class B < Missing {}", wantError: "1:11 Runtime error at 'Missing': Undefined variable 'Missing'."},
 	})
 }
+
+// Exercise 13.7. A method is looked up on the class first and then on its
+// superclass, and so on up the chain, so the nearest class that has the name
+// wins. That is both inheriting (a subclass has the methods of its superclass)
+// and overriding (a method of the subclass hides one of the same name above it).
+func TestInterpretInheritedMethods(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a method of the superclass, a subclass instance can call it", source: `class A { f() { print "A.f"; } } class B < A {} B().f();`, wantOutput: "A.f\n"},
+		{name: "given a method in both classes, the subclass method wins", source: `class A { f() { print "A"; } } class B < A { f() { print "B"; } } B().f();`, wantOutput: "B\n"},
+		{name: "given an overridden method, the superclass keeps its own for its own instances", source: `class A { f() { print "A"; } } class B < A { f() { print "B"; } } A().f();`, wantOutput: "A\n"},
+		{name: "given three classes, a method two levels up is found", source: `class A { f() { print "A"; } } class B < A {} class C < B {} C().f();`, wantOutput: "A\n"},
+		{name: "given a method in the middle of the chain, the nearest one wins", source: `class A { f() { print "A"; } } class B < A { f() { print "B"; } } class C < B {} C().f();`, wantOutput: "B\n"},
+		{name: "given methods in both classes, an instance can call both", source: `class A { f() { print "A.f"; } } class B < A { g() { print "B.g"; } } var b = B(); b.f(); b.g();`, wantOutput: "A.f\nB.g\n"},
+		{name: "given an inherited method read without a call, shows it as a function", source: "class A { f() {} } class B < A {} print B().f;", wantOutput: "<fn f>\n"},
+		{name: "given an inherited method stored in a variable, calls it later", source: `class A { f() { print "A.f"; } } class B < A {} var m = B().f; m();`, wantOutput: "A.f\n"},
+		{name: "given an inherited method that returns a value, passes arguments and returns it", source: "class A { add(a, b) { return a + b; } } class B < A {} print B().add(1, 2);", wantOutput: "3\n"},
+		{name: "given an inherited method that reads this, this is the subclass instance", source: `class A { name() { return this.n; } } class B < A {} var b = B(); b.n = "x"; print b.name();`, wantOutput: "x\n"},
+		{name: "given a field and an inherited method of one name, the field shadows the method", source: `class A { f() { print "method"; } } class B < A {} var b = B(); b.f = 1; print b.f;`, wantOutput: "1\n"},
+		{name: "given classes declared in a block, finds the inherited method", source: `{ class A { f() { print "A"; } } class B < A {} B().f(); }`, wantOutput: "A\n"},
+		{name: "given an instance of the subclass, shows the subclass name", source: "class A {} class B < A {} print B();", wantOutput: "B instance\n"},
+		{name: "given a method of the subclass, the superclass does not have it", source: "class A {} class B < A { g() {} } A().g();", wantError: "1:39 Runtime error at 'g': Undefined property 'g'."},
+	})
+}
+
+// Exercise 13.7. The method "this.g()" is looked up on the instance, which is a
+// subclass instance, so an inherited method that calls another method of the
+// same object runs the override if there is one. This is dynamic dispatch, and it
+// works with no extra code because "this" is the instance and not the class that
+// wrote the method.
+func TestInterpretInheritedMethodCallsAnOverride(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a method of the superclass that calls an overridden method, runs the override", source: `class A { f() { this.g(); } g() { print "A.g"; } } class B < A { g() { print "B.g"; } } B().f();`, wantOutput: "B.g\n"},
+		{name: "given the same method on a superclass instance, runs the original", source: `class A { f() { this.g(); } g() { print "A.g"; } } class B < A { g() { print "B.g"; } } A().f();`, wantOutput: "A.g\n"},
+	})
+}
+
+// Exercise 13.7. A class call runs the init it finds, and the lookup now goes up
+// the chain, so a subclass without its own init takes the arguments of its
+// superclass's init. A subclass init replaces it, as for any method.
+func TestInterpretInheritedInitializer(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a subclass without init, runs the init of the superclass with the arguments", source: "class A { init(x) { this.x = x; } } class B < A {} print B(5).x;", wantOutput: "5\n"},
+		{name: "given a subclass without init, takes the arity of the superclass init", source: "class A { init(x) {} } class B < A {} B();", wantError: "1:41 Runtime error at ')': Expected 1 arguments but got 0."},
+		{name: "given no init anywhere in the chain, takes no arguments", source: "class A {} class B < A {} B(1);", wantError: "1:30 Runtime error at ')': Expected 0 arguments but got 1."},
+		{name: "given an init in both classes, runs only the one of the subclass", source: `class A { init() { print "A.init"; } } class B < A { init() { print "B.init"; } } B();`, wantOutput: "B.init\n"},
+		{name: "given init called directly on a subclass instance, still gives back the instance", source: "class A { init() {} } class B < A {} var b = B(); print b.init() == b;", wantOutput: "true\n"},
+	})
+}

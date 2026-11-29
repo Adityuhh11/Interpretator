@@ -24,10 +24,19 @@ func newClass(name string, superclass *Class, methods map[string]*Function) *Cla
 	return &Class{name: name, superclass: superclass, methods: methods}
 }
 
-// findMethod returns the method called name, if the class declares one.
+// findMethod returns the method called name: the class's own if it declares one,
+// otherwise the one of the nearest superclass that does. Asking itself first is
+// what makes overriding work, and asking up the chain is what makes inheriting
+// work. The chain is as long as the classes written in the program, and it cannot
+// loop: a class only gets a superclass that already existed when it was declared.
 func (c *Class) findMethod(name string) (*Function, bool) {
-	method, found := c.methods[name]
-	return method, found
+	if method, found := c.methods[name]; found {
+		return method, true
+	}
+	if c.superclass != nil {
+		return c.superclass.findMethod(name)
+	}
+	return nil, false
 }
 
 // Arity is the arity of the initializer, because a class call hands its arguments
