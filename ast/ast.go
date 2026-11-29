@@ -97,6 +97,22 @@ type This struct {
 // defined once here, next to the node that is looked up by it.
 const ThisName = "this"
 
+// Super is "super.method", a method looked up in the superclass of the class whose
+// body contains the word. Keyword is the "super" token, kept for the resolver's
+// error position and as the name it is looked up by, like This. Method is only
+// text to look up, like Get.Name, never a variable. A call such as super.f() is
+// a Call whose Callee is a Super, so the argument list is not part of this node.
+type Super struct {
+	Keyword token.Token
+	Method  token.Token
+}
+
+// SuperName is the name under which a method finds its superclass. The resolver
+// declares it in the scope around the "this" scope of a subclass and the
+// interpreter defines it when the class is declared; the two must use the same
+// name, so it is defined once here, next to ThisName (D67).
+const SuperName = "super"
+
 func (*Binary) exprNode()   {}
 func (*Grouping) exprNode() {}
 func (*Literal) exprNode()  {}
@@ -108,6 +124,7 @@ func (*Call) exprNode()     {}
 func (*Get) exprNode()      {}
 func (*Set) exprNode()      {}
 func (*This) exprNode()     {}
+func (*Super) exprNode()    {}
 
 // Compile-time checks that every node is an Expr.
 var (
@@ -122,4 +139,5 @@ var (
 	_ Expr = (*Get)(nil)
 	_ Expr = (*Set)(nil)
 	_ Expr = (*This)(nil)
+	_ Expr = (*Super)(nil)
 )
