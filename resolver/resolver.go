@@ -212,7 +212,10 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 
 // resolveClass declares and defines the class name first, so it is a local of
 // the current scope when this is not top level and a method can mention its own
-// class. The methods are walked right away, once each, like any function body.
+// class. The superclass, if there is one, is walked next, in the scope where the
+// class is written. The methods are walked right away, once each, like any
+// function body, inside one scope that holds "this" and, for a subclass, one more
+// outside it that holds "super".
 //
 // The previous value of currentClass is put back at the end, not set to
 // notInClass: a class inside a method must leave the outer method still inside a

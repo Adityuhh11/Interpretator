@@ -179,8 +179,10 @@ func (i *Interpreter) executeReturn(node *ast.ReturnStmt) error {
 
 // executeClass binds the class name in the current scope, like a function
 // declaration does, so a class declared in a block belongs to that block. Each
-// method becomes a function that keeps the current environment as its closure,
-// exactly as a "fun" declaration there would.
+// method becomes a function that keeps an environment as its closure, as a "fun"
+// declaration there would: the current one for a plain class, and for a subclass
+// one more environment between that and the methods, which holds "super". The
+// superclass is evaluated first, before anything of the new class exists.
 //
 // The name is defined once, after the class exists. The book defines it as nil
 // first and assigns after, so that methods can name their own class; here a

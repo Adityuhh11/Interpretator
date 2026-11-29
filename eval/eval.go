@@ -208,6 +208,12 @@ func (i *Interpreter) evaluateGet(node *ast.Get) (any, error) {
 // Function.bind). If the layout ever changes, this distance - 1 is the line to
 // change with it. The depth is trusted like every other (D51): a missing entry
 // reads as depth 0, and GetAt panics when "super" is not there.
+//
+// The two type assertions cannot fail on their own. Only executeClass defines
+// "super", and always with a *Class; only bind defines "this", and always with an
+// *Instance; and "super" and "this" are keywords, so no program can define them
+// itself. A wrong depth is therefore already caught by GetAt's own panic, which
+// names the missing variable and the distance, so there is nothing to add here.
 func (i *Interpreter) evaluateSuper(node *ast.Super) (any, error) {
 	distance := i.locals[node]
 	superclass := i.environment.GetAt(distance, ast.SuperName).(*Class)
