@@ -211,6 +211,18 @@ func (r *resolver) resolveClass(class *ast.ClassStmt) {
 	r.declare(class.Name)
 	r.define(class.Name)
 
+	// The superclass is read in the scope where the class is written, before the
+	// scope below, so its depth does not count the class's own scopes. Naming the
+	// class itself is an error and not only a style rule: the name is already
+	// declared here, so the lookup would be recorded as a local at depth 0, but
+	// at run time the class does not exist yet while its superclass is evaluated.
+	if class.Superclass != nil {
+		if class.Superclass.Name.Lexeme == class.Name.Lexeme {
+			r.report(class.Superclass.Name, "A class can't inherit from itself.")
+		}
+		r.resolveExpression(class.Superclass)
+	}
+
 	// One scope around all the methods holds "this". It is the scope that
 	// Function.bind makes at run time when a method is read from an instance, and
 	// the two have to stay in step: a method's own scope is its parameters and

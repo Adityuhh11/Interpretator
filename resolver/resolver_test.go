@@ -477,3 +477,34 @@ func TestResolveReturnValueInAnInitializer(t *testing.T) {
 		{name: "given a return with a value in a method after init, is not an error", source: "class A { init() { return; } f() { return 1; } }", wantError: ""},
 	})
 }
+
+// Exercise 13.5. The superclass is a variable use like any other, so a local one
+// gets a depth and a global one is left out. It is resolved in the scope where
+// the class is written, before the scope that holds "this", so the depth does not
+// count the class's own scopes.
+func TestResolveSuperclassDepth(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{name: "given a local superclass in the same scope, finds it there", source: "{ class A {} class B < A {} }", want: map[string]int{"1:24": 0}},
+		{name: "given a local superclass one block further out, finds it one scope out", source: "{ class A {} { class B < A {} } }", want: map[string]int{"1:26": 1}},
+		{name: "given a local variable as superclass, resolves it like any variable", source: "{ var A = 1; class B < A {} }", want: map[string]int{"1:24": 0}},
+		{name: "given a global superclass, leaves it out of the table", source: "class A {} class B < A {}", want: map[string]int{}},
+	})
+}
+
+// Exercise 13.5. A class cannot be its own superclass. The check compares the two
+// names and is reported at the superclass, the second one. It is not only a
+// nicety: in a block the resolver has already declared the class name, so it
+// would record depth 0 for the superclass, but at run time that name is not
+// defined yet when the superclass is evaluated, and the lookup by depth would
+// fail. Rejecting it here keeps that from ever reaching the interpreter (D72).
+func TestResolveSuperclassErrors(t *testing.T) {
+	const itself = "A class can't inherit from itself."
+	assertErrors(t, []errorCase{
+		{name: "given a global class that names itself, reports the superclass", source: "class A < A {}", wantError: "1:11 Error at 'A': " + itself},
+		{name: "given a local class that names itself, reports the superclass", source: "{ class A < A {} }", wantError: "1:13 Error at 'A': " + itself},
+		{name: "given a class and a subclass of another name, is not an error", source: "class A {} class B < A {}", wantError: ""},
+		{name: "given a local subclass of another local class, is not an error", source: "{ class A {} class B < A {} }", wantError: ""},
+		{name: "given names that differ only in case, is not an error", source: "class A < a {}", wantError: ""},
+		{name: "given two classes naming each other, is not an error here because the first one fails at run time", source: "class A < B {} class B < A {}", wantError: ""},
+	})
+}
