@@ -47,6 +47,10 @@ func (i *Interpreter) Evaluate(expr ast.Expr) (any, error) {
 		return i.evaluateLogical(node)
 	case *ast.Call:
 		return i.evaluateCall(node)
+	case *ast.This:
+		// "this" is a local variable of the scope bind made, so it is looked up
+		// by the depth the resolver recorded, like any other variable.
+		return i.lookUpVariable(node.Keyword, node)
 	case *ast.Get:
 		return i.evaluateGet(node)
 	case *ast.Set:

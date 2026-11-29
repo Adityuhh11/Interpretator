@@ -1317,3 +1317,30 @@ func TestInterpretMethods(t *testing.T) {
 		{name: "given a method read on the class itself, reports that only instances have properties", source: "class A { f() {} } A.f;", wantError: "1:22 Runtime error at 'f': Only instances have properties."},
 	})
 }
+
+// Exercise 12.15 and 12.18. A method is a function that remembers the instance it
+// was read from: reading it makes a bound method, a new function whose closure
+// has "this" in it. The instance is fixed at the read, not at the call, so the
+// method keeps it when it is stored, passed around or copied to another object.
+func TestInterpretThis(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a method that prints a field of this, reads it from the instance", source: `class Person { sayName() { print this.name; } } var jane = Person(); jane.name = "Jane"; jane.sayName();`, wantOutput: "Jane\n"},
+		{name: "given a method stored in a variable, still knows its instance", source: `class Person { sayName() { print this.name; } } var jane = Person(); jane.name = "Jane"; var m = jane.sayName; m();`, wantOutput: "Jane\n"},
+		{
+			name:       "given the book's example, a method copied to another object keeps its own instance",
+			source:     `class Person { sayName() { print this.name; } } var jane = Person(); jane.name = "Jane"; var bill = Person(); bill.name = "Bill"; bill.sayName = jane.sayName; bill.sayName();`,
+			wantOutput: "Jane\n",
+		},
+		{name: "given a method that returns this, gives back the instance it was called on", source: "class A { me() { return this; } } var a = A(); print a.me() == a;", wantOutput: "true\n"},
+		{name: "given a method that prints this, shows the instance", source: "class A { me() { print this; } } A().me();", wantOutput: "A instance\n"},
+		{name: "given a method that sets a field of this, the instance has it after the call", source: "class A { setX(v) { this.x = v; } } var a = A(); a.setX(3); print a.x;", wantOutput: "3\n"},
+		{name: "given a method that calls another method through this, runs it on the same instance", source: `class A { f() { return this.g(); } g() { return "g"; } } print A().f();`, wantOutput: "g\n"},
+		{name: "given two instances, each method call sees its own instance", source: "class A { show() { print this.n; } } var a = A(); var b = A(); a.n = 1; b.n = 2; a.show(); b.show();", wantOutput: "1\n2\n"},
+		{name: "given a function inside a method, keeps this", source: "class A { make() { fun inner() { print this.n; } return inner; } } var a = A(); a.n = 5; var f = a.make(); f();", wantOutput: "5\n"},
+		{name: "given a class inside a method, this in the inner method is the inner instance", source: "class Outer { make() { class Inner { who() { print this; } } Inner().who(); } } Outer().make();", wantOutput: "Inner instance\n"},
+		{name: "given a method of a local class, reads a local around the class and this", source: `{ var x = "local"; class A { f() { print x; print this; } } A().f(); }`, wantOutput: "local\nA instance\n"},
+		{name: "given a method with parameters, reads the parameter and this", source: "class A { add(n) { return this.base + n; } } var a = A(); a.base = 10; print a.add(5);", wantOutput: "15\n"},
+		{name: "given the same method read twice, makes two different bound functions", source: "class A { f() {} } var a = A(); print a.f == a.f;", wantOutput: "false\n"},
+		{name: "given a missing property read through this, reports it at the name", source: "class A { f() { return this.missing; } } A().f();", wantError: "1:29 Runtime error at 'missing': Undefined property 'missing'."},
+	})
+}

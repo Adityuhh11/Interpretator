@@ -48,8 +48,10 @@ func resolveDepths(t *testing.T, source string) map[string]int {
 			name = node.Name
 		case *ast.Assign:
 			name = node.Name
+		case *ast.This:
+			name = node.Keyword
 		default:
-			t.Fatalf("Resolve(%q) recorded a %T, want a variable use or an assignment", source, expression)
+			t.Fatalf("Resolve(%q) recorded a %T, want a variable use, an assignment or this", source, expression)
 		}
 		depths[fmt.Sprintf("%d:%d", name.Line, name.Column)] = depth
 	}
@@ -267,12 +269,14 @@ func TestResolveAssignmentToLocalInItsOwnInitializer(t *testing.T) {
 
 // Exercise 12.6. A class declaration names the class in the current scope, and
 // every method is walked like a function: its own scope for the parameters and
-// the body, one scope out from where the class is written.
+// the body. Since 12.17 there is one more scope between that and the one where
+// the class is written, the one that holds "this", so a local around the class is
+// two scopes out.
 func TestResolveClassDepth(t *testing.T) {
 	assertDepths(t, []depthCase{
-		{name: "given a method that reads a local around the class, finds it one scope out", source: "{ var a = 1; class A { f() { print a; } } }", want: map[string]int{"1:36": 1}},
+		{name: "given a method that reads a local around the class, finds it two scopes out", source: "{ var a = 1; class A { f() { print a; } } }", want: map[string]int{"1:36": 2}},
 		{name: "given a method parameter, finds it in the method's own scope", source: "class A { f(p) { print p; } }", want: map[string]int{"1:24": 0}},
-		{name: "given a local class read inside its own method, finds it one scope out", source: "{ class A { f() { return A; } } }", want: map[string]int{"1:26": 1}},
+		{name: "given a local class read inside its own method, finds it two scopes out", source: "{ class A { f() { return A; } } }", want: map[string]int{"1:26": 2}},
 		{name: "given a local class read after its declaration, finds it in the same scope", source: "{ class A {} print A; }", want: map[string]int{"1:20": 0}},
 		{name: "given a method that reads a global, leaves it out of the table", source: "var g = 1; class A { f() { print g; } }", want: map[string]int{}},
 		{name: "given a parameter of one method read in another, does not find it", source: "class A { f(p) {} g() { print p; } }", want: map[string]int{}},
@@ -427,5 +431,21 @@ func TestResolveThisOutsideAClass(t *testing.T) {
 		{name: "given this in a function inside a method, is not an error", source: "class A { f() { fun g() { print this; } } }", wantError: ""},
 		{name: "given this in a method of a class inside a method, is not an error", source: "class A { f() { class B { g() { print this; } } } }", wantError: ""},
 		{name: "given this after an inner class ended, still inside the outer method", source: "class A { f() { class B {} print this; } }", wantError: ""},
+	})
+}
+
+// Exercise 12.17. Every method sits in one extra scope that holds "this": it is
+// between the scope around the class and the method's own scope for parameters
+// and body. So "this" in a method body is one scope out, a function inside the
+// method is two out, and a local around the class is now two scopes further than
+// the method's own scope. The interpreter builds the same layout when a method is
+// bound (Function.bind), and the two have to change together.
+func TestResolveThisDepth(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{name: "given this in a method body, finds it one scope out", source: "class A { f() { print this; } }", want: map[string]int{"1:23": 1}},
+		{name: "given this in a function inside a method, finds it two scopes out", source: "class A { f() { fun g() { print this; } } }", want: map[string]int{"1:33": 2}},
+		{name: "given a parameter and this, finds the parameter in the method scope and this one out", source: "class A { f(p) { print p; print this; } }", want: map[string]int{"1:24": 0, "1:33": 1}},
+		{name: "given this twice, resolves both uses", source: "class A { f() { print this; print this; } }", want: map[string]int{"1:23": 1, "1:35": 1}},
+		{name: "given a local around the class and this, finds the local two scopes out and this one", source: "{ var a = 1; class A { f() { print a; print this; } } }", want: map[string]int{"1:36": 2, "1:45": 1}},
 	})
 }

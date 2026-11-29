@@ -61,6 +61,19 @@ func (f *Function) Call(interpreter *Interpreter, arguments []any) (any, error) 
 	return nil, err
 }
 
+// bind returns a copy of the method that has an instance to call "this". The copy
+// has the same declaration, so it runs the same code, and its closure is a new
+// environment, holding "this", inside the old closure. Reading a method from an
+// instance does this each time, which is why a method keeps its instance when it
+// is stored in a variable or copied to another object: the instance is fixed when
+// the method is read, not when it is called. The resolver counts this environment
+// as the scope that holds "this" (resolveClass); the two must change together.
+func (f *Function) bind(instance *Instance) *Function {
+	environment := NewEnclosedEnvironment(f.closure)
+	environment.Define("this", instance)
+	return newFunction(f.declaration, environment)
+}
+
 // String is what print shows for a function: its name, so "print f;" gives
 // "<fn f>".
 func (f *Function) String() string {

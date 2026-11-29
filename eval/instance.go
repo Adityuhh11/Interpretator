@@ -34,7 +34,7 @@ func (i *Instance) get(name token.Token) (any, error) {
 		return value, nil
 	}
 	if method, found := i.class.findMethod(name.Lexeme); found {
-		return method, nil
+		return method.bind(i), nil
 	}
 	return nil, &RuntimeError{Token: name, Message: "Undefined property '" + name.Lexeme + "'."}
 }

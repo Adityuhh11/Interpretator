@@ -171,6 +171,10 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 		if r.currentClass == notInClass {
 			r.report(node.Keyword, "Can't use 'this' outside of a class.")
 		}
+		// "this" is looked up like a local variable that every method has. Outside
+		// a class no scope holds that name, so nothing is recorded and the error
+		// above is the only effect.
+		r.resolveLocal(node, node.Keyword)
 	case *ast.Get:
 		// Only the object is walked. The property name is looked up at run time,
 		// on whatever value the object turns out to be, so there is nothing to
@@ -200,9 +204,17 @@ func (r *resolver) resolveClass(class *ast.ClassStmt) {
 
 	r.declare(class.Name)
 	r.define(class.Name)
+
+	// One scope around all the methods holds "this". It is the scope that
+	// Function.bind makes at run time when a method is read from an instance, and
+	// the two have to stay in step: a method's own scope is its parameters and
+	// body, one scope inside this one.
+	r.beginScope()
+	r.innermostScope()["this"] = true
 	for _, method := range class.Methods {
 		r.resolveFunction(method, methodFunction)
 	}
+	r.endScope()
 }
 
 func (r *resolver) beginScope() {
@@ -262,10 +274,10 @@ func (r *resolver) resolveLocal(use ast.Expr, name token.Token) {
 
 // resolveFunction opens one scope for the parameters and the body together, the
 // same single scope the interpreter makes for each call (Function.Call in eval
-// builds it; the two must change together, for example when methods get a scope
-// for "this"). Unlike the interpreter,
-// which runs the body only when the function is called, the resolver walks it
-// right away, once.
+// builds it; the two must change together). For a method there is one more scope
+// outside this one, which holds "this" (resolveClass and Function.bind). Unlike
+// the interpreter, which runs the body only when the function is called, the
+// resolver walks it right away, once.
 //
 // The previous value of currentFunction is put back at the end, not set to
 // notInFunction: a function inside a function must leave the outer body still
