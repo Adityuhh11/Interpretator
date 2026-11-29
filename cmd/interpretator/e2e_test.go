@@ -80,6 +80,20 @@ func TestEndToEnd(t *testing.T) {
 		{name: "closures", wantCode: exitOK},
 		{name: "native", wantCode: exitOK},
 		{name: "scope_fix", wantCode: exitOK},
+		{name: "classes", wantCode: exitOK},
+		{name: "bound_methods", wantCode: exitOK},
+		{
+			name:       "class_runtime_errors",
+			wantCode:   exitRuntimeError,
+			wantStderr: "8:11 Runtime error at 'age': Undefined property 'age'.\n",
+		},
+		{
+			name:     "class_resolution_errors",
+			wantCode: exitDataError,
+			wantStderr: "2:7 Error at 'this': Can't use 'this' outside of a class.\n" +
+				"5:5 Error at 'return': Can't return a value from an initializer.\n" +
+				"10:9 Error at 'B': Already a variable with this name in this scope.\n",
+		},
 		{
 			name:     "resolution_errors",
 			wantCode: exitDataError,

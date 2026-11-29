@@ -1,0 +1,11 @@
+print "never printed";
+print this;
+class A {
+  init() {
+    return 1;
+  }
+}
+{
+  class B {}
+  class B {}
+}
