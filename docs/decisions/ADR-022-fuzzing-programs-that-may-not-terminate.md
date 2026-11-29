@@ -65,3 +65,17 @@ inside function scopes are not fuzzed, only covered by the behaviour and
 end-to-end tests. Two 40-second runs: about 3.8 million executions of
 `FuzzResolve` and 4.2 million of `FuzzInterpret`, no failure after the fix of
 `a8ed2e2`.
+
+## Update 2026-11-29 (chapter 12)
+
+Chapter 12 adds `class`, and a method can recurse through `this` without any `fun`
+token (`f() { this.f(); this.f(); }` makes an exponential number of calls), and an
+`init` can make instances of its own class. `mayNotTerminate` therefore also skips
+programs with `class` (D64). Property reads and writes on values that are not
+instances are still fuzzed, because they cannot loop: the seeds `nil.x;`,
+`nil.x = 1;` and `clock.x;` run the two runtime errors of `Get` and `Set`. Ceiling,
+as for `fun`: the scope that holds `this` is not fuzzed, only covered by the
+behaviour and end-to-end tests; `FuzzParse` and `FuzzResolve` have class seeds and
+do cover those programs. Three 40-second runs: about 10.9 million executions of
+`FuzzParse`, 8.8 million of `FuzzResolve` and 8.3 million of `FuzzInterpret`, no
+failure.
