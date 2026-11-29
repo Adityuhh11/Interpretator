@@ -1417,3 +1417,35 @@ func TestInterpretClassPrograms(t *testing.T) {
 		{name: "given an error inside a method, reports it at its own position", source: "class A { f() { return -nil; } } A().f();", wantError: "1:24 Runtime error at '-': Operand must be a number."},
 	})
 }
+
+// Exercise 13.6. Declaring a subclass evaluates its superclass name and keeps the
+// class it finds; nothing in either body runs. Methods are not inherited yet (that
+// is 13.7), so these cases only look at the class and its instances.
+func TestInterpretSubclassDeclaration(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a subclass, shows its own name and not the superclass name", source: "class A {} class B < A {} print B;", wantOutput: "B\n"},
+		{name: "given a subclass call, makes an instance of the subclass", source: "class A {} class B < A {} print B();", wantOutput: "B instance\n"},
+		{name: "given a subclass and its superclass, they are different classes", source: "class A {} class B < A {} print A == B;", wantOutput: "false\n"},
+		{name: "given a subclass declared in a block, is visible inside the block", source: "{ class A {} class B < A {} print B; }", wantOutput: "B\n"},
+		{name: "given a superclass reached through a variable, accepts it because the value is a class", source: "class A {} var C = A; class B < C {} print B;", wantOutput: "B\n"},
+		{name: "given a chain of three classes, declares each", source: "class A {} class B < A {} class C < B {} print C;", wantOutput: "C\n"},
+		{name: "given methods in both classes, runs nothing at declaration", source: "class A { f() { print 1; } } class B < A { g() { print 2; } }", wantOutput: ""},
+	})
+}
+
+// Exercise 13.6. The superclass name is an ordinary expression, so it can hold any
+// value, and only a class is accepted. The error is at the superclass name, the
+// same token the resolver uses for its own errors, and a name that does not exist
+// is the usual undefined variable.
+func TestInterpretSuperclassMustBeAClass(t *testing.T) {
+	const notAClass = "Superclass must be a class."
+	assertPrograms(t, []programCase{
+		{name: "given a string, rejects it", source: `var NotAClass = "I am totally not a class"; class Subclass < NotAClass {}`, wantError: "1:62 Runtime error at 'NotAClass': " + notAClass},
+		{name: "given a number, rejects it", source: "var n = 1; class A < n {}", wantError: "1:22 Runtime error at 'n': " + notAClass},
+		{name: "given nil, rejects it", source: "var n; class A < n {}", wantError: "1:18 Runtime error at 'n': " + notAClass},
+		{name: "given a function, rejects it", source: "fun f() {} class A < f {}", wantError: "1:22 Runtime error at 'f': " + notAClass},
+		{name: "given an instance, rejects it because only the class can be inherited from", source: "class A {} var a = A(); class B < a {}", wantError: "1:35 Runtime error at 'a': " + notAClass},
+		{name: "given a local that is not a class, rejects it", source: "{ var n = 1; class A < n {} }", wantError: "1:24 Runtime error at 'n': " + notAClass},
+		{name: "given a name that does not exist, reports it as undefined", source: "class B < Missing {}", wantError: "1:11 Runtime error at 'Missing': Undefined variable 'Missing'."},
+	})
+}

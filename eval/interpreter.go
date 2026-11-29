@@ -188,13 +188,37 @@ func (i *Interpreter) executeReturn(node *ast.ReturnStmt) error {
 // the environment it looks in is held by reference, so one Define is enough
 // (D62, pinned by the "makes an instance of its own class" cases).
 func (i *Interpreter) executeClass(node *ast.ClassStmt) error {
+	superclass, err := i.evaluateSuperclass(node.Superclass)
+	if err != nil {
+		return err
+	}
 	methods := make(map[string]*Function, len(node.Methods))
 	for _, method := range node.Methods {
 		isInitializer := method.Name.Lexeme == ast.InitializerName
 		methods[method.Name.Lexeme] = newFunction(method, i.environment, isInitializer)
 	}
-	i.environment.Define(node.Name.Lexeme, newClass(node.Name.Lexeme, methods))
+	i.environment.Define(node.Name.Lexeme, newClass(node.Name.Lexeme, superclass, methods))
 	return nil
+}
+
+// evaluateSuperclass evaluates the name after "<" and checks that it holds a
+// class. It returns nil, with no error, for a class that has no "<" clause. The
+// name is an ordinary variable read, so it can hold any value, and what a
+// variable holds is only known while the program runs: that is why this check is
+// here and not in the resolver. The error is at the superclass name.
+func (i *Interpreter) evaluateSuperclass(node *ast.Variable) (*Class, error) {
+	if node == nil {
+		return nil, nil
+	}
+	value, err := i.Evaluate(node)
+	if err != nil {
+		return nil, err
+	}
+	superclass, isClass := value.(*Class)
+	if !isClass {
+		return nil, &RuntimeError{Token: node.Name, Message: "Superclass must be a class."}
+	}
+	return superclass, nil
 }
 
 func (i *Interpreter) execute(statement ast.Stmt) error {
