@@ -61,3 +61,11 @@ function. Chapter 10 found the last one only when the statement was reached
 SE_03 — static errors versus runtime errors as language design, scope rules.
 SE_08 — duplication noted instead of hidden; a rule lives in one place.
 SE_10 — behaviour that changes on purpose is recorded with the tests that changed.
+
+## Update 2026-11-29 (chapter 12)
+
+The bool for "inside a function" became a type, as this ADR said it would:
+`functionKind` has a kind for methods and one for initializers, and a second type
+`classKind` tells whether `this` is legal (ADR-035). Two messages were added, in
+the same shape: "Can't use 'this' outside of a class." and "Can't return a value
+from an initializer.".

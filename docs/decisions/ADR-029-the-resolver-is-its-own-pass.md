@@ -57,3 +57,9 @@ SE_03 — static versus dynamic scope, early binding of names, a semantic analys
 pass between parsing and evaluation. SE_08 — single responsibility, a package
 boundary that keeps the dependency one way. SE_10 — a pure function is testable
 alone.
+
+## Update 2026-11-29 (chapter 12)
+
+The scope for `this` that this ADR expected is in ADR-033: the resolver and
+`Function.bind` change together, and they did, in one commit. The scope is added
+once, around all the methods of a class, so a method's own scope is one inside it.
