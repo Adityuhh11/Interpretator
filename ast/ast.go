@@ -91,6 +91,12 @@ type This struct {
 	Keyword token.Token
 }
 
+// ThisName is the name under which a method finds its instance. The resolver
+// declares it in the scope around the methods and Function.bind defines it in the
+// environment it makes at run time; the two must use the same name, so it is
+// defined once here, next to the node that is looked up by it.
+const ThisName = "this"
+
 func (*Binary) exprNode()   {}
 func (*Grouping) exprNode() {}
 func (*Literal) exprNode()  {}

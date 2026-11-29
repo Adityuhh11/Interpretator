@@ -216,7 +216,7 @@ func (r *resolver) resolveClass(class *ast.ClassStmt) {
 	// the two have to stay in step: a method's own scope is its parameters and
 	// body, one scope inside this one.
 	r.beginScope()
-	r.innermostScope()["this"] = true
+	r.innermostScope()[ast.ThisName] = true
 	for _, method := range class.Methods {
 		kind := methodFunction
 		if method.Name.Lexeme == ast.InitializerName {

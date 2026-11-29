@@ -70,13 +70,13 @@ func (f *Function) Call(interpreter *Interpreter, arguments []any) (any, error) 
 	switch {
 	case errors.As(err, &returned):
 		if f.isInitializer {
-			return f.closure.GetAt(0, "this"), nil
+			return f.closure.GetAt(0, ast.ThisName), nil
 		}
 		return returned.value, nil
 	case err != nil:
 		return nil, err
 	case f.isInitializer:
-		return f.closure.GetAt(0, "this"), nil
+		return f.closure.GetAt(0, ast.ThisName), nil
 	}
 	return nil, nil
 }
@@ -90,7 +90,7 @@ func (f *Function) Call(interpreter *Interpreter, arguments []any) (any, error) 
 // as the scope that holds "this" (resolveClass); the two must change together.
 func (f *Function) bind(instance *Instance) *Function {
 	environment := NewEnclosedEnvironment(f.closure)
-	environment.Define("this", instance)
+	environment.Define(ast.ThisName, instance)
 	return newFunction(f.declaration, environment, f.isInitializer)
 }
 
