@@ -712,6 +712,8 @@ func (p *Parser) primary() (ast.Expr, error) {
 		return &ast.Literal{Value: nil}, nil
 	case p.match(token.Number, token.String):
 		return &ast.Literal{Value: p.previous().Literal}, nil
+	case p.match(token.This):
+		return &ast.This{Keyword: p.previous()}, nil
 	case p.match(token.Identifier):
 		return &ast.Variable{Name: p.previous()}, nil
 	case p.match(token.LeftParen):

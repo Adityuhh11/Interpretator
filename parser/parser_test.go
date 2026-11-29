@@ -1021,3 +1021,39 @@ func TestParseSetErrors(t *testing.T) {
 		{name: "given a chain with a missing value, reports the missing value", source: "a.b = c.d = ;", want: "1:13 Error at ';': Expect expression."},
 	})
 }
+
+// Exercise 12.16. "this" is a primary expression, like a variable, so everything
+// that can follow a variable can follow it: a property, a call, an assignment to
+// a property. Whether it is allowed at that place is not the parser's business;
+// the resolver decides (12.17).
+func TestParseThis(t *testing.T) {
+	assertTrees(t, []parseCase{
+		{name: "given this alone, builds a this", source: "this", want: "this"},
+		{name: "given a property of this, makes this the object", source: "this.x", want: "(get this x)"},
+		{name: "given a property set on this, makes this the object", source: "this.x = 1", want: "(set this x 1)"},
+		{name: "given a method call on this, makes the get the callee", source: "this.f(1)", want: "(call (get this f) 1)"},
+		{name: "given this called like a function, builds a call of this", source: "this()", want: "(call this)"},
+		{name: "given this in a grouping, keeps the group", source: "(this)", want: "(group this)"},
+		{name: "given this as an operand, groups it like any primary", source: "this.a + this.b", want: "(+ (get this a) (get this b))"},
+		{name: "given a minus before this, applies it to this", source: "-this", want: "(- this)"},
+	})
+}
+
+// Exercise 12.16. "this" is a keyword, not a variable, so it cannot be assigned
+// to; the error is the usual one at the equals sign.
+func TestParseThisErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given an assignment to this, reports invalid target at the equals sign", source: "this = 1;", want: "1:6 Error at '=': Invalid assignment target."},
+		{name: "given a dot after this and no name, reports the missing property name", source: "this.;", want: "1:6 Error at ';': Expect property name after '.'."},
+	})
+}
+
+// Exercise 12.16. Inside a method body "this" is an ordinary expression in a
+// statement.
+func TestParseThisInAMethod(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given a print of this, builds a print statement", source: "print this;", want: "(print this)"},
+		{name: "given a method that returns this, keeps it in the method body", source: "class A { me() { return this; } }", want: "(class A (fun me () (return this)))"},
+		{name: "given a method that sets a field of this, keeps the set", source: "class A { f(v) { this.x = v; } }", want: "(class A (fun f (v) (expr (set this x v))))"},
+	})
+}
