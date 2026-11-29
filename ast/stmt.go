@@ -97,6 +97,14 @@ type ClassStmt struct {
 // once here, next to the node whose methods it names, for both to use.
 const InitializerName = "init"
 
+// HasInitializerName reports whether the function is called init. It checks the
+// name only: a "fun init" outside a class has the name but is not an initializer,
+// so a caller that walks the methods of a class is the one that knows what the
+// answer means.
+func (f *FunctionStmt) HasInitializerName() bool {
+	return f.Name.Lexeme == InitializerName
+}
+
 func (*ExpressionStmt) stmtNode() {}
 func (*PrintStmt) stmtNode()      {}
 func (*VarStmt) stmtNode()        {}

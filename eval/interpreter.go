@@ -207,8 +207,7 @@ func (i *Interpreter) executeClass(node *ast.ClassStmt) error {
 	}
 	methods := make(map[string]*Function, len(node.Methods))
 	for _, method := range node.Methods {
-		isInitializer := method.Name.Lexeme == ast.InitializerName
-		methods[method.Name.Lexeme] = newFunction(method, closure, isInitializer)
+		methods[method.Name.Lexeme] = newFunction(method, closure, method.HasInitializerName())
 	}
 	i.environment.Define(node.Name.Lexeme, newClass(node.Name.Lexeme, superclass, methods))
 	return nil

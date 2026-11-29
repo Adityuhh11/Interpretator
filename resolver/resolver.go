@@ -269,7 +269,7 @@ func (r *resolver) resolveMethods(class *ast.ClassStmt) {
 	r.innermostScope()[ast.ThisName] = true
 	for _, method := range class.Methods {
 		kind := methodFunction
-		if method.Name.Lexeme == ast.InitializerName {
+		if method.HasInitializerName() {
 			kind = initializerFunction
 		}
 		r.resolveFunction(method, kind)
