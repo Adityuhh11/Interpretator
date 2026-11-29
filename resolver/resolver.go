@@ -223,41 +223,48 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 func (r *resolver) resolveClass(class *ast.ClassStmt) {
 	enclosing := r.currentClass
 	r.currentClass = inClass
-	if class.Superclass != nil {
-		r.currentClass = subclass
-	}
 	defer func() { r.currentClass = enclosing }()
 
 	r.declare(class.Name)
 	r.define(class.Name)
 
-	// The superclass is read in the scope where the class is written, before the
-	// scope below, so its depth does not count the class's own scopes. Naming the
-	// class itself is an error and not only a style rule: the name is already
-	// declared here, so the lookup would be recorded as a local at depth 0, but
-	// at run time the class does not exist yet while its superclass is evaluated.
-	if class.Superclass != nil {
-		if class.Superclass.Name.Lexeme == class.Name.Lexeme {
-			r.report(class.Superclass.Name, "A class can't inherit from itself.")
-		}
-		r.resolveExpression(class.Superclass)
+	if class.Superclass == nil {
+		r.resolveMethods(class)
+		return
 	}
+
+	r.currentClass = subclass
+	r.resolveSuperclass(class)
 
 	// A subclass has one more scope, outside the one for "this", that holds
 	// "super". The interpreter makes it once, when the class is declared, because
 	// the superclass is a fact about the declaration; "this" is made again each
 	// time a method is read. A class without a superclass has no such scope, which
 	// is why "super" in it is an error.
-	if class.Superclass != nil {
-		r.beginScope()
-		r.innermostScope()[ast.SuperName] = true
-		defer r.endScope()
-	}
+	r.beginScope()
+	r.innermostScope()[ast.SuperName] = true
+	r.resolveMethods(class)
+	r.endScope()
+}
 
-	// One scope around all the methods holds "this". It is the scope that
-	// Function.bind makes at run time when a method is read from an instance, and
-	// the two have to stay in step: a method's own scope is its parameters and
-	// body, one scope inside this one.
+// resolveSuperclass walks the name after "<". It is read in the scope where the
+// class is written, before the scopes of the class body, so its depth does not
+// count them. Naming the class itself is an error and not only a style rule: the
+// name is already declared by now, so the lookup would be recorded as a local at
+// depth 0, but at run time the class does not exist yet while its superclass is
+// evaluated.
+func (r *resolver) resolveSuperclass(class *ast.ClassStmt) {
+	if class.Superclass.Name.Lexeme == class.Name.Lexeme {
+		r.report(class.Superclass.Name, "A class can't inherit from itself.")
+	}
+	r.resolveExpression(class.Superclass)
+}
+
+// resolveMethods walks the methods inside the one scope that holds "this". It is
+// the scope that Function.bind makes at run time when a method is read from an
+// instance, and the two have to stay in step: a method's own scope is its
+// parameters and body, one scope inside this one.
+func (r *resolver) resolveMethods(class *ast.ClassStmt) {
 	r.beginScope()
 	r.innermostScope()[ast.ThisName] = true
 	for _, method := range class.Methods {
