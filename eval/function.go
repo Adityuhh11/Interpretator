@@ -67,16 +67,14 @@ func (f *Function) Call(interpreter *Interpreter, arguments []any) (any, error) 
 	}
 	err := interpreter.executeBlock(f.declaration.Body, environment)
 	var returned *returnSignal
-	switch {
-	case errors.As(err, &returned):
-		if f.isInitializer {
-			return f.closure.GetAt(0, ast.ThisName), nil
-		}
-		return returned.value, nil
-	case err != nil:
+	if err != nil && !errors.As(err, &returned) {
 		return nil, err
-	case f.isInitializer:
+	}
+	if f.isInitializer {
 		return f.closure.GetAt(0, ast.ThisName), nil
+	}
+	if returned != nil {
+		return returned.value, nil
 	}
 	return nil, nil
 }
