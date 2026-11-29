@@ -220,7 +220,7 @@ func (i *Interpreter) evaluateSuper(node *ast.Super) (any, error) {
 	instance := i.environment.GetAt(distance-1, ast.ThisName).(*Instance)
 	method, found := superclass.findMethod(node.Method.Lexeme)
 	if !found {
-		return nil, &RuntimeError{Token: node.Method, Message: "Undefined property '" + node.Method.Lexeme + "'."}
+		return nil, undefinedProperty(node.Method)
 	}
 	return method.bind(instance), nil
 }
