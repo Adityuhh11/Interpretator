@@ -1060,3 +1060,36 @@ func TestParseThisInAMethod(t *testing.T) {
 		{name: "given a method that sets a field of this, keeps the set", source: "class A { f(v) { this.x = v; } }", want: "(class A (fun f (v) (expr (set this x v))))"},
 	})
 }
+
+// Exercise 13.3. The superclass clause is "<" and one name, between the class
+// name and the body. The parser does not judge the name: a class that names
+// itself is the resolver's mistake (13.5), not a syntax error.
+func TestParseSubclass(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given a superclass and an empty body, builds a class with that superclass", source: "class A < B {}", want: "(class A < B)"},
+		{name: "given a superclass and a method, keeps the method after the superclass", source: "class A < B { f() {} }", want: "(class A < B (fun f ()))"},
+		{name: "given a superclass and several methods, keeps them in source order", source: "class A < B { f() {} g() {} }", want: "(class A < B (fun f ()) (fun g ()))"},
+		{name: "given no spaces around the less-than sign, reads the same class", source: "class A<B{}", want: "(class A < B)"},
+		{name: "given a chain of classes, gives each its own superclass", source: "class B < A {} class C < B {}", want: "(class B < A) (class C < B)"},
+		{name: "given a class and a subclass of it, keeps the first without a superclass", source: "class A {} class B < A {}", want: "(class A) (class B < A)"},
+		{name: "given a subclass in a block, nests it in the block", source: "{ class A < B {} }", want: "(block (class A < B))"},
+		{name: "given a subclass in a method, nests it in the method body", source: "class A { f() { class B < C {} } }", want: "(class A (fun f () (class B < C)))"},
+		{name: "given a class that names itself, accepts it because the resolver decides", source: "class A < A {}", want: "(class A < A)"},
+	})
+}
+
+// Exercise 13.3. Each source ends right after the mistake, so exactly one error
+// is reported. The superclass is one plain name, not an expression, so a dot or a
+// second "<" after it is a missing class body.
+func TestParseSubclassErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given nothing after the less-than sign, reports the missing name at end", source: "class A <", want: "1:10 Error at end: Expect superclass name."},
+		{name: "given a number as superclass, reports it", source: "class A < 1 {}", want: "1:11 Error at '1': Expect superclass name."},
+		{name: "given the body right after the less-than sign, reports the brace as the missing name", source: "class A < {}", want: "1:11 Error at '{': Expect superclass name."},
+		{name: "given a keyword as superclass, reports it", source: "class A < this {}", want: "1:11 Error at 'this': Expect superclass name."},
+		{name: "given no body after the superclass, reports the missing brace at end", source: "class A < B", want: "1:12 Error at end: Expect '{' before class body."},
+		{name: "given a property as superclass, reports the dot as a missing class body", source: "class A < B.C {}", want: "1:12 Error at '.': Expect '{' before class body."},
+		{name: "given two superclasses, reports the second less-than sign as a missing class body", source: "class A < B < C {}", want: "1:13 Error at '<': Expect '{' before class body."},
+		{name: "given an unclosed body after the superclass, reports the missing brace at end", source: "class A < B {", want: "1:14 Error at end: Expect '}' after class body."},
+	})
+}
