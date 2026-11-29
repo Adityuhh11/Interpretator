@@ -38,6 +38,8 @@ func Print(expr Expr) string {
 		return "(set " + Print(node.Object) + " " + node.Name.Lexeme + " " + Print(node.Value) + ")"
 	case *This:
 		return "this"
+	case *Super:
+		return "(super " + node.Method.Lexeme + ")"
 	default:
 		// Only a bug can reach this (a nil Expr, or a new node type without a
 		// case here), never the user's program. See ADR-005.
@@ -131,9 +133,13 @@ func printFunction(node *FunctionStmt) string {
 }
 
 // printClass prints "(class Name method method ...)", each method in the shape of
-// a function, because a method is a FunctionStmt.
+// a function, because a method is a FunctionStmt. A class with a superclass has
+// "< Superclass" after its name, as in the source.
 func printClass(node *ClassStmt) string {
 	parts := []string{"class", node.Name.Lexeme}
+	if node.Superclass != nil {
+		parts = append(parts, "<", Print(node.Superclass))
+	}
 	for _, method := range node.Methods {
 		parts = append(parts, printFunction(method))
 	}
