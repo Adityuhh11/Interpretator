@@ -192,10 +192,21 @@ func (i *Interpreter) executeClass(node *ast.ClassStmt) error {
 	if err != nil {
 		return err
 	}
+	// The methods of a subclass close over one more environment than a plain
+	// class's, between the one where the class is written and the one that bind
+	// makes for "this". It holds "super", and is made once here because the
+	// superclass is fixed by the declaration. It is a local value and i.environment
+	// is not touched: the class name below is defined where the class is written,
+	// not inside this environment. The resolver builds the same scope.
+	closure := i.environment
+	if superclass != nil {
+		closure = NewEnclosedEnvironment(i.environment)
+		closure.Define(ast.SuperName, superclass)
+	}
 	methods := make(map[string]*Function, len(node.Methods))
 	for _, method := range node.Methods {
 		isInitializer := method.Name.Lexeme == ast.InitializerName
-		methods[method.Name.Lexeme] = newFunction(method, i.environment, isInitializer)
+		methods[method.Name.Lexeme] = newFunction(method, closure, isInitializer)
 	}
 	i.environment.Define(node.Name.Lexeme, newClass(node.Name.Lexeme, superclass, methods))
 	return nil

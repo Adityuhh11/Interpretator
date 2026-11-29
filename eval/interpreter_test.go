@@ -1497,3 +1497,40 @@ func TestInterpretInheritedInitializer(t *testing.T) {
 		{name: "given init called directly on a subclass instance, still gives back the instance", source: "class A { init() {} } class B < A {} var b = B(); print b.init() == b;", wantOutput: "true\n"},
 	})
 }
+
+// Exercise 13.8 and 13.11. super.name starts the method lookup in the superclass
+// of the class whose body contains the word, and runs the method on the current
+// instance. That is a fact about where the word is written, not about the class of
+// the instance: the superclass is fixed when the class is declared, while "this" is
+// fixed when a method is read. The two cases that show it are the book's A, B, C
+// classes (C().test() must reach A) and the redeclared superclass name.
+func TestInterpretSuper(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{
+			name:       "given the book's example, calls the superclass method and then goes on",
+			source:     `class Doughnut { cook() { print "Fry until golden brown."; } } class BostonCream < Doughnut { cook() { super.cook(); print "Pipe full of custard and coat with chocolate."; } } BostonCream().cook();`,
+			wantOutput: "Fry until golden brown.\nPipe full of custard and coat with chocolate.\n",
+		},
+		{
+			name:       "given the book's A, B, C classes, starts at the superclass of the class that wrote super",
+			source:     `class A { method() { print "A method"; } } class B < A { method() { print "B method"; } test() { super.method(); } } class C < B {} C().test();`,
+			wantOutput: "A method\n",
+		},
+		{name: "given three levels that each call super, runs them from the top down", source: `class A { f() { print "A"; } } class B < A { f() { super.f(); print "B"; } } class C < B { f() { super.f(); print "C"; } } C().f();`, wantOutput: "A\nB\nC\n"},
+		{name: "given a method that exists only in the subclass, super does not find it", source: "class A {} class B < A { f() {} g() { super.f(); } } B().g();", wantError: "1:45 Runtime error at 'f': Undefined property 'f'."},
+		{name: "given a name that no superclass has, reports it at the name", source: "class A {} class B < A { f() { super.missing(); } } B().f();", wantError: "1:38 Runtime error at 'missing': Undefined property 'missing'."},
+		{name: "given a super method, runs it on the current instance", source: `class A { f() { print this.n; } } class B < A { g() { super.f(); } } var b = B(); b.n = "x"; b.g();`, wantOutput: "x\n"},
+		{name: "given a super method read without a call, keeps this and runs later", source: `class A { f() { print this.n; } } class B < A { g() { return super.f; } } var b = B(); b.n = "x"; var m = b.g(); m();`, wantOutput: "x\n"},
+		{name: "given a super method read without a call, shows it as a function", source: "class A { f() {} } class B < A { g() { print super.f; } } B().g();", wantOutput: "<fn f>\n"},
+		{name: "given a field of the same name, super still finds the method and not the field", source: `class A { f() { print "A.f"; } } class B < A { g() { super.f(); } } var b = B(); b.f = "field"; b.g();`, wantOutput: "A.f\n"},
+		{name: "given an override in the subclass of the class that wrote super, super skips it", source: `class A { f() { print "A.f"; } } class B < A { g() { super.f(); } f() { print "B.f"; } } class C < B { f() { print "C.f"; } } C().g();`, wantOutput: "A.f\n"},
+		{name: "given a superclass method that calls this, finds the override of the subclass", source: `class A { f() { this.g(); } g() { print "A.g"; } } class B < A { f() { super.f(); } g() { print "B.g"; } } B().f();`, wantOutput: "B.g\n"},
+		{name: "given arguments and a return value, passes them through and uses the result", source: "class A { add(a, b) { return a + b; } } class B < A { add(a, b) { return super.add(a, b) * 10; } } print B().add(1, 2);", wantOutput: "30\n"},
+		{name: "given a function inside a method, the function keeps super and this", source: `class A { f() { print "A.f"; } } class B < A { g() { fun inner() { super.f(); } return inner; } } B().g()();`, wantOutput: "A.f\n"},
+		{name: "given an initializer that calls super.init, the superclass sets its fields", source: "class A { init(x) { this.x = x; } } class B < A { init(x, y) { super.init(x); this.y = y; } } var b = B(1, 2); print b.x; print b.y;", wantOutput: "1\n2\n"},
+		{name: "given a superclass name declared again later, super still means the class it had at declaration", source: `class A { f() { print "A"; } } class B < A { f() { super.f(); } } class A { f() { print "A2"; } } B().f();`, wantOutput: "A\n"},
+		{name: "given local classes, super works inside the block", source: `{ class A { f() { print "A"; } } class B < A { f() { super.f(); print "B"; } } B().f(); }`, wantOutput: "A\nB\n"},
+		{name: "given a local around a subclass, a method reads it and calls super", source: `{ var x = "local"; class A { f() { print "A"; } } class B < A { f() { super.f(); print x; } } B().f(); }`, wantOutput: "A\nlocal\n"},
+		{name: "given a wrong number of arguments to a super method, reports it at the closing parenthesis", source: "class A { f(a) {} } class B < A { g() { super.f(); } } B().g();", wantError: "1:49 Runtime error at ')': Expected 1 arguments but got 0."},
+	})
+}

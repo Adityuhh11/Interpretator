@@ -30,15 +30,19 @@ const (
 	initializerFunction
 )
 
-// classKind says whether the resolver is inside a class body, which decides
-// whether "this" means anything. Inheritance in chapter 13 adds a third kind.
+// classKind says whether the resolver is inside a class body, and whether that
+// class has a superclass. That decides whether "this" and "super" mean anything.
 type classKind int
 
 const (
 	// notInClass is everything outside a class declaration.
 	notInClass classKind = iota
-	// inClass is a class body, including the methods and whatever they contain.
+	// inClass is the body of a class without a superclass, including the methods
+	// and whatever they contain.
 	inClass
+	// subclass is the body of a class with a superclass, the only place where
+	// "super" has something to refer to.
+	subclass
 )
 
 // resolver is the state of one Resolve call. It is created per call, so there is
@@ -181,6 +185,16 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 		// a class no scope holds that name, so nothing is recorded and the error
 		// above is the only effect.
 		r.resolveLocal(node, node.Keyword)
+	case *ast.Super:
+		switch r.currentClass {
+		case notInClass:
+			r.report(node.Keyword, "Can't use 'super' outside of a class.")
+		case inClass:
+			r.report(node.Keyword, "Can't use 'super' in a class with no superclass.")
+		}
+		// Like "this", "super" is looked up as a local that the surrounding scopes
+		// hold. When it is an error no scope has it and nothing is recorded.
+		r.resolveLocal(node, node.Keyword)
 	case *ast.Get:
 		// Only the object is walked. The property name is looked up at run time,
 		// on whatever value the object turns out to be, so there is nothing to
@@ -206,6 +220,9 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 func (r *resolver) resolveClass(class *ast.ClassStmt) {
 	enclosing := r.currentClass
 	r.currentClass = inClass
+	if class.Superclass != nil {
+		r.currentClass = subclass
+	}
 	defer func() { r.currentClass = enclosing }()
 
 	r.declare(class.Name)
@@ -221,6 +238,17 @@ func (r *resolver) resolveClass(class *ast.ClassStmt) {
 			r.report(class.Superclass.Name, "A class can't inherit from itself.")
 		}
 		r.resolveExpression(class.Superclass)
+	}
+
+	// A subclass has one more scope, outside the one for "this", that holds
+	// "super". The interpreter makes it once, when the class is declared, because
+	// the superclass is a fact about the declaration; "this" is made again each
+	// time a method is read. A class without a superclass has no such scope, which
+	// is why "super" in it is an error.
+	if class.Superclass != nil {
+		r.beginScope()
+		r.innermostScope()[ast.SuperName] = true
+		defer r.endScope()
 	}
 
 	// One scope around all the methods holds "this". It is the scope that
