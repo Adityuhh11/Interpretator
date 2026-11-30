@@ -88,29 +88,28 @@ func (s *Scanner) scanTokens() ([]token.Token, error) {
 	return s.tokens, errors.Join(s.errs...)
 }
 
+// singleCharacterTokens are the characters that are a whole token by themselves,
+// whatever follows them. It is only read, never written.
+var singleCharacterTokens = map[byte]token.Type{
+	'(': token.LeftParen,
+	')': token.RightParen,
+	'{': token.LeftBrace,
+	'}': token.RightBrace,
+	',': token.Comma,
+	'.': token.Dot,
+	'-': token.Minus,
+	'+': token.Plus,
+	';': token.Semicolon,
+	'*': token.Star,
+}
+
 func (s *Scanner) scanToken() {
 	c := s.advance()
+	if tokenType, found := singleCharacterTokens[c]; found {
+		s.addToken(tokenType, nil)
+		return
+	}
 	switch c {
-	case '(':
-		s.addToken(token.LeftParen, nil)
-	case ')':
-		s.addToken(token.RightParen, nil)
-	case '{':
-		s.addToken(token.LeftBrace, nil)
-	case '}':
-		s.addToken(token.RightBrace, nil)
-	case ',':
-		s.addToken(token.Comma, nil)
-	case '.':
-		s.addToken(token.Dot, nil)
-	case '-':
-		s.addToken(token.Minus, nil)
-	case '+':
-		s.addToken(token.Plus, nil)
-	case ';':
-		s.addToken(token.Semicolon, nil)
-	case '*':
-		s.addToken(token.Star, nil)
 	case '!':
 		s.addPairOrSingle('=', token.BangEqual, token.Bang)
 	case '>':
