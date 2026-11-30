@@ -1,3 +1,5 @@
+// Package token defines the token types and keywords that the scanner produces
+// and the parser consumes.
 package token
 
 import "fmt"

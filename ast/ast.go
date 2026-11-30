@@ -1,3 +1,5 @@
+// Package ast defines the syntax tree that the parser builds and the resolver and
+// interpreter read. Nodes are plain data; no stage changes them.
 package ast
 
 import "github.com/Adityuhh11/Interpretator/token"

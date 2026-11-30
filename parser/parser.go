@@ -1,3 +1,5 @@
+// Package parser is the second stage: it turns tokens into a syntax tree by
+// recursive descent.
 package parser
 
 import (
@@ -32,6 +34,9 @@ type Parser struct {
 	syntaxErrors []error
 }
 
+// Parse reads tokens that end with EOF and returns the program's statements.
+// It recovers after a syntax error to find the later ones too; if there is any,
+// it returns no statements and the *Error values joined.
 func Parse(tokens []token.Token) ([]ast.Stmt, error) {
 	p := &Parser{tokens: tokens}
 	var statements []ast.Stmt

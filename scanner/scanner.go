@@ -1,3 +1,4 @@
+// Package scanner is the first stage of the pipeline: it turns source text into tokens.
 package scanner
 
 import (
@@ -30,6 +31,8 @@ type Scanner struct {
 	startColumn int
 }
 
+// Scan always returns the tokens it could read, ending with EOF. Every lexical
+// error is a *Error with line and column; they come back joined, or nil.
 func Scan(source string) ([]token.Token, error) {
 	return newScanner(source).scanTokens()
 }
