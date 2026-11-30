@@ -74,7 +74,7 @@ func equalValues(got, want any) bool {
 	return got == want
 }
 
-// Exercise 10.5 (D38). Values are compared with == on any. Comparing two
+// Exercise 10.5 (ADR-023). Values are compared with == on any. Comparing two
 // structs that hold a func field would panic at run time, so a NativeFunction
 // must be handed around as a pointer; this pins that, and that two natives are
 // equal only when they are the same one.

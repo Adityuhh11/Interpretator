@@ -50,7 +50,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	if err := eval.NewInterpreter(stdout, time.Now).Interpret(statements, locals); err != nil {
-		// A *eval.RuntimeError or a failed write to stdout (D31); both mean exit 70.
+		// A *eval.RuntimeError or a failed write to stdout (ADR-018); both mean exit 70.
 		fmt.Fprintln(stderr, err)
 		return exitRuntimeError
 	}

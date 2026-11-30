@@ -1,32 +1,115 @@
 # Interpretator
 
-A tree-walking interpreter for a toy language, written in Go, with a differentiable
-`Tensor` value type (`.backward()`) so the language can express and train a tiny
-model end-to-end.
+A tree-walking interpreter for Lox, the small dynamically typed language from
+Robert Nystrom's *Crafting Interpreters*, written in Go with the standard library
+only. It covers the whole of part II of the book (chapters 4–13): scanning,
+parsing, evaluation, statements and scope, control flow, functions and closures,
+static resolution, classes and inheritance.
 
-## Status
+The book's reference implementation is in Java. This one is a redesign for Go:
+errors are values instead of exceptions, input, output and the clock are injected,
+and every stage is a function with no package-level state, so each one can be
+tested on its own.
 
-Scaffolding only — no lexer/parser/eval yet.
+## What a program can do
 
-## Layout
+| Use case | Example | Shown in |
+|---|---|---|
+| Arithmetic, strings, comparison, logic | `print (1 + 2) * 3 == 9 and "a" + "b" == "ab";` | `testdata/arithmetic.src` |
+| Variables and nested block scope | `var a = 1; { var a = 2; print a; } print a;` | `testdata/scopes.src` |
+| Control flow | `if`, `else`, `while`, `for`, short-circuit `and`/`or` | `testdata/control_flow.src` |
+| Functions, recursion, closures | `fun makeCounter() { var i = 0; fun count() { i = i + 1; return i; } return count; }` | `testdata/closures.src`, `testdata/fibonacci.src` |
+| Classes, fields, methods, `this`, `init` | `class Point { init(x) { this.x = x; } }` | `testdata/classes.src`, `testdata/bound_methods.src` |
+| Inheritance and `super` | `class BostonCream < Doughnut { cook() { super.cook(); } }` | `testdata/inheritance.src`, `testdata/super_chain.src` |
+| A native function with an injected clock | `print clock();` | `testdata/native.src` |
+| Errors with line and column, all reported at once | `1:11 Error at 'A': A class can't inherit from itself.` | `testdata/*_errors.src` |
 
-- `token/` — token types
-- `scanner/` — source → tokens
-- `ast/` — AST node definitions
-- `parser/` — tokens → AST
-- `eval/` — AST → evaluation (interpreter)
-- `cmd/interpretator/` — entrypoint / REPL
-- `docs/decisions/` — architecture decision records (ADRs)
+All paths are under `cmd/interpretator/`. Each `.src` file has a `.out` file next to
+it with the exact expected output, and the end-to-end test runs every pair.
 
-## Build & test
+## Set up and run
+
+You need Go 1.27 or newer. For linting, golangci-lint v2.
+
+```sh
+git clone https://github.com/Adityuhh11/Interpretator.git
+cd Interpretator
+make build                 # go build ./...
+make test                  # go test -race -cover ./...
+```
+
+Run a program from a file, or pipe one in:
+
+```sh
+go run ./cmd/interpretator cmd/interpretator/testdata/inheritance.src
+echo 'print "hello, " + "world";' | go run ./cmd/interpretator
+```
+
+The exit code says what happened, following the BSD `sysexits` convention the book
+uses:
+
+| Exit | Meaning |
+|---|---|
+| 0 | the program ran |
+| 64 | wrong command line |
+| 65 | the source has syntax or resolution errors; nothing ran |
+| 66 | the script file cannot be read |
+| 70 | the program failed while running |
+
+## How it is built
+
+Each stage is its own package and only depends on the ones before it:
 
 ```
-make build
-make test
-make lint
-make fmt
+source ──scanner.Scan──▶ tokens ──parser.Parse──▶ syntax tree ──resolver.Resolve──▶ scope depths ──eval.Interpret──▶ output
 ```
 
-## Running
+| Package | Job | Depends on |
+|---|---|---|
+| `token` | token types and keywords | — |
+| `scanner` | source text → tokens | `token` |
+| `ast` | syntax tree nodes, pure data; a printer for tests | `token` |
+| `parser` | tokens → syntax tree, recursive descent with error recovery | `token`, `ast` |
+| `resolver` | works out, for every variable use, how many scopes up it is declared | `token`, `ast` |
+| `eval` | runs the tree: environments, functions, classes, instances | `token`, `ast` |
+| `cmd/interpretator` | wires the stages to files, stdin, stdout and exit codes | all of the above |
 
-Not yet runnable.
+The syntax tree knows nothing about running: `parser`, `resolver` and `eval` all
+read it, and none of them change it. The resolver hands its answer back as a
+separate table instead of writing into the tree.
+
+Every design decision is written down as an ADR in [`docs/decisions/`](docs/decisions/),
+with the options that were considered and why one won.
+
+## Code quality and analysis tools
+
+| Tool | What it checks | Run it |
+|---|---|---|
+| `gofmt` | one formatting for all code, so style is never a review topic | `make fmt` |
+| `go vet` | suspicious constructs the compiler accepts | `go vet ./...` |
+| golangci-lint | `staticcheck`, `govet`, `unused`, `errcheck`, and `funlen` and `gocyclo` for Long Function and complex branching; config in [`.golangci.yml`](.golangci.yml) | `make lint` |
+| Unit and integration tests | every stage through its public API; table-driven, named "given … then …" | `make test` |
+| End-to-end tests | the real binary on 27 programs, compared to golden output and exit codes | `go test ./cmd/interpretator` |
+| Fuzz tests | scanner, parser, resolver, evaluator and interpreter never panic on any input | `go test ./parser -fuzz FuzzParse` |
+| Race detector and coverage | `go test -race -cover`; every package except `cmd` is at 100 % statement coverage | `make test` |
+| GitHub Actions | runs format, vet, lint and the tests on every push and pull request; config in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | automatic |
+
+## How it was developed
+
+- One branch and pull request per chapter. Each chapter ends with a review pass that
+  names the smells it finds and removes them in separate refactoring commits.
+- Commits are small and do one thing, in the form `<gitmoji> type(scope): summary`.
+  A refactoring commit never changes behaviour and never touches a test.
+- Behaviour is pinned by tests before a refactoring, and the tests themselves are
+  checked by breaking the code they protect (mutation checks).
+
+Further documents:
+
+- [Clean code principles and where they are in the code](docs/clean-code-principles.md)
+- [Refactoring log](docs/refactoring-log.md): every refactoring, the smell, the commits and the tests that protected it
+- [Architecture decision records](docs/decisions/)
+- [Journal](docs/journal.md): what was built, bugs found and what was learned, per session
+
+## Ownership
+
+Single-person project.

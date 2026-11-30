@@ -47,7 +47,7 @@ type Assign struct {
 }
 
 // Logical is "left and right" or "left or right". It has the same fields as
-// Binary but is its own node (D33): it must not evaluate Right when Left already
+// Binary but is its own node (ADR-019): it must not evaluate Right when Left already
 // decides the result, so the evaluator treats it differently from Binary.
 type Logical struct {
 	Left     Expr
@@ -110,7 +110,7 @@ type Super struct {
 // SuperName is the name under which a method finds its superclass. The resolver
 // declares it in the scope around the "this" scope of a subclass and the
 // interpreter defines it when the class is declared; the two must use the same
-// name, so it is defined once here, next to ThisName (D67).
+// name, so it is defined once here, next to ThisName (ADR-037).
 const SuperName = "super"
 
 func (*Binary) exprNode()   {}

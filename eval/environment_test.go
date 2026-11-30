@@ -129,7 +129,7 @@ func TestEnvironmentAssign(t *testing.T) {
 	}
 }
 
-// Exercise 8.10. Assigning never creates a variable (D30).
+// Exercise 8.10. Assigning never creates a variable (ADR-016).
 func TestEnvironmentAssignUndefined(t *testing.T) {
 	environment := eval.NewEnvironment()
 
@@ -338,7 +338,7 @@ func TestEnvironmentGetAt(t *testing.T) {
 
 // Exercise 11.9. A distance that does not lead to the name means the resolver and
 // the interpreter disagree. That is a bug in our code, not the user's program, so
-// it panics instead of returning an error (D51). Note the second case: "b" exists,
+// it panics instead of returning an error (ADR-030). Note the second case: "b" exists,
 // but not in the scope one step out, and GetAt must not go on searching.
 func TestEnvironmentAtPanicsWhenTheDistanceIsWrong(t *testing.T) {
 	tests := []struct {

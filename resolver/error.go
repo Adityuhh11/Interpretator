@@ -7,7 +7,7 @@ import (
 )
 
 // Error is a mistake in the source program that only shows once the scopes are
-// known, reported as a value like the scanner's and the parser's errors (D48). The
+// known, reported as a value like the scanner's and the parser's errors (ADR-031). The
 // Token is the name or keyword the mistake is at.
 //
 // There is no "at end" case as in parser.Error: every resolution error points at a

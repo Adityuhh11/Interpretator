@@ -4,11 +4,11 @@ import "github.com/Adityuhh11/Interpretator/ast"
 
 // Class is a class declared in the Lox program, the value a "class" statement
 // binds to its name. It is used as a pointer, for the same reason as Function
-// (D38, D54): Lox values are compared with == on any, so a class equals only
+// (ADR-023, ADR-032): Lox values are compared with == on any, so a class equals only
 // itself, and two declarations of the same name make two different classes.
 //
 // superclass is the class this one inherits from, or nil: there is no root class
-// that every class has above it (D76). It is a *Class, so a chain of superclasses
+// that every class has above it (ADR-036). It is a *Class, so a chain of superclasses
 // ends at the first class that has nil.
 //
 // methods are the functions declared in the class body, by name. They belong to

@@ -29,7 +29,7 @@ func clockFunction(t *testing.T, now func() time.Time) (eval.Callable, *eval.Int
 	return callable, interpreter
 }
 
-// Exercise 10.7 (D42). The reading comes from the injected clock, never from the
+// Exercise 10.7 (ADR-026). The reading comes from the injected clock, never from the
 // real time, so the expected values are exact.
 func TestClockReadsTheInjectedClock(t *testing.T) {
 	tests := []struct {
@@ -199,7 +199,7 @@ func TestInterpretFunctionArityErrors(t *testing.T) {
 	})
 }
 
-// Exercise 10.12 (D39). return unwinds out of every statement it is nested in, up
+// Exercise 10.12 (ADR-024). return unwinds out of every statement it is nested in, up
 // to the call that is running the function.
 func TestInterpretReturn(t *testing.T) {
 	assertPrograms(t, []programCase{
@@ -221,7 +221,7 @@ func TestInterpretReturn(t *testing.T) {
 	})
 }
 
-// Exercise 10.14 (D41). Without a limit, a function that calls itself forever
+// Exercise 10.14 (ADR-025). Without a limit, a function that calls itself forever
 // would overflow the Go stack, which ends the whole process and cannot be
 // recovered from. The limit is 1000 active calls (maxCallDepth), so these
 // programs sit exactly on both sides of it: count(999) makes 1000 nested calls
@@ -338,7 +338,7 @@ func TestInterpretClosureKeepsTheVariableItWasWrittenWith(t *testing.T) {
 }
 
 // Exercise 10.17. Functions are values like numbers: they can be compared,
-// stored, reassigned and tested for truth. Equality is identity (D38): a
+// stored, reassigned and tested for truth. Equality is identity (ADR-023): a
 // function equals only itself, and each execution of a declaration makes a new
 // function.
 func TestInterpretFunctionValues(t *testing.T) {
@@ -387,7 +387,7 @@ func TestInterpretCallOrderWithSideEffects(t *testing.T) {
 	})
 }
 
-// Exercise 10.17 (challenge 3), changed by 11.7 (D52). The parameters and the
+// Exercise 10.17 (challenge 3), changed by 11.7 (ADR-031). The parameters and the
 // body's variables are ONE scope, so "var a" in the body with a parameter a is now
 // a resolution error (see the resolver tests) instead of replacing the
 // parameter. A block in the body is a scope of its own, so shadowing there is fine.
@@ -397,7 +397,7 @@ func TestInterpretBlockInAFunctionShadowsTheParameter(t *testing.T) {
 	})
 }
 
-// Exercise 11.11 (D40 is gone, D51). A return outside every function never gets
+// Exercise 11.11 (ADR-030; the runtime check from ADR-024 was removed). A return outside every function never gets
 // this far: the resolver rejects it first. If a caller skips the resolver, the
 // signal comes back as an ordinary error and stays distinguishable from a
 // *RuntimeError, instead of being turned into a user-facing runtime error.

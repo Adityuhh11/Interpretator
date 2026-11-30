@@ -64,7 +64,7 @@ func (i *Interpreter) Evaluate(expr ast.Expr) (any, error) {
 	}
 }
 
-// isTruthy follows Ruby (D20): only nil and false are falsey, so 0 and "" are
+// isTruthy follows Ruby (ADR-012): only nil and false are falsey, so 0 and "" are
 // truthy.
 func isTruthy(value any) bool {
 	switch typed := value.(type) {
@@ -111,7 +111,7 @@ func (i *Interpreter) lookUpVariable(name token.Token, expr ast.Expr) (any, erro
 
 // evaluateLogical is and/or. Unlike evaluateBinary it evaluates the left side
 // first and the right side only when the left value does not already decide the
-// result, so a skipped side has no effect the program can see (D33).
+// result, so a skipped side has no effect the program can see (ADR-019).
 //
 // The result is one of the two operand values, not a bool: "hi" or 2 is "hi" and
 // nil or "yes" is "yes". That keeps the "default value" idiom working, and the
@@ -206,7 +206,7 @@ func (i *Interpreter) evaluateGet(node *ast.Get) (any, error) {
 // directly inside it, because a subclass's scope for "super" and the scope bind
 // makes for "this" are built next to each other (resolveClass, executeClass,
 // Function.bind). If the layout ever changes, this distance - 1 is the line to
-// change with it. The depth is trusted like every other (D51): a missing entry
+// change with it. The depth is trusted like every other (ADR-030): a missing entry
 // reads as depth 0, and GetAt panics when "super" is not there.
 //
 // The two type assertions cannot fail on their own. Only executeClass defines
@@ -301,7 +301,7 @@ func numberOperands(operator token.Token, left, right any) (float64, float64, er
 // arithmetic overflowed to +Inf or -Inf. The scanner already rejects literals
 // that are too big, so overflow in arithmetic is the only way Inf could enter a
 // program; and with no Inf there is no Inf - Inf, so no NaN either. Together
-// with the division-by-zero check this is what D21 promises.
+// with the division-by-zero check this is what ADR-013 promises.
 func finiteNumber(operator token.Token, result float64) (any, error) {
 	if math.IsInf(result, 0) {
 		return nil, &RuntimeError{Token: operator, Message: "Number overflow."}
@@ -327,7 +327,7 @@ func divide(operator token.Token, left, right any) (any, error) {
 		return nil, err
 	}
 	// Checked before dividing: float64 division by zero would give Inf or NaN
-	// without any error (D21).
+	// without any error (ADR-013).
 	if rightNumber == 0 {
 		return nil, &RuntimeError{Token: operator, Message: "Division by zero."}
 	}
@@ -351,7 +351,7 @@ func add(operator token.Token, left, right any) (any, error) {
 	return nil, &RuntimeError{Token: operator, Message: "Operands must be two numbers or two strings."}
 }
 
-// compare orders two numbers; strings and other types are not ordered (D20).
+// compare orders two numbers; strings and other types are not ordered (ADR-012).
 // Passing the comparison in as holds leaves no inner switch, so there is no
 // branch that only a bug could reach.
 func compare(operator token.Token, left, right any, holds func(leftNumber, rightNumber float64) bool) (any, error) {
@@ -430,12 +430,12 @@ func Stringify(value any) string {
 		return typed
 	case float64:
 		// 'f' never uses an exponent (fmt would print 1234567 as 1.234567e+06) and
-		// -1 keeps the fewest digits that read back as the same number (D22).
+		// -1 keeps the fewest digits that read back as the same number (ADR-013).
 		return strconv.FormatFloat(typed, 'f', -1, 64)
 	case fmt.Stringer:
 		// Every value that is not a Go basic type prints itself: callables, classes
 		// and instances. Not every one of them is a Callable (an instance is not),
-		// which is why the case is fmt.Stringer and not Callable (D55).
+		// which is why the case is fmt.Stringer and not Callable (ADR-032).
 		return typed.String()
 	default:
 		// Only a bug can hand over another Go type; Evaluate never produces one.

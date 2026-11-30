@@ -177,7 +177,7 @@ func (p *Parser) classDeclaration() (ast.Stmt, error) {
 // returns nil, which is how the tree says "no superclass". The name is a single
 // identifier, not an expression: a dot or a second "<" after it is left for the
 // "Expect '{' before class body." error. It is stored as a variable so the
-// resolver and the interpreter can read it like one (D66).
+// resolver and the interpreter can read it like one (ADR-036).
 func (p *Parser) superclass() (*ast.Variable, error) {
 	if !p.match(token.Less) {
 		return nil, nil
@@ -237,7 +237,7 @@ func (p *Parser) function(kind string) (*ast.FunctionStmt, error) {
 // another one starts at the next token, which is the one over the limit. noun
 // names the items in the message ("arguments", "parameters"). The error is
 // recorded, not returned: the parser is not confused, only the program is over
-// the limit, so parsing goes on and finds later mistakes too (D43).
+// the limit, so parsing goes on and finds later mistakes too (ADR-027).
 func (p *Parser) reportIfAtLimit(count, limit int, noun string) {
 	if count < limit {
 		return
@@ -337,7 +337,7 @@ func (p *Parser) ifStatement() (ast.Stmt, error) {
 	// interpreter rely on that.
 	var elseBranch ast.Stmt
 	// Looking for the else right here, before returning, is what binds a dangling
-	// else to the nearest if: the innermost call claims it first (D34).
+	// else to the nearest if: the innermost call claims it first (ADR-021).
 	if p.match(token.Else) {
 		elseBranch, err = p.statement()
 		if err != nil {
@@ -349,7 +349,7 @@ func (p *Parser) ifStatement() (ast.Stmt, error) {
 
 // forStatement parses the rest of a for statement after its "for" token. There
 // is no for node: the loop is rewritten into blocks and a while loop as soon as
-// its parts are known (D32), so the interpreter never sees a "for". Every
+// its parts are known (ADR-020), so the interpreter never sees a "for". Every
 // clause between the parentheses may be left out.
 func (p *Parser) forStatement() (ast.Stmt, error) {
 	if _, err := p.consume(token.LeftParen, "Expect '(' after 'for'."); err != nil {
@@ -551,7 +551,7 @@ func (p *Parser) assignment() (ast.Expr, error) {
 }
 
 // or calls and, so and binds tighter. Both build *ast.Logical: it is its own node
-// because it must not always evaluate its right side (D33).
+// because it must not always evaluate its right side (ADR-019).
 func (p *Parser) or() (ast.Expr, error) {
 	return p.leftAssociative(logical, p.and, token.Or)
 }

@@ -16,13 +16,13 @@ import (
 	"github.com/Adityuhh11/Interpretator/token"
 )
 
-// The Interpreter tests are sociable like the parser tests (D15): a source string
+// The Interpreter tests are sociable like the parser tests (ADR-009): a source string
 // goes through the real scanner and parser, then Interpret runs it. Stdout is a
 // fake: an in-memory bytes.Buffer that records what the program printed.
 
 // stubClock is a stub, a test double that gives the same canned answer every
 // time: a clock that always reads at. It is what lets a test check clock() with
-// an exact number (D42).
+// an exact number (ADR-026).
 func stubClock(at time.Time) func() time.Time {
 	return func() time.Time { return at }
 }
@@ -200,7 +200,7 @@ func (failingWriter) Write([]byte) (int, error) {
 	return 0, errDiskFull
 }
 
-// Exercise 8.4 (D31). A failed write is not the user's mistake, so it must not
+// Exercise 8.4 (ADR-018). A failed write is not the user's mistake, so it must not
 // be a *RuntimeError, but the cause must stay reachable with errors.Is.
 func TestInterpretReportsWriteFailure(t *testing.T) {
 	statements := parseProgram(t, "print 1;")
@@ -415,9 +415,9 @@ func mayNotTerminate(tokens []token.Token) bool {
 // Programs the resolver rejects are skipped. Interpret must never panic, and with
 // a writer that cannot fail its only possible error is a *eval.RuntimeError. A
 // disagreement between the resolver's depths and the environments would panic in
-// GetAt or AssignAt (D51), so this run checks that agreement for blocks.
+// GetAt or AssignAt (ADR-030), so this run checks that agreement for blocks.
 //
-// Programs with a while, for, fun or class are skipped (D36, D41, D64). "while (true) {}" is
+// Programs with a while, for, fun or class are skipped (ADR-022, ADR-025). "while (true) {}" is
 // a valid program that never stops. The call depth limit turns endless recursion
 // into an error, but it does not bound the time: with fun a, a program can make
 // an exponential number of calls (two recursive calls per call, 60 levels deep),
@@ -516,7 +516,7 @@ func TestInterpretIf(t *testing.T) {
 	})
 }
 
-// Exercise 9.6 (D34). The dangling else binds to the nearest if, and that shows
+// Exercise 9.6 (ADR-021). The dangling else binds to the nearest if, and that shows
 // at run time: the else of the inner if runs when only the inner condition is
 // false, and the outer if has no else at all.
 func TestInterpretDanglingElse(t *testing.T) {
@@ -604,7 +604,7 @@ func TestInterpretWhileErrors(t *testing.T) {
 	})
 }
 
-// Exercise 9.10. The parser rewrites for into blocks and a while loop (D32), so
+// Exercise 9.10. The parser rewrites for into blocks and a while loop (ADR-020), so
 // these tests check the behaviour of that rewrite end to end: when each clause
 // runs, and what is visible where. Every loop ends.
 func TestInterpretFor(t *testing.T) {
