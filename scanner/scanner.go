@@ -118,8 +118,7 @@ func (s *Scanner) scanToken() {
 		}
 	case ' ', '\r', '\t':
 	case '\n':
-		s.line++
-		s.lineStart = s.current
+		s.startNewLine()
 	case '"':
 		s.scanString()
 	default:
@@ -164,13 +163,17 @@ func (s *Scanner) peek() byte {
 	return s.source[s.current]
 }
 
+// startNewLine is called right after a '\n' has been consumed.
+func (s *Scanner) startNewLine() {
+	s.line++
+	s.lineStart = s.current
+}
+
 func (s *Scanner) scanString() {
 	for s.peek() != '"' && !s.isAtEnd() {
-		if s.peek() == '\n' {
-			s.line++
-			s.lineStart = s.current + 1
+		if s.advance() == '\n' {
+			s.startNewLine()
 		}
-		s.advance()
 	}
 
 	if s.isAtEnd() {
