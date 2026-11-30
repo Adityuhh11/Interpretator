@@ -2,9 +2,6 @@ package eval_test
 
 import "testing"
 
-// Exercise 12.7. Declaring a class creates the value and binds the name, the way
-// a function declaration does; nothing in the body runs. A class prints as its
-// name, and like a function it is compared by identity.
 func TestInterpretClassDeclaration(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a class, shows its name", source: "class Bagel {} print Bagel;", wantOutput: "Bagel\n"},
@@ -21,9 +18,6 @@ func TestInterpretClassDeclaration(t *testing.T) {
 	})
 }
 
-// Exercise 12.8. Calling a class makes a new instance of it; there is no "new"
-// keyword. Every call makes a different instance, and an instance, like a class,
-// is compared by identity.
 func TestInterpretClassCall(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a class call, shows the instance as its class name and the word instance", source: "class Bagel {} print Bagel();", wantOutput: "Bagel instance\n"},
@@ -40,9 +34,6 @@ func TestInterpretClassCall(t *testing.T) {
 	})
 }
 
-// Exercise 12.12 and 12.13. Fields live on the instance and can be created by
-// assigning to them: there is no declaration. A get reads one back, and a set is
-// an expression whose value is the value stored.
 func TestInterpretFields(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a field set, a get reads it back", source: "class A {} var a = A(); a.x = 1; print a.x;", wantOutput: "1\n"},
@@ -62,9 +53,6 @@ func TestInterpretFields(t *testing.T) {
 	})
 }
 
-// Exercise 12.12. A get can fail in two ways, both reported at the property name:
-// the object is not an instance, or it has no such field. Only an instance has
-// properties: numbers, nil, strings, functions and classes do not.
 func TestInterpretGetErrors(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a get on a number, reports that only instances have properties", source: "var n = 1; n.x;", wantError: "1:14 Runtime error at 'x': Only instances have properties."},
@@ -80,11 +68,6 @@ func TestInterpretGetErrors(t *testing.T) {
 	})
 }
 
-// Exercise 12.13. A set on something that is not an instance fails at the
-// property name, and the order of evaluation is part of the language: the object
-// first, then the check that it is an instance, then the value. So the value of a
-// failed set is never evaluated (no output from say), while for a good set the
-// object is evaluated before the value.
 func TestInterpretSetErrorsAndOrder(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a set on a number, reports that only instances have fields", source: "var n = 1; n.x = 2;", wantError: "1:14 Runtime error at 'x': Only instances have fields."},
@@ -110,10 +93,6 @@ func TestInterpretSetErrorsAndOrder(t *testing.T) {
 	})
 }
 
-// Exercise 12.14. Methods live on the class, not on the instance: reading a name
-// on an instance looks at its fields first and then at the methods of its class.
-// These cases use no "this" yet, so a method here is a function reached through
-// an instance.
 func TestInterpretMethods(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a method, calling it through an instance runs its body", source: `class A { f() { print "f"; } } A().f();`, wantOutput: "f\n"},
@@ -134,10 +113,6 @@ func TestInterpretMethods(t *testing.T) {
 	})
 }
 
-// Exercise 12.15 and 12.18. A method is a function that remembers the instance it
-// was read from: reading it makes a bound method, a new function whose closure
-// has "this" in it. The instance is fixed at the read, not at the call, so the
-// method keeps it when it is stored, passed around or copied to another object.
 func TestInterpretThis(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a method that prints a field of this, reads it from the instance", source: `class Person { sayName() { print this.name; } } var jane = Person(); jane.name = "Jane"; jane.sayName();`, wantOutput: "Jane\n"},
@@ -161,10 +136,6 @@ func TestInterpretThis(t *testing.T) {
 	})
 }
 
-// Exercise 12.19. Making an object takes two steps: the class call allocates an
-// instance, then runs the method called init on it, with the arguments of the
-// call. The call still gives back the instance, and the class takes as many
-// arguments as init does. A class without init takes none.
 func TestInterpretInitializer(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given an init, calling the class runs it", source: `class A { init() { print "init"; } } A();`, wantOutput: "init\n"},
@@ -181,11 +152,6 @@ func TestInterpretInitializer(t *testing.T) {
 	})
 }
 
-// Exercise 12.20. init is a method like any other, so it can also be called
-// directly on an instance. A call like that, and a bare "return;" in init, give
-// back the instance (this) and not nil, as in the book. Only a method called init
-// of a class is an initializer: the flag is set where the class is declared, not
-// found by the name at every call, so a plain function named init is not one.
 func TestInterpretInitializerGivesBackThis(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a direct call of init, runs it again and gives back the instance", source: `class A { init() { print "init"; } } var a = A(); print a.init();`, wantOutput: "init\ninit\nA instance\n"},
@@ -203,11 +169,6 @@ func TestInterpretInitializerGivesBackThis(t *testing.T) {
 	})
 }
 
-// Exercise 12.22. Whole programs that use classes the way a user would, through
-// the real scanner, parser, resolver and interpreter. They pin how the pieces
-// work together: classes and instances are ordinary values (passed, stored,
-// returned, compared by identity), state lives in fields and is reached through
-// this, and methods can recurse, chain and close over this.
 func TestInterpretClassPrograms(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a class passed to a function, the function can call it", source: "fun make(c) { return c(); } class A {} print make(A);", wantOutput: "A instance\n"},
@@ -230,9 +191,6 @@ func TestInterpretClassPrograms(t *testing.T) {
 	})
 }
 
-// Exercise 13.6. Declaring a subclass evaluates its superclass name and keeps the
-// class it finds; nothing in either body runs. Methods are not inherited yet (that
-// is 13.7), so these cases only look at the class and its instances.
 func TestInterpretSubclassDeclaration(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a subclass, shows its own name and not the superclass name", source: "class A {} class B < A {} print B;", wantOutput: "B\n"},
@@ -245,10 +203,6 @@ func TestInterpretSubclassDeclaration(t *testing.T) {
 	})
 }
 
-// Exercise 13.6. The superclass name is an ordinary expression, so it can hold any
-// value, and only a class is accepted. The error is at the superclass name, the
-// same token the resolver uses for its own errors, and a name that does not exist
-// is the usual undefined variable.
 func TestInterpretSuperclassMustBeAClass(t *testing.T) {
 	const notAClass = "Superclass must be a class."
 	assertPrograms(t, []programCase{
@@ -262,10 +216,6 @@ func TestInterpretSuperclassMustBeAClass(t *testing.T) {
 	})
 }
 
-// Exercise 13.7. A method is looked up on the class first and then on its
-// superclass, and so on up the chain, so the nearest class that has the name
-// wins. That is both inheriting (a subclass has the methods of its superclass)
-// and overriding (a method of the subclass hides one of the same name above it).
 func TestInterpretInheritedMethods(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a method of the superclass, a subclass instance can call it", source: `class A { f() { print "A.f"; } } class B < A {} B().f();`, wantOutput: "A.f\n"},
@@ -285,11 +235,6 @@ func TestInterpretInheritedMethods(t *testing.T) {
 	})
 }
 
-// Exercise 13.7. The method "this.g()" is looked up on the instance, which is a
-// subclass instance, so an inherited method that calls another method of the
-// same object runs the override if there is one. This is dynamic dispatch, and it
-// works with no extra code because "this" is the instance and not the class that
-// wrote the method.
 func TestInterpretInheritedMethodCallsAnOverride(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a method of the superclass that calls an overridden method, runs the override", source: `class A { f() { this.g(); } g() { print "A.g"; } } class B < A { g() { print "B.g"; } } B().f();`, wantOutput: "B.g\n"},
@@ -297,9 +242,6 @@ func TestInterpretInheritedMethodCallsAnOverride(t *testing.T) {
 	})
 }
 
-// Exercise 13.7. A class call runs the init it finds, and the lookup now goes up
-// the chain, so a subclass without its own init takes the arguments of its
-// superclass's init. A subclass init replaces it, as for any method.
 func TestInterpretInheritedInitializer(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a subclass without init, runs the init of the superclass with the arguments", source: "class A { init(x) { this.x = x; } } class B < A {} print B(5).x;", wantOutput: "5\n"},
@@ -310,12 +252,6 @@ func TestInterpretInheritedInitializer(t *testing.T) {
 	})
 }
 
-// Exercise 13.8 and 13.11. super.name starts the method lookup in the superclass
-// of the class whose body contains the word, and runs the method on the current
-// instance. That is a fact about where the word is written, not about the class of
-// the instance: the superclass is fixed when the class is declared, while "this" is
-// fixed when a method is read. The two cases that show it are the book's A, B, C
-// classes (C().test() must reach A) and the redeclared superclass name.
 func TestInterpretSuper(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{
@@ -347,12 +283,6 @@ func TestInterpretSuper(t *testing.T) {
 	})
 }
 
-// Exercise 13.12. Whole programs that use inheritance the way a user would, through
-// the real scanner, parser, resolver and interpreter. The cases of 13.7 and 13.8
-// each pin one rule; these pin how the rules work together: an initializer chain,
-// the template method pattern, subclasses inside functions and methods (where the
-// scope that holds "super" shifts every depth by one), and a superclass name that
-// stops being a class.
 func TestInterpretInheritancePrograms(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a chain of three initializers that each call super.init, sets every field", source: "class A { init(x) { this.x = x; } } class B < A { init(x, y) { super.init(x); this.y = y; } } class C < B { init(x, y, z) { super.init(x, y); this.z = z; } } var c = C(1, 2, 3); print c.x + c.y + c.z;", wantOutput: "6\n"},

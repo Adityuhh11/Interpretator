@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// writeScript creates a real file in a per-test temp directory (removed by the
-// testing package) and returns its path.
 func writeScript(t *testing.T, content string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "script.src")
@@ -19,8 +17,6 @@ func writeScript(t *testing.T, content string) string {
 	return path
 }
 
-// Exercises 4.11 and 8.4. The stdin is a fake (strings.Reader) and stdout and stderr are
-// spies (bytes.Buffer) that record what run wrote, so no real console is used.
 func TestRun(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -203,9 +199,6 @@ func TestRun(t *testing.T) {
 	}
 }
 
-// Exercise 4.11. The exact wording of a missing-file error comes from the
-// operating system, so this case checks the exit code, the path and that
-// nothing was printed to stdout.
 func TestRunMissingScriptFile(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "does-not-exist.src")
 	var stdout, stderr bytes.Buffer

@@ -42,6 +42,7 @@ The workflow is the same in every row:
 | 2026-11-30 | Long Function: ten switch cases that differ only in data | Substitute Algorithm: the `singleCharacterTokens` table | `6507458` → `807fa44` | `TestScanSingleCharacterTokens`, `FuzzScan` |
 | 2026-11-30 | Long Function found by `funlen`: `resolveExpression` | Extract Function: `resolveThis`, `resolveSuper` | `807fa44` → `9555076` | `TestResolveThis*`, `TestResolveSuper*`, mutation-checked (18 fail) |
 | 2026-11-30 | Comments that point nowhere: 39 references to planning ids not in the repository | Rename the references to the committed ADRs | `0392f79` → `46fca6f` | comments only; the full suite |
+| 2026-11-30 | Comments (as deodorant): 1,459 comment lines, most restating the code or the book | Remove Comments; keep 13 one-liners for Go traps, hidden coupling and limits | `627e178` → `5f0b7dc` | the full suite, coverage unchanged |
 
 After the `funlen` refactorings the limit was made permanent: `funlen` and `gocyclo`
 run in CI on every pull request (`83407cf`, `d42be3c`), so a Long Function is caught

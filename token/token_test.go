@@ -42,7 +42,6 @@ func TestTokenString(t *testing.T) {
 	}
 }
 
-// Exercise 4.9
 func TestLookupIdentifier(t *testing.T) {
 	tests := []struct {
 		name string

@@ -19,7 +19,6 @@ func identifier(name string) token.Token {
 	return token.Token{Type: token.Identifier, Lexeme: name, Line: 1, Column: 1}
 }
 
-// Exercise 5.2
 func TestPrintLiteral(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -47,8 +46,6 @@ func TestPrintLiteral(t *testing.T) {
 	}
 }
 
-// Exercise 5.2. A nil Expr is a bug in our code, never a user mistake
-// (ADR-005), so Print must fail loudly instead of returning text.
 func TestPrintPanicsOnNilExpression(t *testing.T) {
 	defer func() {
 		if recover() == nil {
@@ -59,7 +56,6 @@ func TestPrintPanicsOnNilExpression(t *testing.T) {
 	ast.Print(nil)
 }
 
-// Exercises 5.3 and 5.4
 func TestPrintExpressions(t *testing.T) {
 	tests := []struct {
 		name string
@@ -139,7 +135,6 @@ func TestPrintExpressions(t *testing.T) {
 	}
 }
 
-// Exercise 8.2
 func TestPrintVariablesAndAssignments(t *testing.T) {
 	tests := []struct {
 		name string
@@ -180,7 +175,6 @@ func TestPrintVariablesAndAssignments(t *testing.T) {
 	}
 }
 
-// Exercise 8.2
 func TestPrintStatements(t *testing.T) {
 	tests := []struct {
 		name string
@@ -238,8 +232,6 @@ func TestPrintStatements(t *testing.T) {
 	}
 }
 
-// Exercise 8.2. Same rule as for Print (ADR-005): a nil Stmt is a bug in our
-// code, so PrintStatement fails loudly.
 func TestPrintStatementPanicsOnNilStatement(t *testing.T) {
 	defer func() {
 		if recover() == nil {
@@ -250,7 +242,6 @@ func TestPrintStatementPanicsOnNilStatement(t *testing.T) {
 	ast.PrintStatement(nil)
 }
 
-// Exercise 9.2
 func TestPrintLogical(t *testing.T) {
 	tests := []struct {
 		name string
@@ -300,7 +291,6 @@ func TestPrintLogical(t *testing.T) {
 	}
 }
 
-// Exercise 9.2
 func TestPrintControlFlowStatements(t *testing.T) {
 	printOne := &ast.PrintStmt{Expression: number(1)}
 	printTwo := &ast.PrintStmt{Expression: number(2)}
@@ -372,7 +362,6 @@ func TestPrintControlFlowStatements(t *testing.T) {
 	}
 }
 
-// Exercise 10.2
 func TestPrintCall(t *testing.T) {
 	paren := operator(token.RightParen, ")")
 	variableF := &ast.Variable{Name: identifier("f")}
@@ -426,7 +415,6 @@ func TestPrintCall(t *testing.T) {
 	}
 }
 
-// Exercise 10.2
 func TestPrintFunctionAndReturnStatements(t *testing.T) {
 	printA := &ast.PrintStmt{Expression: &ast.Variable{Name: identifier("a")}}
 
@@ -491,8 +479,6 @@ func TestPrintFunctionAndReturnStatements(t *testing.T) {
 	}
 }
 
-// Exercise 12.2. Get and Set print the object, then the property name as plain
-// text: the name is not an expression. A chain nests to the left, like a call.
 func TestPrintPropertiesAndThis(t *testing.T) {
 	a := &ast.Variable{Name: identifier("a")}
 	this := &ast.This{Keyword: operator(token.This, "this")}
@@ -556,9 +542,6 @@ func TestPrintPropertiesAndThis(t *testing.T) {
 	}
 }
 
-// Exercise 12.2. A class prints its name and then each method in the same shape
-// as a function, in source order. A class with no methods has nothing after the
-// name.
 func TestPrintClassStatement(t *testing.T) {
 	printA := &ast.PrintStmt{Expression: &ast.Variable{Name: identifier("a")}}
 
@@ -602,9 +585,6 @@ func TestPrintClassStatement(t *testing.T) {
 	}
 }
 
-// Exercise 13.2. "super.name" prints like "get", but it has no object: the
-// object is always the superclass of the surrounding class, so only the method
-// name is printed. A call of it is an ordinary call whose callee is the super.
 func TestPrintSuper(t *testing.T) {
 	super := &ast.Super{Keyword: operator(token.Super, "super"), Method: identifier("cook")}
 	paren := operator(token.RightParen, ")")
@@ -645,8 +625,6 @@ func TestPrintSuper(t *testing.T) {
 	}
 }
 
-// Exercise 13.2. The superclass is printed after a "<", as in the source, so a
-// class with one is told apart from a class without one.
 func TestPrintClassWithSuperclass(t *testing.T) {
 	doughnut := &ast.Variable{Name: identifier("Doughnut")}
 	superCook := &ast.ExpressionStmt{Expression: &ast.Call{

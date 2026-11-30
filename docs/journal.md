@@ -1129,3 +1129,17 @@
   tests; swapping `inClass` for `subclass` in `resolveSuper` failed 18.
 - Concept: SE_08 — a smell found by a tool, pinned by existing tests, removed in
   small steps, and then guarded by the tool so it cannot come back.
+
+## 2026-11-30 · [refactor] Remove Comments
+- Smell: Comments, used as deodorant. 853 of 3,225 lines of production code were
+  comments, most of them restating what the next line does or retelling the book.
+- Refactoring: every comment was removed with a small tool that cuts only comment
+  tokens found by `go/scanner`, so string literals that contain `//` stay intact.
+  Then 13 one-liners were put back where the code cannot say it: a Go trap (`==` on
+  a struct with a func field panics, a typed nil in an interface), a hidden coupling
+  (`Function.bind` and `resolveMethods` build the same scope), why `maxCallDepth`
+  exists, and the two test doubles. Design reasons stay in the ADRs.
+- Commit: 5f0b7dc. Production code went from 3,225 to 2,379 lines. Behaviour,
+  tests and coverage unchanged; `go vet` and golangci-lint clean.
+- Concept: SE_08 — a comment that explains what the code does is a sign the name
+  should say it; the "why" belongs in a decision record, not above every line.

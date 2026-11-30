@@ -47,7 +47,6 @@ func runScanCases(t *testing.T, cases []scanCase) {
 	}
 }
 
-// Exercise 4.3
 func TestScanEmptySource(t *testing.T) {
 	runScanCases(t, []scanCase{
 		{
@@ -58,7 +57,6 @@ func TestScanEmptySource(t *testing.T) {
 	})
 }
 
-// Exercise 4.4
 func TestScanSingleCharacterTokens(t *testing.T) {
 	runScanCases(t, []scanCase{
 		{"given '(', returns LEFT_PAREN", "(", []token.Token{tok(token.LeftParen, "(", 1, 1), tok(token.EOF, "", 1, 2)}, ""},
@@ -85,7 +83,6 @@ func TestScanSingleCharacterTokens(t *testing.T) {
 	})
 }
 
-// Exercise 4.4
 func TestScanUnexpectedCharacter(t *testing.T) {
 	runScanCases(t, []scanCase{
 		{
@@ -103,7 +100,6 @@ func TestScanUnexpectedCharacter(t *testing.T) {
 	})
 }
 
-// Exercise 4.4
 func TestScanErrorIsStructured(t *testing.T) {
 	_, err := scanner.Scan("(@")
 
@@ -117,7 +113,6 @@ func TestScanErrorIsStructured(t *testing.T) {
 	}
 }
 
-// Exercise 4.4
 func TestErrorString(t *testing.T) {
 	err := &scanner.Error{Line: 3, Column: 7, Message: "Boom."}
 
@@ -126,7 +121,6 @@ func TestErrorString(t *testing.T) {
 	}
 }
 
-// Exercise 4.5
 func TestScanOperators(t *testing.T) {
 	runScanCases(t, []scanCase{
 		{"given '!', returns BANG", "!", []token.Token{tok(token.Bang, "!", 1, 1), tok(token.EOF, "", 1, 2)}, ""},
@@ -149,7 +143,6 @@ func TestScanOperators(t *testing.T) {
 	})
 }
 
-// Exercise 4.6
 func TestScanSlashAndComments(t *testing.T) {
 	runScanCases(t, []scanCase{
 		{
@@ -175,8 +168,6 @@ func TestScanSlashAndComments(t *testing.T) {
 	})
 }
 
-// Exercise 4.6 — YOU WRITE THIS TABLE. Two starter cases are given; add the
-// rest of the behaviours listed in the exercise comment in scanner.go.
 func TestScanWhitespace(t *testing.T) {
 	runScanCases(t, []scanCase{
 		{
@@ -241,7 +232,6 @@ func TestScanWhitespace(t *testing.T) {
 	})
 }
 
-// Exercise 4.7
 func TestScanStrings(t *testing.T) {
 	runScanCases(t, []scanCase{
 		{
@@ -287,7 +277,6 @@ func TestScanStrings(t *testing.T) {
 	})
 }
 
-// Exercise 4.8
 func TestScanNumbers(t *testing.T) {
 	runScanCases(t, []scanCase{
 		{
@@ -370,7 +359,6 @@ func TestScanNumbers(t *testing.T) {
 	})
 }
 
-// Exercise 4.9
 func TestScanIdentifiers(t *testing.T) {
 	runScanCases(t, []scanCase{
 		{
@@ -445,7 +433,6 @@ func TestScanIdentifiers(t *testing.T) {
 	})
 }
 
-// Exercise 4.10
 func TestScanMultipleErrors(t *testing.T) {
 	runScanCases(t, []scanCase{
 		{
@@ -497,7 +484,6 @@ func TestScanMultipleErrors(t *testing.T) {
 	})
 }
 
-// Exercise 4.12
 func FuzzScan(f *testing.F) {
 	seeds := []string{"", "(){}", "!=", `"abc`, "12.5", "12.", "// comment", "var x = 1;", "@", "\"a\nb\"", "\r\n"}
 	for _, seed := range seeds {

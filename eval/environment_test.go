@@ -11,7 +11,6 @@ func name(lexeme string) token.Token {
 	return token.Token{Type: token.Identifier, Lexeme: lexeme, Line: 1, Column: 7}
 }
 
-// Exercise 8.6
 func TestEnvironmentGet(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -68,7 +67,6 @@ func TestEnvironmentGet(t *testing.T) {
 	}
 }
 
-// Exercise 8.6
 func TestEnvironmentGetUndefined(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -113,7 +111,6 @@ func TestEnvironmentGetUndefined(t *testing.T) {
 	}
 }
 
-// Exercise 8.10
 func TestEnvironmentAssign(t *testing.T) {
 	environment := eval.NewEnvironment()
 	environment.Define("a", 1.0)
@@ -129,7 +126,6 @@ func TestEnvironmentAssign(t *testing.T) {
 	}
 }
 
-// Exercise 8.10. Assigning never creates a variable (ADR-016).
 func TestEnvironmentAssignUndefined(t *testing.T) {
 	environment := eval.NewEnvironment()
 
@@ -144,7 +140,6 @@ func TestEnvironmentAssignUndefined(t *testing.T) {
 	}
 }
 
-// Exercise 8.12
 func TestEnclosedEnvironmentGet(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -213,7 +208,6 @@ func TestEnclosedEnvironmentGet(t *testing.T) {
 	}
 }
 
-// Exercise 8.12
 func TestEnclosedEnvironmentIsolation(t *testing.T) {
 	outer := eval.NewEnvironment()
 	inner := eval.NewEnclosedEnvironment(outer)
@@ -225,7 +219,6 @@ func TestEnclosedEnvironmentIsolation(t *testing.T) {
 	}
 }
 
-// Exercise 8.12
 func TestEnclosedEnvironmentShadowingKeepsOuterValue(t *testing.T) {
 	outer := eval.NewEnvironment()
 	outer.Define("a", "outer")
@@ -239,7 +232,6 @@ func TestEnclosedEnvironmentShadowingKeepsOuterValue(t *testing.T) {
 	}
 }
 
-// Exercise 8.12
 func TestEnclosedEnvironmentAssign(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -275,7 +267,6 @@ func TestEnclosedEnvironmentAssign(t *testing.T) {
 	}
 }
 
-// Exercise 8.12
 func TestEnclosedEnvironmentUndefined(t *testing.T) {
 	inner := eval.NewEnclosedEnvironment(eval.NewEnvironment())
 	want := "1:7 Runtime error at 'a': Undefined variable 'a'."
@@ -291,14 +282,6 @@ func TestEnclosedEnvironmentUndefined(t *testing.T) {
 	}
 }
 
-// threeScopes is a chain of environments like the one three nested blocks make,
-// and returns the innermost. The names are chosen so a wrong distance gives a
-// different answer: "a" exists in the global and the middle scope with different
-// values, "n" is defined as nil in the middle one.
-//
-//	inner   c = 100
-//	middle  a = 10, n = nil
-//	global  a = 1,  b = 2
 func threeScopes() *eval.Environment {
 	global := eval.NewEnvironment()
 	global.Define("a", 1.0)
@@ -311,8 +294,6 @@ func threeScopes() *eval.Environment {
 	return inner
 }
 
-// Exercise 11.9. GetAt goes exactly distance scopes outward and reads the name
-// there. It does not search: the resolver already worked out which scope holds it.
 func TestEnvironmentGetAt(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -336,10 +317,6 @@ func TestEnvironmentGetAt(t *testing.T) {
 	}
 }
 
-// Exercise 11.9. A distance that does not lead to the name means the resolver and
-// the interpreter disagree. That is a bug in our code, not the user's program, so
-// it panics instead of returning an error (ADR-030). Note the second case: "b" exists,
-// but not in the scope one step out, and GetAt must not go on searching.
 func TestEnvironmentAtPanicsWhenTheDistanceIsWrong(t *testing.T) {
 	tests := []struct {
 		name string
@@ -365,8 +342,6 @@ func TestEnvironmentAtPanicsWhenTheDistanceIsWrong(t *testing.T) {
 	}
 }
 
-// Exercise 11.9. AssignAt changes the variable at exactly that distance and no
-// other one with the same name.
 func TestEnvironmentAssignAt(t *testing.T) {
 	tests := []struct {
 		name           string
