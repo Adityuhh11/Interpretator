@@ -88,53 +88,36 @@ func (s *Scanner) scanTokens() ([]token.Token, error) {
 	return s.tokens, errors.Join(s.errs...)
 }
 
+// singleCharacterTokens are the characters that are a whole token by themselves,
+// whatever follows them. It is only read, never written.
+var singleCharacterTokens = map[byte]token.Type{
+	'(': token.LeftParen,
+	')': token.RightParen,
+	'{': token.LeftBrace,
+	'}': token.RightBrace,
+	',': token.Comma,
+	'.': token.Dot,
+	'-': token.Minus,
+	'+': token.Plus,
+	';': token.Semicolon,
+	'*': token.Star,
+}
+
 func (s *Scanner) scanToken() {
 	c := s.advance()
+	if tokenType, found := singleCharacterTokens[c]; found {
+		s.addToken(tokenType, nil)
+		return
+	}
 	switch c {
-	case '(':
-		s.addToken(token.LeftParen, nil)
-	case ')':
-		s.addToken(token.RightParen, nil)
-	case '{':
-		s.addToken(token.LeftBrace, nil)
-	case '}':
-		s.addToken(token.RightBrace, nil)
-	case ',':
-		s.addToken(token.Comma, nil)
-	case '.':
-		s.addToken(token.Dot, nil)
-	case '-':
-		s.addToken(token.Minus, nil)
-	case '+':
-		s.addToken(token.Plus, nil)
-	case ';':
-		s.addToken(token.Semicolon, nil)
-	case '*':
-		s.addToken(token.Star, nil)
 	case '!':
-		if s.match('=') {
-			s.addToken(token.BangEqual, nil)
-		} else {
-			s.addToken(token.Bang, nil)
-		}
+		s.addPairOrSingle('=', token.BangEqual, token.Bang)
 	case '>':
-		if s.match('=') {
-			s.addToken(token.GreaterEqual, nil)
-		} else {
-			s.addToken(token.Greater, nil)
-		}
+		s.addPairOrSingle('=', token.GreaterEqual, token.Greater)
 	case '<':
-		if s.match('=') {
-			s.addToken(token.LessEqual, nil)
-		} else {
-			s.addToken(token.Less, nil)
-		}
+		s.addPairOrSingle('=', token.LessEqual, token.Less)
 	case '=':
-		if s.match('=') {
-			s.addToken(token.EqualEqual, nil)
-		} else {
-			s.addToken(token.Equal, nil)
-		}
+		s.addPairOrSingle('=', token.EqualEqual, token.Equal)
 	case '/':
 		if s.match('/') {
 			// Stop BEFORE the '\n' (peek, not advance) so the '\n' case below
@@ -163,6 +146,16 @@ func (s *Scanner) scanToken() {
 			s.reportError("Unexpected character.")
 		}
 	}
+}
+
+// addPairOrSingle adds pair when the next character is second, consuming it, and
+// single otherwise: "!=" is one token, while "!" followed by anything else is two.
+func (s *Scanner) addPairOrSingle(second byte, pair, single token.Type) {
+	if s.match(second) {
+		s.addToken(pair, nil)
+		return
+	}
+	s.addToken(single, nil)
 }
 
 // reportError records an error at the position where the current token began

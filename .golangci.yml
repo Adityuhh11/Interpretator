@@ -5,9 +5,20 @@ linters:
     - govet
     - staticcheck
     - unused
+    # Long Function and tangled branching are smells a tool can find before a
+    # reviewer has to; the defaults (40 statements, complexity 30) are the limits.
+    - funlen
+    - gocyclo
   settings:
     errcheck:
       # A failed write to stdout or stderr has nowhere left to be reported; the
       # exit code is the signal.
       exclude-functions:
         - fmt.Fprintln
+  exclusions:
+    rules:
+      # A table-driven test is long because it lists cases, not because it does
+      # too much; test code is not judged for length.
+      - path: _test\.go
+        linters:
+          - funlen

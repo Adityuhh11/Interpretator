@@ -1106,3 +1106,26 @@
   and three syntax errors for the superclass and `super`.
 - Open: stretch BETA `inner` (challenge 2), static methods and getters, the nesting
   depth limit; the quiz of chapter 13. Next: the pull request for `feat/inheritance`.
+
+## 2026-11-30 · [refactor] Long Function found by a linter: `scanToken` and `resolveExpression`
+- Found by: `funlen` (limit 40 statements), run over the code that is not tests.
+  `scanToken` had 47 statements and `resolveExpression` 43; nothing else was over.
+- Smell: Duplicate Code inside a Long Function. The four operators `!`, `=`, `<`,
+  `>` each had the same five-line "if the next is `=`, the pair, else the single"
+  block. Refactoring: Extract Function, `addPairOrSingle(second, pair, single)`.
+  Commits: d42be3c (before) → 6507458 (after).
+- Smell: Long Function, ten switch cases that differ only in data. Refactoring:
+  Substitute Algorithm, a `singleCharacterTokens` table that `scanToken` looks up
+  before the switch. Commits: 6507458 → 807fa44.
+- Smell: Long Function. `this` and `super` carry their own class rules inside the
+  expression walk. Refactoring: Extract Function, `resolveThis` and `resolveSuper`,
+  like `resolveClass` and `resolveFunction` already are. Commits: 807fa44 → 9555076.
+- Then the rule was made permanent: `funlen` and `gocyclo` in `.golangci.yml`, test
+  files excluded from `funlen` because a case table is long by design (83407cf). CI
+  runs the linter on every pull request (d42be3c).
+- No test changed. Protected by `TestScanOperators`, `TestScanSingleCharacterTokens`,
+  `FuzzScan`, `TestResolveThis*`, `TestResolveSuper*` and the end-to-end programs.
+  Mutation checks: making `addPairOrSingle` always add the single token failed 6
+  tests; swapping `inClass` for `subclass` in `resolveSuper` failed 18.
+- Concept: SE_08 — a smell found by a tool, pinned by existing tests, removed in
+  small steps, and then guarded by the tool so it cannot come back.

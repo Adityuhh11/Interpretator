@@ -178,23 +178,9 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 			r.resolveExpression(argument)
 		}
 	case *ast.This:
-		if r.currentClass == notInClass {
-			r.report(node.Keyword, "Can't use 'this' outside of a class.")
-		}
-		// "this" is looked up like a local variable that every method has. Outside
-		// a class no scope holds that name, so nothing is recorded and the error
-		// above is the only effect.
-		r.resolveLocal(node, node.Keyword)
+		r.resolveThis(node)
 	case *ast.Super:
-		switch r.currentClass {
-		case notInClass:
-			r.report(node.Keyword, "Can't use 'super' outside of a class.")
-		case inClass:
-			r.report(node.Keyword, "Can't use 'super' in a class with no superclass.")
-		}
-		// Like "this", "super" is looked up as a local that the surrounding scopes
-		// hold. When it is an error no scope has it and nothing is recorded.
-		r.resolveLocal(node, node.Keyword)
+		r.resolveSuper(node)
 	case *ast.Get:
 		// Only the object is walked. The property name is looked up at run time,
 		// on whatever value the object turns out to be, so there is nothing to
@@ -208,6 +194,29 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 		// Only a bug can reach this, never the user's program. See ADR-005.
 		panic(fmt.Sprintf("resolver.resolveExpression: unknown expression %T", expression))
 	}
+}
+
+// resolveThis checks that "this" is inside a class and resolves it like a local
+// variable that every method has. Outside a class no scope holds that name, so
+// nothing is recorded and the error is the only effect.
+func (r *resolver) resolveThis(node *ast.This) {
+	if r.currentClass == notInClass {
+		r.report(node.Keyword, "Can't use 'this' outside of a class.")
+	}
+	r.resolveLocal(node, node.Keyword)
+}
+
+// resolveSuper checks that "super" is inside a subclass and resolves it like
+// "this", as a local that the surrounding scopes hold. When it is an error no
+// scope has it and nothing is recorded.
+func (r *resolver) resolveSuper(node *ast.Super) {
+	switch r.currentClass {
+	case notInClass:
+		r.report(node.Keyword, "Can't use 'super' outside of a class.")
+	case inClass:
+		r.report(node.Keyword, "Can't use 'super' in a class with no superclass.")
+	}
+	r.resolveLocal(node, node.Keyword)
 }
 
 // resolveClass declares and defines the class name first, so it is a local of
