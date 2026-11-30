@@ -7,7 +7,7 @@ to the ADR or commit that explains the decision. Line links point at `main`.
 
 | Where | What to see |
 |---|---|
-| [`resolver.isBeingDeclared`](../resolver/resolver.go#L267), [`Environment.ancestorHolding`](../eval/environment.go#L61), [`Scanner.addPairOrSingle`](../scanner/scanner.go#L139) | A function name says what it answers or does, so the call site reads as a sentence: `if r.isBeingDeclared(node.Name)`. |
+| [`resolver.isBeingDeclared`](../resolver/resolver.go#L267), [`Environment.ancestorHolding`](../eval/environment.go#L61), [`Scanner.addPairOrSingle`](../scanner/scanner.go#L138) | A function name says what it answers or does, so the call site reads as a sentence: `if r.isBeingDeclared(node.Name)`. |
 | [`exitDataError`](../cmd/interpretator/main.go#L22), [`maxCallDepth`](../eval/interpreter.go#L22), [`maxCallArguments`](../parser/parser.go#L13) | Named constants instead of magic numbers. |
 | [`ast.ThisName`](../ast/ast.go#L66), [`ast.InitializerName`](../ast/stmt.go#L54) | A string that two packages must agree on is spelled once (commit `6e2fa2e`, Replace Magic Literal). |
 | [`FunctionStmt.HasInitializerName`](../ast/stmt.go#L56) | Says it checks the name only: a plain `fun init` is not an initializer, the flag on [`Function`](../eval/function.go#L9) is. |
