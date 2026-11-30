@@ -1,3 +1,5 @@
+// Command interpretator runs a Lox program from a file, or from stdin when no
+// file is given, and reports the outcome through its exit code.
 package main
 
 import (

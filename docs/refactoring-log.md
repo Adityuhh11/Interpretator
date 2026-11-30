@@ -8,7 +8,7 @@ each row is in the [journal](journal.md) under the same date.
 The workflow is the same in every row:
 
 1. The behaviour is pinned by tests that already pass (or are added first, in their own commit).
-2. One smell is removed in one commit, with no change to behaviour and none to the tests.
+2. One smell is removed in one commit. Behaviour and what the tests assert stay the same; when an API changes, the test call sites move with it.
 3. The tests are checked by breaking the new code on purpose (a mutation check), so a green run means something.
 4. A bug found on the way is a behaviour change, so it gets its own `fix` commit with its own test.
 

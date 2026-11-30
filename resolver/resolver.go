@@ -1,3 +1,5 @@
+// Package resolver is the third stage: it works out, for every local variable
+// use, how many scopes out its declaration is, before anything runs.
 package resolver
 
 import (
@@ -37,6 +39,9 @@ type resolver struct {
 	currentClass classKind
 }
 
+// Resolve returns, for each local variable use, the number of scopes between the
+// use and its declaration; globals are left out. Errors are *Error values joined,
+// or nil, and the program must not run when there are any.
 func Resolve(statements []ast.Stmt) (map[ast.Expr]int, error) {
 	r := &resolver{locals: make(map[ast.Expr]int)}
 	r.resolveStatements(statements)

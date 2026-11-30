@@ -2,13 +2,15 @@ package eval
 
 import "fmt"
 
+// Callable is any Lox value a call expression can run: functions, natives and
+// classes. The caller checks the argument count against Arity before Call.
 type Callable interface {
 	fmt.Stringer
 	Arity() int
 	Call(interpreter *Interpreter, arguments []any) (any, error)
 }
 
-// Always used as a pointer: == on a struct holding a func panics at run time.
+// NativeFunction is always used as a pointer: == on a struct holding a func panics at run time.
 type NativeFunction struct {
 	arity int
 	call  func(arguments []any) (any, error)

@@ -1,3 +1,4 @@
+// Package eval is the last stage: it runs a resolved syntax tree.
 package eval
 
 import (
@@ -20,6 +21,8 @@ type Interpreter struct {
 // A Go stack overflow is fatal and cannot be recovered, so runaway recursion must fail first.
 const maxCallDepth = 1000
 
+// NewInterpreter returns an Interpreter that prints to stdout and defines the
+// native clock(), which reads the time from now.
 func NewInterpreter(stdout io.Writer, now func() time.Time) *Interpreter {
 	globals := NewEnvironment()
 	globals.Define("clock", newClock(now))
@@ -32,6 +35,9 @@ func newClock(now func() time.Time) *NativeFunction {
 	})
 }
 
+// Interpret runs statements with the depths from resolver.Resolve, adding them to
+// the ones from earlier calls. It stops at the first failure and returns a
+// *RuntimeError, or the error from writing to stdout wrapped with %w.
 func (i *Interpreter) Interpret(statements []ast.Stmt, locals map[ast.Expr]int) error {
 	maps.Copy(i.locals, locals)
 	return i.executeAll(statements)

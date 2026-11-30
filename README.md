@@ -99,7 +99,8 @@ with the options that were considered and why one won.
 - One branch and pull request per chapter. Each chapter ends with a review pass that
   names the smells it finds and removes them in separate refactoring commits.
 - Commits are small and do one thing, in the form `<gitmoji> type(scope): summary`.
-  A refactoring commit never changes behaviour and never touches a test.
+  A refactoring commit never changes behaviour or what a test asserts; when it
+  changes an API, the test call sites move with it.
 - Behaviour is pinned by tests before a refactoring, and the tests themselves are
   checked by breaking the code they protect (mutation checks).
 
