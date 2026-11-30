@@ -6,10 +6,6 @@ import (
 	"github.com/Adityuhh11/Interpretator/ast"
 )
 
-// The name "init" is part of the language (ast.InitializerName). The interpreter
-// and the resolver both ask whether a method has it, so the question is answered
-// once, here. It only looks at the name: whether the function is a method of a
-// class, and so really an initializer, is for the caller to know.
 func TestFunctionStmtHasInitializerName(t *testing.T) {
 	tests := []struct {
 		name     string

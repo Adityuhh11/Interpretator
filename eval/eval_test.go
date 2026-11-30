@@ -47,30 +47,20 @@ func TestRuntimeErrorMessage(t *testing.T) {
 	}
 }
 
-// The evaluator tests are sociable (ADR-009): the real scanner and parser turn each
-// source string into a tree, because both are pure and already tested, so no
-// test double is needed and no tree is built by hand.
-
-// evalCase is one source string and the Lox value it should evaluate to.
 type evalCase struct {
 	name   string
 	source string
 	want   any
 }
 
-// errorCase is one source string and the exact runtime error text it should
-// produce.
 type errorCase struct {
 	name   string
 	source string
 	want   string
 }
 
-// notNumbers is the message every operator that needs two numbers reports.
 const notNumbers = "Operands must be numbers."
 
-// evaluate runs one expression on an Interpreter. The expression tests never
-// print, so io.Discard is a dummy: it only satisfies the io.Writer parameter.
 func evaluate(expr ast.Expr) (any, error) {
 	return newInterpreter(io.Discard).Evaluate(expr)
 }
@@ -80,8 +70,6 @@ func evaluateSource(t *testing.T, source string) (any, error) {
 	return evaluate(parseExpression(t, source))
 }
 
-// parseExpression parses source as one expression statement and returns its
-// expression. It adds the ";" itself, so the tests below stay plain expressions.
 func parseExpression(t *testing.T, source string) ast.Expr {
 	t.Helper()
 	tokens, err := scanner.Scan(source + ";")
@@ -190,8 +178,6 @@ func TestEvaluateUnaryErrors(t *testing.T) {
 	})
 }
 
-// The parser never builds this tree, so it is built by hand: it stands for a
-// bug in our own code, which must fail loudly instead of returning a value.
 func TestEvaluatePanicsOnUnknownUnaryOperator(t *testing.T) {
 	defer func() {
 		if recover() == nil {
@@ -271,8 +257,6 @@ func TestEvaluateBinaryDivideTypeErrors(t *testing.T) {
 	})
 }
 
-// Built by hand for the same reason as the unary case: the parser cannot
-// produce a ',' binary operator, so reaching it means a bug in our own code.
 func TestEvaluatePanicsOnUnknownBinaryOperator(t *testing.T) {
 	defer func() {
 		if recover() == nil {
@@ -356,12 +340,9 @@ func TestEvaluateBinaryEquality(t *testing.T) {
 	})
 }
 
-// Source text for numbers near the limits of a float64 (about 1.8e308). A
-// literal that is already too big is a scan error, so only arithmetic on valid
-// literals can overflow.
 var (
-	largeNumber   = "1" + strings.Repeat("0", 200) // 1e200
-	nearMaxNumber = "1" + strings.Repeat("0", 308) // 1e308
+	largeNumber   = "1" + strings.Repeat("0", 200)
+	nearMaxNumber = "1" + strings.Repeat("0", 308)
 )
 
 func TestEvaluateOverflowIsARuntimeError(t *testing.T) {
@@ -412,7 +393,6 @@ func TestStringify(t *testing.T) {
 	}
 }
 
-// A Go int is not a Lox value, so handing one over is a bug in our own code.
 func TestStringifyPanicsOnUnsupportedValue(t *testing.T) {
 	defer func() {
 		if recover() == nil {
@@ -437,10 +417,6 @@ func TestEvaluateRuntimeErrorsAcrossOperators(t *testing.T) {
 	})
 }
 
-// FuzzEvaluate scans and parses arbitrary text and evaluates every tree that
-// parses. Evaluate must never panic, and its result must be exactly one of: a
-// Lox value with no error, or a *eval.RuntimeError with no value. Numbers must
-// be finite, which is what ADR-013 and the overflow check promise.
 func FuzzEvaluate(f *testing.F) {
 	seeds := []string{
 		"", "1", "1 + 2", "1 - 2", "2 * 3", "6 / 3", "1 / 0", "1 < 2", "1 <= 2",
@@ -453,8 +429,6 @@ func FuzzEvaluate(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, source string) {
-		// The ";" turns the text into one expression statement. Other statements
-		// are covered by the Interpret fuzz test.
 		tokens, _ := scanner.Scan(source + ";")
 		statements, err := parser.Parse(tokens)
 		if err != nil || len(statements) != 1 {
@@ -488,7 +462,6 @@ func FuzzEvaluate(f *testing.F) {
 	})
 }
 
-// Exercise 9.4. The result is one of the operand values, not a bool.
 func TestEvaluateLogicalReturnsAnOperand(t *testing.T) {
 	assertValues(t, []evalCase{
 		{name: "given a truthy left of or, returns the left value", source: `"hi" or 2`, want: "hi"},
@@ -506,8 +479,6 @@ func TestEvaluateLogicalReturnsAnOperand(t *testing.T) {
 	})
 }
 
-// Exercise 9.4. Every right side below would be a runtime error if it ran, so a
-// successful result proves it was skipped.
 func TestEvaluateLogicalShortCircuits(t *testing.T) {
 	assertValues(t, []evalCase{
 		{name: "given a falsey left of and, skips the right side", source: "false and 1 / 0", want: false},
@@ -517,7 +488,6 @@ func TestEvaluateLogicalShortCircuits(t *testing.T) {
 	})
 }
 
-// Exercise 9.4
 func TestEvaluateLogicalErrors(t *testing.T) {
 	assertRuntimeErrors(t, []errorCase{
 		{name: "given a truthy left of and, evaluates the right side and reports its error", source: "true and 1 / 0", want: "1:12 Runtime error at '/': Division by zero."},
@@ -527,8 +497,6 @@ func TestEvaluateLogicalErrors(t *testing.T) {
 	})
 }
 
-// Built by hand because the parser only builds Logical nodes for and/or, so
-// another operator means a bug in our own code (ADR-005).
 func TestEvaluatePanicsOnUnknownLogicalOperator(t *testing.T) {
 	defer func() {
 		if recover() == nil {

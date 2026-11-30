@@ -7,7 +7,6 @@ import (
 	"github.com/Adityuhh11/Interpretator/token"
 )
 
-// Exercise 5.5
 func TestPrintRPN(t *testing.T) {
 	plus := operator(token.Plus, "+")
 	minus := operator(token.Minus, "-")
@@ -76,8 +75,6 @@ func TestPrintRPN(t *testing.T) {
 	}
 }
 
-// Exercise 5.5. A nil Expr is a bug in our code, so PrintRPN must fail loudly
-// like Print does (ADR-005).
 func TestPrintRPNPanicsOnNilExpression(t *testing.T) {
 	defer func() {
 		if recover() == nil {

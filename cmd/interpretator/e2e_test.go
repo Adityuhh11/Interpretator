@@ -11,8 +11,6 @@ import (
 	"testing"
 )
 
-// buildBinary compiles the real program into a per-test temp directory, so the
-// end-to-end test runs exactly what a user would run.
 func buildBinary(t *testing.T) string {
 	t.Helper()
 	name := "interpretator"
@@ -26,8 +24,6 @@ func buildBinary(t *testing.T) string {
 	return path
 }
 
-// runBinary runs the program with args and returns what it wrote and its exit
-// code. A non-zero exit code is a normal result here, not a test failure.
 func runBinary(t *testing.T, binary string, args ...string) (stdout, stderr string, exitCode int) {
 	t.Helper()
 	command := exec.Command(binary, args...)
@@ -45,8 +41,6 @@ func runBinary(t *testing.T, binary string, args ...string) (stdout, stderr stri
 	return out.String(), errOut.String(), exitCode
 }
 
-// readGolden returns the expected stdout. Git may check text files out with
-// Windows line endings, so those are normalised to "\n".
 func readGolden(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -56,10 +50,6 @@ func readGolden(t *testing.T, path string) string {
 	return strings.ReplaceAll(string(data), "\r\n", "\n")
 }
 
-// TestEndToEnd is the top of the test pyramid (SE_10): few, slow tests on the
-// whole program with no test doubles. Each testdata/<name>.src is run as a
-// script and its stdout is compared with testdata/<name>.out. Skipped with
-// -short because it compiles the program.
 func TestEndToEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the binary; skipped with -short")

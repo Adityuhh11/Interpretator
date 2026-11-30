@@ -16,19 +16,11 @@ import (
 	"github.com/Adityuhh11/Interpretator/token"
 )
 
-// The Interpreter tests are sociable like the parser tests (ADR-009): a source string
-// goes through the real scanner and parser, then Interpret runs it. Stdout is a
-// fake: an in-memory bytes.Buffer that records what the program printed.
-
-// stubClock is a stub, a test double that gives the same canned answer every
-// time: a clock that always reads at. It is what lets a test check clock() with
-// an exact number (ADR-026).
+// stubClock is a stub: it always answers with the same time.
 func stubClock(at time.Time) func() time.Time {
 	return func() time.Time { return at }
 }
 
-// newInterpreter is the interpreter under test: output to stdout, clock stopped
-// at the Unix epoch. Tests that care about the clock build their own.
 func newInterpreter(stdout io.Writer) *eval.Interpreter {
 	return eval.NewInterpreter(stdout, stubClock(time.Unix(0, 0)))
 }
@@ -46,9 +38,6 @@ func parseProgram(t *testing.T, source string) []ast.Stmt {
 	return statements
 }
 
-// resolveProgram runs the real resolver on statements and returns the depths the
-// interpreter needs. A program the resolver rejects is a bad input for these
-// tests: the cases about resolution errors live in the resolver tests.
 func resolveProgram(t *testing.T, statements []ast.Stmt) map[ast.Expr]int {
 	t.Helper()
 	locals, err := resolver.Resolve(statements)
@@ -58,15 +47,12 @@ func resolveProgram(t *testing.T, statements []ast.Stmt) map[ast.Expr]int {
 	return locals
 }
 
-// interpret runs source on interpreter through the whole pipeline: scan, parse,
-// resolve, interpret.
 func interpret(t *testing.T, interpreter *eval.Interpreter, source string) error {
 	t.Helper()
 	statements := parseProgram(t, source)
 	return interpreter.Interpret(statements, resolveProgram(t, statements))
 }
 
-// interpretSource runs source and returns what it printed and the error.
 func interpretSource(t *testing.T, source string) (string, error) {
 	t.Helper()
 	var stdout bytes.Buffer
@@ -74,8 +60,6 @@ func interpretSource(t *testing.T, source string) (string, error) {
 	return stdout.String(), err
 }
 
-// programCase is a program with the exact output it should print. wantError is
-// empty when the program should succeed, else the exact runtime error text.
 type programCase struct {
 	name       string
 	source     string
@@ -103,7 +87,6 @@ func assertPrograms(t *testing.T, tests []programCase) {
 	}
 }
 
-// Exercise 8.4
 func TestInterpretPrint(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a number, prints it on its own line", source: "print 1;", wantOutput: "1\n"},
@@ -116,7 +99,6 @@ func TestInterpretPrint(t *testing.T) {
 	})
 }
 
-// Exercise 8.4
 func TestInterpretStatementsWithoutOutput(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given an empty program, prints nothing", source: "", wantOutput: ""},
@@ -125,8 +107,6 @@ func TestInterpretStatementsWithoutOutput(t *testing.T) {
 	})
 }
 
-// Exercise 8.4. A runtime error stops the program at that statement. What was
-// printed before it stays printed, and nothing after it runs.
 func TestInterpretRuntimeErrors(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{
@@ -148,7 +128,6 @@ func TestInterpretRuntimeErrors(t *testing.T) {
 	})
 }
 
-// Exercise 8.8
 func TestInterpretVariables(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a variable with an initializer, reads that value", source: "var a = 1; print a;", wantOutput: "1\n"},
@@ -163,7 +142,6 @@ func TestInterpretVariables(t *testing.T) {
 	})
 }
 
-// Exercise 8.8
 func TestInterpretVariableErrors(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{
@@ -190,18 +168,15 @@ func TestInterpretVariableErrors(t *testing.T) {
 	})
 }
 
-// errDiskFull is what the stub writer fails with, so the test can recognise it.
 var errDiskFull = errors.New("disk full")
 
-// failingWriter is a stub: whatever is written, it answers with errDiskFull.
+// failingWriter is a stub writer that always fails.
 type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) {
 	return 0, errDiskFull
 }
 
-// Exercise 8.4 (ADR-018). A failed write is not the user's mistake, so it must not
-// be a *RuntimeError, but the cause must stay reachable with errors.Is.
 func TestInterpretReportsWriteFailure(t *testing.T) {
 	statements := parseProgram(t, "print 1;")
 
@@ -216,8 +191,6 @@ func TestInterpretReportsWriteFailure(t *testing.T) {
 	}
 }
 
-// Exercise 8.4. A statement type the interpreter does not know is a bug in our
-// code, never the user's program (ADR-005), so Interpret must fail loudly.
 func TestInterpretPanicsOnNilStatement(t *testing.T) {
 	defer func() {
 		if recover() == nil {
@@ -228,7 +201,6 @@ func TestInterpretPanicsOnNilStatement(t *testing.T) {
 	_ = newInterpreter(&bytes.Buffer{}).Interpret([]ast.Stmt{nil}, nil)
 }
 
-// Exercise 8.10
 func TestInterpretAssignment(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given an assignment, changes the variable", source: "var a = 1; a = 2; print a;", wantOutput: "2\n"},
@@ -241,7 +213,6 @@ func TestInterpretAssignment(t *testing.T) {
 	})
 }
 
-// Exercise 8.10
 func TestInterpretAssignmentErrors(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{
@@ -267,8 +238,6 @@ func TestInterpretAssignmentErrors(t *testing.T) {
 	})
 }
 
-// Exercise 8.13. The book's closing program: three levels of scope, each
-// shadowing the names of the level around it.
 const shadowingProgram = `
 var a = "global a";
 var b = "global b";
@@ -291,7 +260,6 @@ print b;
 print c;
 `
 
-// Exercise 8.13
 func TestInterpretBlocks(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given an empty block, prints nothing", source: "{}", wantOutput: ""},
@@ -311,7 +279,6 @@ func TestInterpretBlocks(t *testing.T) {
 	})
 }
 
-// Exercise 8.13
 func TestInterpretBlockErrors(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{
@@ -333,13 +300,6 @@ func TestInterpretBlockErrors(t *testing.T) {
 	})
 }
 
-// The same Interpreter runs two programs. A failure (a runtime error, a stray
-// return or a stack overflow) in the first must leave the interpreter as it was:
-// the current scope back at the global one and the call depth back at zero.
-// Otherwise the second program would see the failed program's inner variable or
-// fail its own calls. Each case names the construct the failure happened in.
-//
-// Exercises 8.13, 9.8, 9.10, 10.10 and 10.14.
 func TestInterpreterIsUnaffectedByAnEarlierFailure(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -400,36 +360,12 @@ func TestInterpreterIsUnaffectedByAnEarlierFailure(t *testing.T) {
 	}
 }
 
-// mayNotTerminate reports whether tokens hold a keyword that lets a program run
-// for ever or for an astronomical time: while and for (loops), fun (recursion)
-// and class (a method recurses through this without any fun, and init can make
-// instances of its own class).
 func mayNotTerminate(tokens []token.Token) bool {
 	return slices.ContainsFunc(tokens, func(tok token.Token) bool {
 		return tok.Type == token.While || tok.Type == token.For || tok.Type == token.Fun || tok.Type == token.Class
 	})
 }
 
-// FuzzInterpret scans, parses, resolves and runs arbitrary text, so it exercises
-// the whole pipeline including variables, assignment, blocks, if and and/or.
-// Programs the resolver rejects are skipped. Interpret must never panic, and with
-// a writer that cannot fail its only possible error is a *eval.RuntimeError. A
-// disagreement between the resolver's depths and the environments would panic in
-// GetAt or AssignAt (ADR-030), so this run checks that agreement for blocks.
-//
-// Programs with a while, for, fun or class are skipped (ADR-022, ADR-025). "while (true) {}" is
-// a valid program that never stops. The call depth limit turns endless recursion
-// into an error, but it does not bound the time: with fun a, a program can make
-// an exponential number of calls (two recursive calls per call, 60 levels deep),
-// and a fuzz run that hangs finds nothing. Parsing those programs is still
-// fuzzed by FuzzParse, and loops and functions are tested with terminating
-// programs above and end to end. Without those four keywords a program can only
-// call clock or something that is not callable, and read or set properties on
-// values that are never instances, so it always stops. Ceiling: function, loop
-// and class execution never sees random input, so the depth agreement for
-// function scopes and for the scopes that hold this and super is not fuzzed here;
-// FuzzResolve covers the resolver on such programs and the behaviour tests cover
-// the interpreter. A step budget in the Interpreter would change that.
 func FuzzInterpret(f *testing.F) {
 	seeds := []string{
 		"", "print 1;", "1 + 2;", "print -\"a\";", "var a = 1; print a;", "var a; print a;",
@@ -482,8 +418,6 @@ func FuzzInterpret(f *testing.F) {
 	})
 }
 
-// Exercise 9.4. The skipped side contains an assignment, so a program can see
-// whether it ran: the variable keeps or changes its value.
 func TestInterpretLogicalSideEffects(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a falsey left of and, skips the assignment on the right", source: "var a = 1; false and (a = 2); print a;", wantOutput: "1\n"},
@@ -497,7 +431,6 @@ func TestInterpretLogicalSideEffects(t *testing.T) {
 	})
 }
 
-// Exercise 9.6
 func TestInterpretIf(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a true condition and no else, runs the then branch", source: "if (true) print 1;", wantOutput: "1\n"},
@@ -516,9 +449,6 @@ func TestInterpretIf(t *testing.T) {
 	})
 }
 
-// Exercise 9.6 (ADR-021). The dangling else binds to the nearest if, and that shows
-// at run time: the else of the inner if runs when only the inner condition is
-// false, and the outer if has no else at all.
 func TestInterpretDanglingElse(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given an outer true and an inner false, runs the else of the inner if", source: "if (true) if (false) print 1; else print 2;", wantOutput: "2\n"},
@@ -527,8 +457,6 @@ func TestInterpretDanglingElse(t *testing.T) {
 	})
 }
 
-// Exercise 9.6. A branch that is not taken is never executed: no assignment, no
-// output and no runtime error.
 func TestInterpretIfSkipsTheOtherBranch(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a false condition, skips an assignment in the then branch", source: "var a = 1; if (false) a = 2; print a;", wantOutput: "1\n"},
@@ -538,7 +466,6 @@ func TestInterpretIfSkipsTheOtherBranch(t *testing.T) {
 	})
 }
 
-// Exercise 9.6
 func TestInterpretIfScopes(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{
@@ -554,7 +481,6 @@ func TestInterpretIfScopes(t *testing.T) {
 	})
 }
 
-// Exercise 9.6
 func TestInterpretIfErrors(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given an error in the condition, reports it and runs no branch", source: `if (-"a") print 1; else print 2;`, wantError: "1:5 Runtime error at '-': Operand must be a number."},
@@ -568,8 +494,6 @@ func TestInterpretIfErrors(t *testing.T) {
 	})
 }
 
-// Exercise 9.8. Every loop below ends: a program that never stops cannot be a
-// unit test, so the termination of each case is part of how it is written.
 func TestInterpretWhile(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a false condition, never runs the body", source: "while (false) print 1;", wantOutput: ""},
@@ -590,7 +514,6 @@ func TestInterpretWhile(t *testing.T) {
 	})
 }
 
-// Exercise 9.8
 func TestInterpretWhileErrors(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given an error in the first condition, reports it and runs no body", source: `while (-"a") print 1;`, wantError: "1:8 Runtime error at '-': Operand must be a number."},
@@ -604,9 +527,6 @@ func TestInterpretWhileErrors(t *testing.T) {
 	})
 }
 
-// Exercise 9.10. The parser rewrites for into blocks and a while loop (ADR-020), so
-// these tests check the behaviour of that rewrite end to end: when each clause
-// runs, and what is visible where. Every loop ends.
 func TestInterpretFor(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given all three clauses, counts through the range", source: "for (var i = 0; i < 3; i = i + 1) print i;", wantOutput: "0\n1\n2\n"},
@@ -622,8 +542,6 @@ func TestInterpretFor(t *testing.T) {
 	})
 }
 
-// Exercise 9.10. The initializer runs once before the loop; the condition runs
-// before every pass, including the one that ends the loop.
 func TestInterpretForRunsEachClauseTheRightNumberOfTimes(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given an initializer and a false condition, runs the initializer once and the body never", source: "var count = 0; for (count = count + 1; false; ) print 1; print count;", wantOutput: "1\n"},
@@ -632,7 +550,6 @@ func TestInterpretForRunsEachClauseTheRightNumberOfTimes(t *testing.T) {
 	})
 }
 
-// Exercise 9.10. A variable declared in the initializer belongs to the loop only.
 func TestInterpretForScopesTheLoopVariable(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{
@@ -649,8 +566,6 @@ func TestInterpretForScopesTheLoopVariable(t *testing.T) {
 	})
 }
 
-// Exercise 9.10. A missing condition means true, so this loop only ends because
-// the body fails on the third pass.
 func TestInterpretForWithoutConditionLoopsUntilItFails(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{
@@ -662,7 +577,6 @@ func TestInterpretForWithoutConditionLoopsUntilItFails(t *testing.T) {
 	})
 }
 
-// Exercise 9.10
 func TestInterpretForErrors(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given an error in the initializer, reports it and runs nothing", source: "for (var i = -nil; i < 1; i = i + 1) print i;", wantError: "1:14 Runtime error at '-': Operand must be a number."},
@@ -672,9 +586,6 @@ func TestInterpretForErrors(t *testing.T) {
 	})
 }
 
-// Exercise 11.13. Static scope through the whole pipeline: which variable a name
-// means is fixed by where it is written, not by where or when the function runs.
-// Each case runs real source through scanner, parser, resolver and interpreter.
 func TestInterpretStaticScope(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{
@@ -710,8 +621,6 @@ func TestInterpretStaticScope(t *testing.T) {
 	})
 }
 
-// Exercise 11.13. Assignment goes to the variable the resolver chose: a captured
-// local, a global, or one of two closures that share a variable.
 func TestInterpretAssignmentThroughClosures(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{
@@ -737,9 +646,6 @@ func TestInterpretAssignmentThroughClosures(t *testing.T) {
 	})
 }
 
-// Exercise 11.13. Globals are looked up by name when the use runs, locals are
-// fixed when the program is read. That is why a global may read a global declared
-// later, and why a local function cannot call a local function declared after it.
 func TestInterpretGlobalsAreLateBoundAndLocalsAreNot(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{
@@ -765,10 +671,6 @@ func TestInterpretGlobalsAreLateBoundAndLocalsAreNot(t *testing.T) {
 	})
 }
 
-// Exercise 11.10 (review). Interpret adds the new depths to the ones it has, it
-// does not replace them. The function f is made by the first program and called
-// by the second: its "a" is a local, and its depth is only in the first program's
-// table. Without the merge the call would look "a" up as a global and fail.
 func TestInterpretKeepsTheDepthsOfAnEarlierProgram(t *testing.T) {
 	var stdout bytes.Buffer
 	interpreter := newInterpreter(&stdout)

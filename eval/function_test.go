@@ -11,9 +11,6 @@ import (
 	"github.com/Adityuhh11/Interpretator/token"
 )
 
-// clockFunction looks the global clock up and returns it as a Callable, with the
-// interpreter that owns it. The clock is reached through the variable, as a Lox
-// program would; calls from source come with evaluateCall (10.6).
 func clockFunction(t *testing.T, now func() time.Time) (eval.Callable, *eval.Interpreter) {
 	t.Helper()
 	interpreter := eval.NewInterpreter(io.Discard, now)
@@ -29,8 +26,6 @@ func clockFunction(t *testing.T, now func() time.Time) (eval.Callable, *eval.Int
 	return callable, interpreter
 }
 
-// Exercise 10.7 (ADR-026). The reading comes from the injected clock, never from the
-// real time, so the expected values are exact.
 func TestClockReadsTheInjectedClock(t *testing.T) {
 	tests := []struct {
 		name string
@@ -59,8 +54,6 @@ func TestClockReadsTheInjectedClock(t *testing.T) {
 	}
 }
 
-// Exercise 10.7. Each call asks the clock again; a function that read the time
-// once at start-up would make every measurement 0.
 func TestClockAsksTheClockOnEveryCall(t *testing.T) {
 	readings := []time.Time{time.Unix(1, 0), time.Unix(4, 0)}
 	next := 0
@@ -79,7 +72,6 @@ func TestClockAsksTheClockOnEveryCall(t *testing.T) {
 	}
 }
 
-// Exercise 10.7. clock takes no arguments; evaluateCall enforces that.
 func TestClockTakesNoArguments(t *testing.T) {
 	clock, _ := clockFunction(t, stubClock(time.Unix(0, 0)))
 
@@ -88,9 +80,6 @@ func TestClockTakesNoArguments(t *testing.T) {
 	}
 }
 
-// Exercise 10.6. clock is the only callable that exists so far, so these
-// programs call it or call things that are not callable. The position of every
-// error is the closing ")" of the call (ast.Call.Paren).
 func TestInterpretCall(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a call of clock, returns the reading of the clock", source: "print clock();", wantOutput: "0\n"},
@@ -101,8 +90,6 @@ func TestInterpretCall(t *testing.T) {
 	})
 }
 
-// Exercise 10.6. Only functions can be called. The error is reported at the
-// ")" so a callee spanning several lines still points at the call.
 func TestInterpretCallOfANonCallable(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a string, reports it at the closing parenthesis", source: `"text"();`, wantError: "1:8 Runtime error at ')': Can only call functions and classes."},
@@ -114,8 +101,6 @@ func TestInterpretCallOfANonCallable(t *testing.T) {
 	})
 }
 
-// Exercise 10.6. The count is checked once, in evaluateCall, before the callable
-// runs. "Expected 0 arguments but got 1." says what the function wants first.
 func TestInterpretCallWithTheWrongNumberOfArguments(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given one argument for a function that takes none, reports it", source: "clock(1);", wantError: "1:8 Runtime error at ')': Expected 0 arguments but got 1."},
@@ -124,9 +109,6 @@ func TestInterpretCallWithTheWrongNumberOfArguments(t *testing.T) {
 	})
 }
 
-// Exercise 10.6. The order is: callee, then the arguments left to right, then the
-// "is it callable" and arity checks. Each case has two mistakes; the error that
-// is reported shows which step ran first.
 func TestInterpretCallEvaluationOrder(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{
@@ -147,8 +129,6 @@ func TestInterpretCallEvaluationOrder(t *testing.T) {
 	})
 }
 
-// Exercise 10.9. Declaring a function only creates the value and binds the name;
-// the body does not run until a call.
 func TestInterpretFunctionDeclaration(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a function, shows it as <fn name>", source: "fun f() {} print f;", wantOutput: "<fn f>\n"},
@@ -159,8 +139,6 @@ func TestInterpretFunctionDeclaration(t *testing.T) {
 	})
 }
 
-// Exercise 10.10. Each call gets its own environment with the parameters
-// defined in it, then runs the body in that environment.
 func TestInterpretFunctionCall(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given no parameters, runs the body", source: `fun hi() { print "hi"; } hi();`, wantOutput: "hi\n"},
@@ -177,8 +155,6 @@ func TestInterpretFunctionCall(t *testing.T) {
 	})
 }
 
-// Exercise 10.10. The body's scope is the call's own. These cases only use
-// globals; the scopes between a function and the global one are 10.15.
 func TestInterpretFunctionScopes(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a global variable, the body reads it", source: `var g = "global"; fun show() { print g; } show();`, wantOutput: "global\n"},
@@ -190,7 +166,6 @@ func TestInterpretFunctionScopes(t *testing.T) {
 	})
 }
 
-// Exercise 10.10. Arity is checked in evaluateCall (10.6) for user functions too.
 func TestInterpretFunctionArityErrors(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given too few arguments, reports the expected and actual count", source: "fun f(a, b) {} f(1);", wantError: "1:19 Runtime error at ')': Expected 2 arguments but got 1."},
@@ -199,8 +174,6 @@ func TestInterpretFunctionArityErrors(t *testing.T) {
 	})
 }
 
-// Exercise 10.12 (ADR-024). return unwinds out of every statement it is nested in, up
-// to the call that is running the function.
 func TestInterpretReturn(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a value, the call has that value", source: "fun f() { return 1; } print f();", wantOutput: "1\n"},
@@ -221,11 +194,6 @@ func TestInterpretReturn(t *testing.T) {
 	})
 }
 
-// Exercise 10.14 (ADR-025). Without a limit, a function that calls itself forever
-// would overflow the Go stack, which ends the whole process and cannot be
-// recovered from. The limit is 1000 active calls (maxCallDepth), so these
-// programs sit exactly on both sides of it: count(999) makes 1000 nested calls
-// (n = 999 down to 0), count(1000) makes 1001.
 func TestInterpretCallDepthLimit(t *testing.T) {
 	const countDown = "fun count(n) { if (n > 0) count(n - 1); } "
 	assertPrograms(t, []programCase{
@@ -237,8 +205,6 @@ func TestInterpretCallDepthLimit(t *testing.T) {
 	})
 }
 
-// Exercise 10.14. The depth counts calls that are active now, not calls made so
-// far: a program may make any number of calls one after another.
 func TestInterpretCallDepthIsNotTheNumberOfCalls(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{
@@ -254,9 +220,6 @@ func TestInterpretCallDepthIsNotTheNumberOfCalls(t *testing.T) {
 	})
 }
 
-// Exercise 10.15. A function keeps the environment it was declared in, so it can
-// read and change those variables even after the code that declared them has
-// finished. The book's makeCounter is the first case.
 func TestInterpretClosures(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{
@@ -317,11 +280,6 @@ func TestInterpretClosures(t *testing.T) {
 	})
 }
 
-// Exercise 11.10 (was the known scoping leak of 10.15). A function finds the
-// variable its name was written to refer to, not whichever variable of that name
-// exists when it runs. showA is written before the block's "var a", so its "a" is
-// the global one on both calls. Before the resolver this printed "global" and
-// then "block", the book's "tiny bit of dynamic scoping".
 func TestInterpretClosureKeepsTheVariableItWasWrittenWith(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{
@@ -337,10 +295,6 @@ func TestInterpretClosureKeepsTheVariableItWasWrittenWith(t *testing.T) {
 	})
 }
 
-// Exercise 10.17. Functions are values like numbers: they can be compared,
-// stored, reassigned and tested for truth. Equality is identity (ADR-023): a
-// function equals only itself, and each execution of a declaration makes a new
-// function.
 func TestInterpretFunctionValues(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a function compared with itself, is equal", source: "fun f() {} print f == f;", wantOutput: "true\n"},
@@ -359,8 +313,6 @@ func TestInterpretFunctionValues(t *testing.T) {
 	})
 }
 
-// Exercise 10.17. A function can take functions and give functions back, because
-// they are ordinary values and a callee is any expression.
 func TestInterpretHigherOrderFunctions(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a function applied twice, feeds the first result to the second call", source: "fun twice(fn, x) { return fn(fn(x)); } fun inc(n) { return n + 1; } print twice(inc, 5);", wantOutput: "7\n"},
@@ -371,8 +323,6 @@ func TestInterpretHigherOrderFunctions(t *testing.T) {
 	})
 }
 
-// Exercise 10.17. say prints its argument, so the output shows the order in which
-// the interpreter evaluated the parts of a call.
 func TestInterpretCallOrderWithSideEffects(t *testing.T) {
 	const say = `fun say(x) { print x; return x; } `
 	assertPrograms(t, []programCase{
@@ -387,20 +337,12 @@ func TestInterpretCallOrderWithSideEffects(t *testing.T) {
 	})
 }
 
-// Exercise 10.17 (challenge 3), changed by 11.7 (ADR-031). The parameters and the
-// body's variables are ONE scope, so "var a" in the body with a parameter a is now
-// a resolution error (see the resolver tests) instead of replacing the
-// parameter. A block in the body is a scope of its own, so shadowing there is fine.
 func TestInterpretBlockInAFunctionShadowsTheParameter(t *testing.T) {
 	assertPrograms(t, []programCase{
 		{name: "given a block in the body, a variable there shadows the parameter only inside the block", source: `fun scope(a) { { var a = "inner"; print a; } print a; } scope("param");`, wantOutput: "inner\nparam\n"},
 	})
 }
 
-// Exercise 11.11 (ADR-030; the runtime check from ADR-024 was removed). A return outside every function never gets
-// this far: the resolver rejects it first. If a caller skips the resolver, the
-// signal comes back as an ordinary error and stays distinguishable from a
-// *RuntimeError, instead of being turned into a user-facing runtime error.
 func TestInterpretReturnThatTheResolverDidNotReject(t *testing.T) {
 	statements := parseProgram(t, "return 1;")
 

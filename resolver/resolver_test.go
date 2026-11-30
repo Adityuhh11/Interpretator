@@ -13,10 +13,6 @@ import (
 	"github.com/Adityuhh11/Interpretator/token"
 )
 
-// The resolver tests are sociable like the parser and interpreter tests (ADR-009): a
-// source string goes through the real scanner and parser, then Resolve runs on
-// the tree. Nothing is faked.
-
 func parseProgram(t *testing.T, source string) []ast.Stmt {
 	t.Helper()
 	tokens, err := scanner.Scan(source)
@@ -30,10 +26,6 @@ func parseProgram(t *testing.T, source string) []ast.Stmt {
 	return statements
 }
 
-// resolveDepths resolves source and returns the table in a form a test can write
-// down: each recorded variable use as "line:column" of its name, mapped to its
-// depth. The table itself is keyed by node pointers, which a test cannot write
-// out (ADR-029). A use that is not in the result refers to a global.
 func resolveDepths(t *testing.T, source string) map[string]int {
 	t.Helper()
 	locals, err := resolver.Resolve(parseProgram(t, source))
@@ -78,9 +70,6 @@ func assertDepths(t *testing.T, tests []depthCase) {
 	}
 }
 
-// Exercise 11.3. The depth is the number of scopes between the use and the
-// declaration it refers to: 0 is the same scope, 1 the one around it, and so on.
-// The key is where the variable use is written. Globals are not recorded.
 func TestResolveVariableDepth(t *testing.T) {
 	assertDepths(t, []depthCase{
 		{name: "given a global used at top level, records nothing", source: "var a; a;", want: map[string]int{}},
@@ -97,9 +86,6 @@ func TestResolveVariableDepth(t *testing.T) {
 	})
 }
 
-// Exercise 11.3. The walk has to reach a variable use wherever the grammar allows
-// one, or its depth is silently missing and the interpreter would look it up as a
-// global. Each case has the use in a different kind of node.
 func TestResolveReachesVariableUseInEveryNodeKind(t *testing.T) {
 	assertDepths(t, []depthCase{
 		{name: "given a use in an expression statement, is recorded", source: "{ var a; a; }", want: map[string]int{"1:10": 0}},
@@ -117,9 +103,6 @@ func TestResolveReachesVariableUseInEveryNodeKind(t *testing.T) {
 	})
 }
 
-// Exercise 11.4. An assignment refers to a variable just like a read does, so it
-// gets a depth too, keyed by the position of the name being assigned. The value
-// on the right is walked as well: a read inside it needs its own depth.
 func TestResolveAssignmentDepth(t *testing.T) {
 	assertDepths(t, []depthCase{
 		{name: "given an assignment to a local in its own scope, depth is 0", source: "{ var a; a = 1; }", want: map[string]int{"1:10": 0}},
@@ -131,9 +114,6 @@ func TestResolveAssignmentDepth(t *testing.T) {
 	})
 }
 
-// Exercise 11.5. A function body is one scope that holds the parameters and the
-// body's own variables, the same scope the interpreter makes for each call. The
-// function's name belongs to the scope around the declaration.
 func TestResolveFunctionDepth(t *testing.T) {
 	assertDepths(t, []depthCase{
 		{name: "given a parameter read in the body, depth is 0", source: "fun f(a) { a; }", want: map[string]int{"1:12": 0}},
@@ -148,10 +128,6 @@ func TestResolveFunctionDepth(t *testing.T) {
 	})
 }
 
-// Exercise 11.5. The book's bug, and the reason for this chapter. showA is written
-// before the block's "var a", so its "a" is the global one, however many times it
-// runs. The resolver decides that from the text: "a" inside showA is not recorded
-// (global), and the two calls of showA are local uses at depth 0.
 func TestResolveFunctionIgnoresVariableDeclaredAfterIt(t *testing.T) {
 	assertDepths(t, []depthCase{
 		{
@@ -162,8 +138,6 @@ func TestResolveFunctionIgnoresVariableDeclaredAfterIt(t *testing.T) {
 	})
 }
 
-// resolveErrorText resolves source and returns the text of the error, or "" when
-// there is none.
 func resolveErrorText(t *testing.T, source string) string {
 	t.Helper()
 	_, err := resolver.Resolve(parseProgram(t, source))
@@ -190,10 +164,6 @@ func assertErrors(t *testing.T, tests []errorCase) {
 	}
 }
 
-// Exercise 11.6. A local variable is declared first and defined after its
-// initializer was walked, so reading it inside its own initializer is caught
-// while the program is still only text. Globals are exempt: they are not tracked,
-// and "var a = a;" at top level is left to fail or succeed at run time.
 func TestResolveReadOfLocalInItsOwnInitializer(t *testing.T) {
 	const message = "Can't read local variable in its own initializer."
 	assertErrors(t, []errorCase{
@@ -209,10 +179,6 @@ func TestResolveReadOfLocalInItsOwnInitializer(t *testing.T) {
 	})
 }
 
-// Exercise 11.7. Two declarations of one name in the same local scope are almost
-// always a typo, so they are an error, reported at the second name. The scope
-// includes a function's parameters and body together. Globals are exempt: the
-// book allows redeclaring them, so a script can be pasted in twice (ADR-016).
 func TestResolveDuplicateNameInOneScope(t *testing.T) {
 	const message = "Already a variable with this name in this scope."
 	assertErrors(t, []errorCase{
@@ -231,10 +197,6 @@ func TestResolveDuplicateNameInOneScope(t *testing.T) {
 	})
 }
 
-// Exercise 11.8. A return outside every function has nowhere to return to, so it
-// is caught here, before the program runs, at the "return" keyword. Chapter 10
-// only found it at run time, when the statement was reached. The checks after a
-// function ends show that "inside a function" is put back when the body is left.
 func TestResolveReturnOutsideAFunction(t *testing.T) {
 	const message = "Can't return from top-level code."
 	assertErrors(t, []errorCase{
@@ -252,11 +214,6 @@ func TestResolveReturnOutsideAFunction(t *testing.T) {
 	})
 }
 
-// Found by FuzzInterpret on "{var a=a=0;}" (ADR-031). Assigning to a local inside its
-// own initializer is the same mistake as reading it: the variable does not exist
-// yet, so at run time the assignment would have nothing to change. The book's
-// resolver misses it and its interpreter quietly creates the variable; here it is
-// an error, like the read. A global is left to fail at run time, as in 11.6.
 func TestResolveAssignmentToLocalInItsOwnInitializer(t *testing.T) {
 	const message = "Can't assign to local variable in its own initializer."
 	assertErrors(t, []errorCase{
@@ -269,11 +226,6 @@ func TestResolveAssignmentToLocalInItsOwnInitializer(t *testing.T) {
 	})
 }
 
-// Exercise 12.6. A class declaration names the class in the current scope, and
-// every method is walked like a function: its own scope for the parameters and
-// the body. Since 12.17 there is one more scope between that and the one where
-// the class is written, the one that holds "this", so a local around the class is
-// two scopes out.
 func TestResolveClassDepth(t *testing.T) {
 	assertDepths(t, []depthCase{
 		{name: "given a method that reads a local around the class, finds it two scopes out", source: "{ var a = 1; class A { f() { print a; } } }", want: map[string]int{"1:36": 2}},
@@ -285,9 +237,6 @@ func TestResolveClassDepth(t *testing.T) {
 	})
 }
 
-// Exercise 12.6. The class name is declared in the current scope like a var or a
-// fun, so a local class follows the same duplicate rule and a global one is
-// exempt. The methods' parameters and bodies are checked like a function's.
 func TestResolveClassErrors(t *testing.T) {
 	const duplicate = "Already a variable with this name in this scope."
 	assertErrors(t, []errorCase{
@@ -303,9 +252,6 @@ func TestResolveClassErrors(t *testing.T) {
 	})
 }
 
-// Exercise 11.2. One program with every kind of statement and expression the
-// parser can make. Resolve has to walk into all of them without failing; whether
-// each variable use gets the right depth is what the tests below check.
 func TestResolveWalksEveryNodeKind(t *testing.T) {
 	const source = `
 var a = 1;
@@ -324,9 +270,6 @@ class C { m(q) { return q; } }
 	}
 }
 
-// Exercise 11.2. A node type the resolver does not know is a bug in our code,
-// never the user's program (ADR-005), so Resolve must fail loudly. The nil
-// expression is a PrintStmt whose expression was never filled in.
 func TestResolvePanicsOnUnknownNode(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -349,12 +292,6 @@ func TestResolvePanicsOnUnknownNode(t *testing.T) {
 	}
 }
 
-// Exercise 11.15. Resolve must never panic on any program the parser accepts, and
-// its only possible error is a *resolver.Error. Unlike FuzzInterpret, programs
-// with loops and functions are included: the resolver reads the tree once and
-// never runs it, so it always terminates (ADR-022 does not apply). The seeds cover
-// every node kind, nesting, shadowing, each of the errors, and classes with
-// methods, this, initializers and properties.
 func FuzzResolve(f *testing.F) {
 	seeds := []string{
 		"", "var a = 1; print a;", "{ var a = 1; { print a; } }", "{ var a = a; }", "{ var a; var a; }",
@@ -400,9 +337,6 @@ func FuzzResolve(f *testing.F) {
 	})
 }
 
-// Exercise 12.11. A property name is looked up on the object at run time, so it
-// is not a variable use and gets no depth. Only the expressions around it do: the
-// object of a get, and the object and the value of a set.
 func TestResolveProperties(t *testing.T) {
 	assertDepths(t, []depthCase{
 		{name: "given a get on a local, finds the local", source: "{ var a; print a.b; }", want: map[string]int{"1:16": 0}},
@@ -413,8 +347,6 @@ func TestResolveProperties(t *testing.T) {
 	})
 }
 
-// Exercise 12.11. A get or a set is a place where a local can be read before it
-// exists, so the checks of 11.6 reach into them. A global is left to run time.
 func TestResolvePropertiesInTheirOwnInitializer(t *testing.T) {
 	const message = "Can't read local variable in its own initializer."
 	assertErrors(t, []errorCase{
@@ -425,12 +357,6 @@ func TestResolvePropertiesInTheirOwnInitializer(t *testing.T) {
 	})
 }
 
-// Exercise 12.17. "this" only has a meaning inside a method, where there is an
-// instance it refers to. Anywhere else it is a mistake the resolver can see, so
-// it is reported before the program runs, at the keyword. A plain function is not
-// a method: a "fun" inside a class body's method is fine, but a "fun" next to a
-// class is not. The cases after a class show that "inside a class" is put back
-// when the class ends, also for a class inside a method.
 func TestResolveThisOutsideAClass(t *testing.T) {
 	const message = "Can't use 'this' outside of a class."
 	assertErrors(t, []errorCase{
@@ -448,12 +374,6 @@ func TestResolveThisOutsideAClass(t *testing.T) {
 	})
 }
 
-// Exercise 12.17. Every method sits in one extra scope that holds "this": it is
-// between the scope around the class and the method's own scope for parameters
-// and body. So "this" in a method body is one scope out, a function inside the
-// method is two out, and a local around the class is now two scopes further than
-// the method's own scope. The interpreter builds the same layout when a method is
-// bound (Function.bind), and the two have to change together.
 func TestResolveThisDepth(t *testing.T) {
 	assertDepths(t, []depthCase{
 		{name: "given this in a method body, finds it one scope out", source: "class A { f() { print this; } }", want: map[string]int{"1:23": 1}},
@@ -464,12 +384,6 @@ func TestResolveThisDepth(t *testing.T) {
 	})
 }
 
-// Exercise 12.21. An initializer always gives back its instance, so a "return"
-// with a value in it would be silently thrown away: it is reported before the
-// program runs, at the "return" keyword. A bare "return;" is fine, it is a way to
-// stop early. Only a method called init is an initializer: other methods, plain
-// functions (also one named init) and functions inside an initializer may return
-// values.
 func TestResolveReturnValueInAnInitializer(t *testing.T) {
 	const message = "Can't return a value from an initializer."
 	assertErrors(t, []errorCase{
@@ -486,10 +400,6 @@ func TestResolveReturnValueInAnInitializer(t *testing.T) {
 	})
 }
 
-// Exercise 13.5. The superclass is a variable use like any other, so a local one
-// gets a depth and a global one is left out. It is resolved in the scope where
-// the class is written, before the scope that holds "this", so the depth does not
-// count the class's own scopes.
 func TestResolveSuperclassDepth(t *testing.T) {
 	assertDepths(t, []depthCase{
 		{name: "given a local superclass in the same scope, finds it there", source: "{ class A {} class B < A {} }", want: map[string]int{"1:24": 0}},
@@ -499,12 +409,6 @@ func TestResolveSuperclassDepth(t *testing.T) {
 	})
 }
 
-// Exercise 13.5. A class cannot be its own superclass. The check compares the two
-// names and is reported at the superclass, the second one. It is not only a
-// nicety: in a block the resolver has already declared the class name, so it
-// would record depth 0 for the superclass, but at run time that name is not
-// defined yet when the superclass is evaluated, and the lookup by depth would
-// fail. Rejecting it here keeps that from ever reaching the interpreter (ADR-038).
 func TestResolveSuperclassErrors(t *testing.T) {
 	const itself = "A class can't inherit from itself."
 	assertErrors(t, []errorCase{
@@ -517,13 +421,6 @@ func TestResolveSuperclassErrors(t *testing.T) {
 	})
 }
 
-// Exercise 13.9. A subclass has one more scope than a plain class: it holds
-// "super" and sits between the scope around the class and the scope that holds
-// "this". From inside a method body "super" is therefore two scopes out and
-// "this" is still one, and a local around a subclass is three scopes out where a
-// local around a plain class is two. The interpreter builds the same layout, "super"
-// when the class is declared and "this" when a method is bound, and the two have
-// to change together.
 func TestResolveSuperDepth(t *testing.T) {
 	assertDepths(t, []depthCase{
 		{name: "given super in a method body, finds it two scopes out", source: "class A {} class B < A { f() { super.f(); } }", want: map[string]int{"1:32": 2}},
@@ -534,12 +431,6 @@ func TestResolveSuperDepth(t *testing.T) {
 	})
 }
 
-// Exercise 13.9. "super" is a keyword that only means something inside a method of
-// a class that has a superclass: anywhere else there is no scope that holds it,
-// and the interpreter would have nothing to look up. Both mistakes are reported
-// before the program runs, at the keyword, with a message that says which one it
-// is. "Inside a class" and "inside a subclass" are put back when a class ends, so
-// a plain class inside a subclass method has no superclass of its own.
 func TestResolveSuperErrors(t *testing.T) {
 	const outside = "Can't use 'super' outside of a class."
 	const noSuperclass = "Can't use 'super' in a class with no superclass."

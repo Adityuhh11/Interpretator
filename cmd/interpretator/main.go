@@ -13,24 +13,20 @@ import (
 	"github.com/Adityuhh11/Interpretator/scanner"
 )
 
-// Exit codes follow the BSD sysexits convention used by the book.
+// Exit codes follow the BSD sysexits convention, as in the book.
 const (
 	exitOK        = 0
-	exitUsage     = 64 // wrong command line
-	exitDataError = 65 // the source program has errors
-	exitNoInput   = 66 // the script file cannot be read
+	exitUsage     = 64
+	exitDataError = 65
+	exitNoInput   = 66
 
-	exitRuntimeError = 70 // the program was valid but failed while running
+	exitRuntimeError = 70
 )
 
-// main only wires the real process to run, so run can be tested with fakes.
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
-// run is the whole program as a function: it gets its input and output as
-// parameters instead of using os.Stdin/os.Stdout, so a test can pass in-memory
-// fakes. It returns the exit code and never calls os.Exit itself.
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 1 {
 		fmt.Fprintln(stderr, "Usage: interpretator [script]")
@@ -50,18 +46,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	if err := eval.NewInterpreter(stdout, time.Now).Interpret(statements, locals); err != nil {
-		// A *eval.RuntimeError or a failed write to stdout (ADR-018); both mean exit 70.
 		fmt.Fprintln(stderr, err)
 		return exitRuntimeError
 	}
 	return exitOK
 }
 
-// analyze is every stage that only reads the program: scan, parse, resolve. Any
-// error it returns is a mistake in the source, so the caller exits with
-// exitDataError and the program is not run. A stage runs only if the one before
-// it succeeded, because its input cannot be trusted otherwise: the parser needs
-// valid tokens and the resolver a complete tree.
 func analyze(source string) ([]ast.Stmt, map[ast.Expr]int, error) {
 	tokens, err := scanner.Scan(source)
 	if err != nil {
@@ -78,8 +68,6 @@ func analyze(source string) ([]ast.Stmt, map[ast.Expr]int, error) {
 	return statements, locals, nil
 }
 
-// readSource reads the script named by the single argument, or all of stdin
-// when there is no argument.
 func readSource(args []string, stdin io.Reader) (string, error) {
 	var data []byte
 	var err error

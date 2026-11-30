@@ -1,14 +1,10 @@
-// Package token defines the lexical tokens produced by the scanner.
 package token
 
 import "fmt"
 
-// Type identifies the kind of a token. A string type keeps debug output and
-// test failures readable without maintaining a separate name table.
 type Type string
 
 const (
-	// Single-character tokens.
 	LeftParen  Type = "LEFT_PAREN"
 	RightParen Type = "RIGHT_PAREN"
 	LeftBrace  Type = "LEFT_BRACE"
@@ -30,12 +26,10 @@ const (
 	Less         Type = "LESS"
 	LessEqual    Type = "LESS_EQUAL"
 
-	// Literals.
 	Identifier Type = "IDENTIFIER"
 	String     Type = "STRING"
 	Number     Type = "NUMBER"
 
-	// Keywords.
 	And    Type = "AND"
 	Class  Type = "CLASS"
 	Else   Type = "ELSE"
@@ -56,8 +50,6 @@ const (
 	EOF Type = "EOF"
 )
 
-// Token is a lexeme plus where it was found; Literal holds the parsed value
-// (float64 for numbers, string for strings) and is nil for everything else.
 type Token struct {
 	Type    Type
 	Lexeme  string
@@ -74,8 +66,6 @@ func (t Token) String() string {
 	return formatted
 }
 
-// keywords is written once and only read afterwards. It is unexported so other
-// packages go through LookupIdentifier and cannot add or change a keyword.
 var keywords = map[string]Type{
 	"and":    And,
 	"class":  Class,
@@ -95,8 +85,6 @@ var keywords = map[string]Type{
 	"while":  While,
 }
 
-// LookupIdentifier returns the keyword Type for text, or Identifier when text
-// is not a reserved word.
 func LookupIdentifier(text string) Type {
 	wordType, found := keywords[text]
 	if !found {

@@ -11,13 +11,6 @@ import (
 	"github.com/Adityuhh11/Interpretator/token"
 )
 
-// The parser tests are sociable (ADR-009): the real scanner turns each source
-// string into tokens, because it is pure, deterministic and already tested, so
-// no test double is needed. The expected tree is compared as ast.Print text.
-
-// parseCase is one source string and what Parse should make of it: the tree as
-// ast.Print text for assertTrees, the statements as ast.PrintStatement text for
-// assertPrograms, the error message for assertErrors.
 type parseCase struct {
 	name   string
 	source string
@@ -33,9 +26,6 @@ func parseSource(t *testing.T, source string) ([]ast.Stmt, error) {
 	return parser.Parse(tokens)
 }
 
-// parseExpression parses source as one expression statement and returns its
-// expression. It adds the ";" itself, so the expression tests below can stay
-// written as plain expressions.
 func parseExpression(t *testing.T, source string) ast.Expr {
 	t.Helper()
 	statements, err := parseSource(t, source+";")
@@ -267,9 +257,6 @@ func TestParseComparisonErrors(t *testing.T) {
 	})
 }
 
-// Exercise 8.3. Since statements, a token after a complete expression is a
-// missing semicolon. The Parse loop running to EOF is what still guarantees that
-// no token is silently dropped (ADR-008).
 func TestParseTrailingTokens(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given two expressions in a row, reports the missing semicolon at the second", source: "1 2", want: "1:3 Error at '2': Expect ';' after expression."},
@@ -278,7 +265,6 @@ func TestParseTrailingTokens(t *testing.T) {
 	})
 }
 
-// Exercise 8.3
 func TestParseExpressionStatement(t *testing.T) {
 	assertPrograms(t, []parseCase{
 		{name: "given an expression and a semicolon, builds an expression statement", source: "1 + 2;", want: "(expr (+ 1 2))"},
@@ -286,7 +272,6 @@ func TestParseExpressionStatement(t *testing.T) {
 	})
 }
 
-// Exercise 8.3
 func TestParsePrintStatement(t *testing.T) {
 	assertPrograms(t, []parseCase{
 		{name: "given print and a number, builds a print statement", source: "print 1;", want: "(print 1)"},
@@ -295,7 +280,6 @@ func TestParsePrintStatement(t *testing.T) {
 	})
 }
 
-// Exercise 8.3
 func TestParseProgram(t *testing.T) {
 	assertPrograms(t, []parseCase{
 		{name: "given empty source, returns no statements", source: "", want: ""},
@@ -305,7 +289,6 @@ func TestParseProgram(t *testing.T) {
 	})
 }
 
-// Exercise 8.5
 func TestParseVariableExpression(t *testing.T) {
 	assertTrees(t, []parseCase{
 		{name: "given an identifier, builds a variable read", source: "a", want: "a"},
@@ -314,7 +297,6 @@ func TestParseVariableExpression(t *testing.T) {
 	})
 }
 
-// Exercise 8.5
 func TestParseVarDeclaration(t *testing.T) {
 	assertPrograms(t, []parseCase{
 		{name: "given var with an initializer, builds a declaration holding it", source: "var a = 1;", want: "(var a 1)"},
@@ -325,7 +307,6 @@ func TestParseVarDeclaration(t *testing.T) {
 	})
 }
 
-// Exercise 8.5
 func TestParseVarDeclarationErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given var without a name, reports expected variable name at the semicolon", source: "var;", want: "1:4 Error at ';': Expect variable name."},
@@ -337,7 +318,6 @@ func TestParseVarDeclarationErrors(t *testing.T) {
 	})
 }
 
-// Exercise 8.9
 func TestParseAssignment(t *testing.T) {
 	assertTrees(t, []parseCase{
 		{name: "given a variable, an equals sign and a value, builds an assignment", source: "a = 1", want: "(= a 1)"},
@@ -350,8 +330,6 @@ func TestParseAssignment(t *testing.T) {
 	})
 }
 
-// Exercise 8.9 (ADR-017): an invalid target is an ordinary parse error, reported at
-// the equals sign.
 func TestParseAssignmentErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given a number as target, reports invalid target at the equals sign", source: "1 = 2;", want: "1:3 Error at '=': Invalid assignment target."},
@@ -363,7 +341,6 @@ func TestParseAssignmentErrors(t *testing.T) {
 	})
 }
 
-// Exercise 8.11
 func TestParseBlock(t *testing.T) {
 	assertPrograms(t, []parseCase{
 		{name: "given empty braces, builds an empty block", source: "{}", want: "(block)"},
@@ -376,7 +353,6 @@ func TestParseBlock(t *testing.T) {
 	})
 }
 
-// Exercise 8.11
 func TestParseBlockErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given an unclosed block at end of input, reports the missing brace at end", source: "{", want: "1:2 Error at end: Expect '}' after block."},
@@ -387,8 +363,6 @@ func TestParseBlockErrors(t *testing.T) {
 	})
 }
 
-// Exercise 8.14 (ADR-017). The parser keeps going after an error, so all independent
-// mistakes come back together, one per line, in source order.
 func TestParseReportsEveryError(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{
@@ -424,9 +398,6 @@ func TestParseReportsEveryError(t *testing.T) {
 	})
 }
 
-// Exercise 8.14. Known limit of panic mode, shown on purpose: the error token
-// "}" is thrown away by synchronize, so the block then looks unclosed and a
-// second, follow-up error appears.
 func TestParseReportsTheKnownFollowUpErrorOfPanicMode(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{
@@ -437,7 +408,6 @@ func TestParseReportsTheKnownFollowUpErrorOfPanicMode(t *testing.T) {
 	})
 }
 
-// Exercise 8.3
 func TestParseStatementErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given print without a semicolon at end of input, reports it at end", source: "print 1", want: "1:8 Error at end: Expect ';' after value."},
@@ -447,10 +417,6 @@ func TestParseStatementErrors(t *testing.T) {
 	})
 }
 
-// FuzzParse feeds the parser whatever the scanner makes of arbitrary text,
-// including the tokens that come back together with scan errors. The parser
-// must never panic, and its result must be either printable statements or a
-// *parser.Error with no statements.
 func FuzzParse(f *testing.F) {
 	seeds := []string{
 		"", "1;", "1 + 2 * 3;", "-1;", "!!true;", "((1));", "(1 + 2) * 3;",
@@ -500,7 +466,6 @@ func TestParseErrorPositions(t *testing.T) {
 	})
 }
 
-// Exercise 9.3
 func TestParseLogical(t *testing.T) {
 	assertTrees(t, []parseCase{
 		{name: "given two operands and or, builds an or node", source: "a or b", want: "(or a b)"},
@@ -512,7 +477,6 @@ func TestParseLogical(t *testing.T) {
 	})
 }
 
-// Exercise 9.3
 func TestParseLogicalPrecedence(t *testing.T) {
 	assertTrees(t, []parseCase{
 		{name: "given or then and, and binds tighter", source: "a or b and c", want: "(or a (and b c))"},
@@ -524,7 +488,6 @@ func TestParseLogicalPrecedence(t *testing.T) {
 	})
 }
 
-// Exercise 9.3
 func TestParseLogicalAssociativity(t *testing.T) {
 	assertTrees(t, []parseCase{
 		{name: "given a chain of ors, groups from the left", source: "a or b or c", want: "(or (or a b) c)"},
@@ -533,7 +496,6 @@ func TestParseLogicalAssociativity(t *testing.T) {
 	})
 }
 
-// Exercise 9.3
 func TestParseLogicalErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given or without a right operand, reports expected expression at the semicolon", source: "a or;", want: "1:5 Error at ';': Expect expression."},
@@ -543,7 +505,6 @@ func TestParseLogicalErrors(t *testing.T) {
 	})
 }
 
-// Exercise 9.5
 func TestParseIf(t *testing.T) {
 	assertPrograms(t, []parseCase{
 		{name: "given an if without else, builds an if with no else branch", source: "if (a) print 1;", want: "(if a (print 1))"},
@@ -560,7 +521,6 @@ func TestParseIf(t *testing.T) {
 	})
 }
 
-// Exercise 9.5 (ADR-021). The else binds to the nearest if; braces change that.
 func TestParseDanglingElse(t *testing.T) {
 	assertPrograms(t, []parseCase{
 		{name: "given an else after two nested ifs, binds it to the inner if", source: "if (a) if (b) print 1; else print 2;", want: "(if a (if b (print 1) (print 2)))"},
@@ -569,7 +529,6 @@ func TestParseDanglingElse(t *testing.T) {
 	})
 }
 
-// Exercise 9.5
 func TestParseIfErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given no opening parenthesis, reports it at the condition", source: "if a) print 1;", want: "1:4 Error at 'a': Expect '(' after 'if'."},
@@ -582,7 +541,6 @@ func TestParseIfErrors(t *testing.T) {
 	})
 }
 
-// Exercise 9.7
 func TestParseWhile(t *testing.T) {
 	assertPrograms(t, []parseCase{
 		{name: "given a while with a statement body, builds a while node", source: "while (a) print 1;", want: "(while a (print 1))"},
@@ -598,7 +556,6 @@ func TestParseWhile(t *testing.T) {
 	})
 }
 
-// Exercise 9.7
 func TestParseWhileErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given no opening parenthesis, reports it at the condition", source: "while a) print 1;", want: "1:7 Error at 'a': Expect '(' after 'while'."},
@@ -609,8 +566,6 @@ func TestParseWhileErrors(t *testing.T) {
 	})
 }
 
-// Exercise 9.9 (ADR-020). A for loop has no node of its own: the parser rewrites it
-// into blocks and a while loop, so the expected text is the desugared tree.
 func TestParseFor(t *testing.T) {
 	assertPrograms(t, []parseCase{
 		{
@@ -659,8 +614,6 @@ func TestParseFor(t *testing.T) {
 	})
 }
 
-// Exercise 9.9. Each source ends right after the mistake, so panic-mode recovery
-// has nothing left to trip over and exactly one error is reported.
 func TestParseForErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given no opening parenthesis, reports it at the next token", source: "for x;", want: "1:5 Error at 'x': Expect '(' after 'for'."},
@@ -676,8 +629,6 @@ func TestParseForErrors(t *testing.T) {
 	})
 }
 
-// Exercise 10.3. A call binds tighter than any other operator, so every
-// expected tree has the call as the innermost node of its operand.
 func TestParseCall(t *testing.T) {
 	assertTrees(t, []parseCase{
 		{name: "given a call without arguments, builds a call with only the callee", source: "f()", want: "(call f)"},
@@ -698,8 +649,6 @@ func TestParseCall(t *testing.T) {
 	})
 }
 
-// Exercise 10.3. The argument list sits between its own parentheses, so a call
-// in a statement keeps working with the rules for the ";" around it.
 func TestParseCallStatements(t *testing.T) {
 	assertPrograms(t, []parseCase{
 		{name: "given a call as expression statement, wraps it", source: "f(1);", want: "(expr (call f 1))"},
@@ -709,8 +658,6 @@ func TestParseCallStatements(t *testing.T) {
 	})
 }
 
-// Exercise 10.3. The ")" is kept on the node: runtime errors about the call are
-// reported there, even when the callee and arguments span several lines.
 func TestParseCallKeepsTheClosingParenthesis(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -736,8 +683,6 @@ func TestParseCallKeepsTheClosingParenthesis(t *testing.T) {
 	}
 }
 
-// Exercise 10.3. Each source ends right after the mistake, so panic-mode
-// recovery has nothing left to trip over and exactly one error is reported.
 func TestParseCallErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given an unclosed argument list at end, reports the missing parenthesis at end", source: "f(1", want: "1:4 Error at end: Expect ')' after arguments."},
@@ -750,15 +695,10 @@ func TestParseCallErrors(t *testing.T) {
 	})
 }
 
-// callWithArguments returns source for a call of f with count arguments, each
-// the number 1: "f(1, 1, 1)". Argument k (counting from 1) starts at column
-// 3 + 3*(k-1), because "f(" takes two columns and each "1, " takes three.
 func callWithArguments(count int) string {
 	return "f(" + strings.TrimSuffix(strings.Repeat("1, ", count), ", ") + ")"
 }
 
-// Exercise 10.4 (ADR-027). The limit is reported, not thrown: the parser is still in
-// a valid state, so it keeps parsing and later mistakes are reported as well.
 func TestParseCallArgumentLimit(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{
@@ -779,7 +719,6 @@ func TestParseCallArgumentLimit(t *testing.T) {
 	})
 }
 
-// Exercise 10.4. 255 is the largest allowed count.
 func TestParseCallAtTheArgumentLimit(t *testing.T) {
 	statements, err := parseSource(t, callWithArguments(255)+";")
 	if err != nil {
@@ -791,8 +730,6 @@ func TestParseCallAtTheArgumentLimit(t *testing.T) {
 	}
 }
 
-// Exercise 10.8. A function declaration is a declaration, so it is allowed
-// wherever var is: at the top level, in a block and in another function.
 func TestParseFunction(t *testing.T) {
 	assertPrograms(t, []parseCase{
 		{name: "given no parameters and an empty body, builds an empty function", source: "fun f() {}", want: "(fun f ())"},
@@ -809,8 +746,6 @@ func TestParseFunction(t *testing.T) {
 	})
 }
 
-// Exercise 10.8. Each source ends right after the mistake, so panic-mode
-// recovery has nothing left to trip over and exactly one error is reported.
 func TestParseFunctionErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given no name at end, reports the missing name at end", source: "fun", want: "1:4 Error at end: Expect function name."},
@@ -828,15 +763,10 @@ func TestParseFunctionErrors(t *testing.T) {
 	})
 }
 
-// functionWithParameters returns source for a function f with count parameters,
-// all named a: "fun f(a, a) {}". Parameter k (counting from 1) starts at column
-// 7 + 3*(k-1), because "fun f(" takes six columns and each "a, " takes three.
 func functionWithParameters(count int) string {
 	return "fun f(" + strings.TrimSuffix(strings.Repeat("a, ", count), ", ") + ") {}"
 }
 
-// Exercise 10.8 (ADR-027). Like the argument limit, the parameter limit is reported
-// and parsing continues.
 func TestParseFunctionParameterLimit(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given 256 parameters, reports the 256th", source: functionWithParameters(256), want: "1:772 Error at 'a': Can't have more than 255 parameters."},
@@ -853,7 +783,6 @@ func TestParseFunctionParameterLimit(t *testing.T) {
 	})
 }
 
-// Exercise 10.8. 255 is the largest allowed count.
 func TestParseFunctionAtTheParameterLimit(t *testing.T) {
 	statements, err := parseSource(t, functionWithParameters(255))
 	if err != nil {
@@ -865,8 +794,6 @@ func TestParseFunctionAtTheParameterLimit(t *testing.T) {
 	}
 }
 
-// Exercise 10.11. The value is optional: "return;" and "return nil;" mean the
-// same at run time, but they are different trees.
 func TestParseReturn(t *testing.T) {
 	assertPrograms(t, []parseCase{
 		{name: "given no value, builds a return without an operand", source: "return;", want: "(return)"},
@@ -883,8 +810,6 @@ func TestParseReturn(t *testing.T) {
 	})
 }
 
-// Exercise 10.11. Each source ends right after the mistake, so exactly one error
-// is reported.
 func TestParseReturnErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given a value without semicolon at end, reports it at end", source: "return 1", want: "1:9 Error at end: Expect ';' after return value."},
@@ -894,9 +819,6 @@ func TestParseReturnErrors(t *testing.T) {
 	})
 }
 
-// Exercise 12.4. A class is a declaration, allowed wherever var and fun are. Its
-// methods are written like functions without the "fun" keyword, and they keep
-// their source order.
 func TestParseClass(t *testing.T) {
 	assertPrograms(t, []parseCase{
 		{name: "given an empty class, builds a class without methods", source: "class A {}", want: "(class A)"},
@@ -912,9 +834,6 @@ func TestParseClass(t *testing.T) {
 	})
 }
 
-// Exercise 12.4. Each source ends right after the mistake, so exactly one error
-// is reported. The messages name a "method", not a "function", for what is
-// inside the class body.
 func TestParseClassErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given no name at end, reports the missing name at end", source: "class", want: "1:6 Error at end: Expect class name."},
@@ -933,8 +852,6 @@ func TestParseClassErrors(t *testing.T) {
 	})
 }
 
-// Exercise 12.4. A syntax error inside a class does not hide the next
-// declaration: synchronize stops at the "class" keyword.
 func TestParseReportsTheErrorBeforeAClassAndTheOneInsideIt(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{
@@ -945,9 +862,6 @@ func TestParseReportsTheErrorBeforeAClassAndTheOneInsideIt(t *testing.T) {
 	})
 }
 
-// Exercise 12.4. Same limit of panic mode as in 8.14: a statement in the class
-// body is a mistake, synchronize skips to the end of that statement, and the
-// class's own "}" is then read as a statement of its own.
 func TestParseReportsTheClosingBraceOfAClassWithAStatementInIt(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{
@@ -958,9 +872,6 @@ func TestParseReportsTheClosingBraceOfAClassWithAStatementInIt(t *testing.T) {
 	})
 }
 
-// Exercise 12.9. A dot and a name bind exactly as tightly as the parentheses of a
-// call, so the two can be mixed in any order and nest to the left. The name is
-// text, not an expression.
 func TestParseGet(t *testing.T) {
 	assertTrees(t, []parseCase{
 		{name: "given a property, builds a get of the object", source: "a.b", want: "(get a b)"},
@@ -980,9 +891,6 @@ func TestParseGet(t *testing.T) {
 	})
 }
 
-// Exercise 12.9. Each source ends right after the mistake. The name must be an
-// identifier: a keyword, a number or a symbol after the dot is reported at that
-// token, or at the end of the source when nothing follows.
 func TestParseGetErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given a dot at the end, reports the missing name at end", source: "a.", want: "1:3 Error at end: Expect property name after '.'."},
@@ -994,10 +902,6 @@ func TestParseGetErrors(t *testing.T) {
 	})
 }
 
-// Exercise 12.10. An assignment whose target is a property access becomes a set:
-// the left side is read as an ordinary expression first, and a get on it is
-// turned into a set once the "=" is seen. Everything left of the last dot is an
-// ordinary expression, so it can be a call or another get.
 func TestParseSet(t *testing.T) {
 	assertTrees(t, []parseCase{
 		{name: "given a property, an equals sign and a value, builds a set", source: "a.b = 1", want: "(set a b 1)"},
@@ -1014,8 +918,6 @@ func TestParseSet(t *testing.T) {
 	})
 }
 
-// Exercise 12.10. Only a plain property can be assigned to, like only a plain
-// variable (ADR-017): the error is the same one, reported at the equals sign.
 func TestParseSetErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given a method call as target, reports invalid target at the equals sign", source: "a.b() = 1;", want: "1:7 Error at '=': Invalid assignment target."},
@@ -1027,10 +929,6 @@ func TestParseSetErrors(t *testing.T) {
 	})
 }
 
-// Exercise 12.16. "this" is a primary expression, like a variable, so everything
-// that can follow a variable can follow it: a property, a call, an assignment to
-// a property. Whether it is allowed at that place is not the parser's business;
-// the resolver decides (12.17).
 func TestParseThis(t *testing.T) {
 	assertTrees(t, []parseCase{
 		{name: "given this alone, builds a this", source: "this", want: "this"},
@@ -1044,8 +942,6 @@ func TestParseThis(t *testing.T) {
 	})
 }
 
-// Exercise 12.16. "this" is a keyword, not a variable, so it cannot be assigned
-// to; the error is the usual one at the equals sign.
 func TestParseThisErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given an assignment to this, reports invalid target at the equals sign", source: "this = 1;", want: "1:6 Error at '=': Invalid assignment target."},
@@ -1053,8 +949,6 @@ func TestParseThisErrors(t *testing.T) {
 	})
 }
 
-// Exercise 12.16. Inside a method body "this" is an ordinary expression in a
-// statement.
 func TestParseThisInAMethod(t *testing.T) {
 	assertPrograms(t, []parseCase{
 		{name: "given a print of this, builds a print statement", source: "print this;", want: "(print this)"},
@@ -1063,9 +957,6 @@ func TestParseThisInAMethod(t *testing.T) {
 	})
 }
 
-// Exercise 13.3. The superclass clause is "<" and one name, between the class
-// name and the body. The parser does not judge the name: a class that names
-// itself is the resolver's mistake (13.5), not a syntax error.
 func TestParseSubclass(t *testing.T) {
 	assertPrograms(t, []parseCase{
 		{name: "given a superclass and an empty body, builds a class with that superclass", source: "class A < B {}", want: "(class A < B)"},
@@ -1080,9 +971,6 @@ func TestParseSubclass(t *testing.T) {
 	})
 }
 
-// Exercise 13.3. Each source ends right after the mistake, so exactly one error
-// is reported. The superclass is one plain name, not an expression, so a dot or a
-// second "<" after it is a missing class body.
 func TestParseSubclassErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given nothing after the less-than sign, reports the missing name at end", source: "class A <", want: "1:10 Error at end: Expect superclass name."},
@@ -1096,9 +984,6 @@ func TestParseSubclassErrors(t *testing.T) {
 	})
 }
 
-// Exercise 13.4. "super.name" is a primary expression: the word, a dot and a
-// method name. A call is not part of it, so super.f() is a call whose callee is
-// the super, and everything that can follow a primary can follow it.
 func TestParseSuper(t *testing.T) {
 	assertTrees(t, []parseCase{
 		{name: "given super and a method name, builds a super", source: "super.cook", want: "(super cook)"},
@@ -1113,9 +998,6 @@ func TestParseSuper(t *testing.T) {
 	})
 }
 
-// Exercise 13.4. Whether super is allowed at that place is the resolver's
-// business (13.9), so the parser accepts it in a plain class and at top level
-// too. Inside a subclass method it is an ordinary expression in a statement.
 func TestParseSuperInStatements(t *testing.T) {
 	assertPrograms(t, []parseCase{
 		{name: "given a super stored in a variable, keeps it as the initializer", source: "var m = super.cook;", want: "(var m (super cook))"},
@@ -1127,9 +1009,6 @@ func TestParseSuperInStatements(t *testing.T) {
 	})
 }
 
-// Exercise 13.4. Each source ends right after the mistake, so exactly one error
-// is reported. "super" is a keyword that is only legal as "super.name", so a bare
-// super, an assignment to it and a missing method name are all syntax errors.
 func TestParseSuperErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given a bare super at end, reports the missing dot at end", source: "super", want: "1:6 Error at end: Expect '.' after 'super'."},

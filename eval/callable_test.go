@@ -8,10 +8,6 @@ import (
 	"github.com/Adityuhh11/Interpretator/eval"
 )
 
-// Exercise 10.5. These tests build NativeFunctions with plain Go functions, so no
-// test double is needed: the function under test is the real code, only its
-// body is chosen by the test.
-
 func TestNativeFunctionArity(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -63,8 +59,6 @@ func TestNativeFunctionCall(t *testing.T) {
 	}
 }
 
-// equalValues compares two Lox values; the only slice a test returns is the
-// argument list echoed back by a native function.
 func equalValues(got, want any) bool {
 	gotSlice, gotIsSlice := got.([]any)
 	wantSlice, wantIsSlice := want.([]any)
@@ -74,10 +68,6 @@ func equalValues(got, want any) bool {
 	return got == want
 }
 
-// Exercise 10.5 (ADR-023). Values are compared with == on any. Comparing two
-// structs that hold a func field would panic at run time, so a NativeFunction
-// must be handed around as a pointer; this pins that, and that two natives are
-// equal only when they are the same one.
 func TestNativeFunctionEquality(t *testing.T) {
 	first := eval.NewNativeFunction(0, nil)
 	second := eval.NewNativeFunction(0, nil)
