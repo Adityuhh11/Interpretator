@@ -7,7 +7,7 @@ test:
 	go test -race -cover ./...
 
 lint:
-	golangci-lint run
+	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2 run ./...
 
 fmt:
 	gofmt -l -w .
