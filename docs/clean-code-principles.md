@@ -118,5 +118,5 @@ to the ADR or commit that explains the decision. Line links point at `main`.
 
 The [refactoring log](refactoring-log.md) lists every refactoring with its smell,
 its commits and the tests that protected it. The pattern is the same each time:
-tests pin the behaviour, one smell is removed in one commit with no test change,
-and a mutation check shows the tests would have caught a mistake.
+tests pin the behaviour, one smell is removed in one commit without changing what
+any test asserts, and a mutation check shows the tests would have caught a mistake.
