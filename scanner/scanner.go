@@ -112,29 +112,13 @@ func (s *Scanner) scanToken() {
 	case '*':
 		s.addToken(token.Star, nil)
 	case '!':
-		if s.match('=') {
-			s.addToken(token.BangEqual, nil)
-		} else {
-			s.addToken(token.Bang, nil)
-		}
+		s.addPairOrSingle('=', token.BangEqual, token.Bang)
 	case '>':
-		if s.match('=') {
-			s.addToken(token.GreaterEqual, nil)
-		} else {
-			s.addToken(token.Greater, nil)
-		}
+		s.addPairOrSingle('=', token.GreaterEqual, token.Greater)
 	case '<':
-		if s.match('=') {
-			s.addToken(token.LessEqual, nil)
-		} else {
-			s.addToken(token.Less, nil)
-		}
+		s.addPairOrSingle('=', token.LessEqual, token.Less)
 	case '=':
-		if s.match('=') {
-			s.addToken(token.EqualEqual, nil)
-		} else {
-			s.addToken(token.Equal, nil)
-		}
+		s.addPairOrSingle('=', token.EqualEqual, token.Equal)
 	case '/':
 		if s.match('/') {
 			// Stop BEFORE the '\n' (peek, not advance) so the '\n' case below
@@ -163,6 +147,16 @@ func (s *Scanner) scanToken() {
 			s.reportError("Unexpected character.")
 		}
 	}
+}
+
+// addPairOrSingle adds pair when the next character is second, consuming it, and
+// single otherwise: "!=" is one token, while "!" followed by anything else is two.
+func (s *Scanner) addPairOrSingle(second byte, pair, single token.Type) {
+	if s.match(second) {
+		s.addToken(pair, nil)
+		return
+	}
+	s.addToken(single, nil)
 }
 
 // reportError records an error at the position where the current token began
