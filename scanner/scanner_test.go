@@ -499,3 +499,41 @@ func FuzzScan(f *testing.F) {
 		}
 	})
 }
+
+func TestScanLinesAndColumnsAcrossNewlines(t *testing.T) {
+	runScanCases(t, []scanCase{
+		{
+			name:   "given a newline in plain code, the next token starts line 2 at column 1",
+			source: "a\nb",
+			want:   []token.Token{tok(token.Identifier, "a", 1, 1), tok(token.Identifier, "b", 2, 1), tok(token.EOF, "", 2, 2)},
+		},
+		{
+			name:   "given blank lines between tokens, each newline counts once",
+			source: "+\n\n-",
+			want:   []token.Token{tok(token.Plus, "+", 1, 1), tok(token.Minus, "-", 3, 1), tok(token.EOF, "", 3, 2)},
+		},
+		{
+			name:   "given a CRLF line ending, the carriage return adds no line and no column",
+			source: "a\r\nb",
+			want:   []token.Token{tok(token.Identifier, "a", 1, 1), tok(token.Identifier, "b", 2, 1), tok(token.EOF, "", 2, 2)},
+		},
+		{
+			name:   "given a newline inside a string, a token after the string counts columns from that line",
+			source: "\"x\ny\" z",
+			want: []token.Token{
+				tokWithLiteral(token.String, "\"x\ny\"", "x\ny", 1, 1),
+				tok(token.Identifier, "z", 2, 4),
+				tok(token.EOF, "", 2, 5),
+			},
+		},
+		{
+			name:   "given two newlines in a string and one after it, the next token is on line 4 at column 1",
+			source: "\"a\n\nb\"\nc",
+			want: []token.Token{
+				tokWithLiteral(token.String, "\"a\n\nb\"", "a\n\nb", 1, 1),
+				tok(token.Identifier, "c", 4, 1),
+				tok(token.EOF, "", 4, 2),
+			},
+		},
+	})
+}
