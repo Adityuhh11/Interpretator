@@ -1143,3 +1143,20 @@
   tests and coverage unchanged; `go vet` and golangci-lint clean.
 - Concept: SE_08 — a comment that explains what the code does is a sign the name
   should say it; the "why" belongs in a decision record, not above every line.
+
+## 2026-11-30 · [refactor] Extract `startNewLine` in the scanner
+- Smell: Duplicated Code. `line++` and `lineStart = …` were in both `scanToken` and
+  `scanString`, logged as a known smell on 2026-10-27. The two copies differed:
+  `scanString` set `lineStart` to `current + 1` because it looked at the `\n` before
+  consuming it.
+- Pin first: `TestScanLinesAndColumnsAcrossNewlines` (37bae96) covers plain code,
+  blank lines, CRLF, a newline inside a string, and a token after a multi-line
+  string. Green on the old code.
+- Refactoring: Extract Function, `startNewLine`, always called after the `\n` is
+  consumed, so `scanString` now consumes first and both copies became one (3e38b93).
+  No test file changed.
+- Mutation check: making `startNewLine` set `lineStart` to `current + 1` failed 14
+  subtests, all five new pins among them; dropping `line++` failed the scanner
+  suite too.
+- Concept: SE_08 — pin, then one small refactoring; SE_10 — characterisation tests
+  written before the change, checked by breaking the code.
