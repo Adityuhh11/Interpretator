@@ -28,7 +28,7 @@ func NewEnclosedEnvironment(enclosing *Environment) *Environment {
 // Define binds name to value in this scope only. A new variable always lives in
 // the innermost scope, so an inner Define shadows an outer variable without
 // touching it. Defining a name that already exists in this scope replaces its
-// value, as the book does (D30): a typo is not caught, but redeclaring is easy.
+// value, as the book does (ADR-016): a typo is not caught, but redeclaring is easy.
 func (e *Environment) Define(name string, value any) {
 	e.values[name] = value
 }
@@ -70,14 +70,14 @@ func undefinedVariable(name token.Token) *RuntimeError {
 // this one (0 is this scope). It never searches: the resolver already worked out
 // which scope holds the variable, and this is what makes a use mean the same
 // declaration every time. A distance that does not lead to the name is a bug in
-// our code, not in the user's program, so it panics (D51).
+// our code, not in the user's program, so it panics (ADR-030).
 func (e *Environment) GetAt(distance int, name string) any {
 	return e.ancestorHolding(distance, name).values[name]
 }
 
 // AssignAt gives the variable name in the scope distance steps out a new value.
 // Like Assign it never creates a variable, and like GetAt it panics when the
-// distance is wrong (D51). The name is a string, not a token: nothing here can
+// distance is wrong (ADR-030). The name is a string, not a token: nothing here can
 // fail for the user, so there is no position to report.
 func (e *Environment) AssignAt(distance int, name string, value any) {
 	e.ancestorHolding(distance, name).values[name] = value

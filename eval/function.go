@@ -10,7 +10,7 @@ import (
 // syntax node it came from. The node (package ast) stays pure data, and this type
 // adds what only the running program has, so the syntax tree does not depend on
 // the interpreter. It is used as a pointer, for the same reason as
-// NativeFunction (D38).
+// NativeFunction (ADR-023).
 //
 // closure is the environment that was current when the declaration ran. Together
 // with the declaration it is a closure: the function can keep reading and
@@ -48,11 +48,11 @@ func (f *Function) Arity() int {
 // error inside it puts the caller's environment back. The parameters and the
 // body's own variables share one scope, and the resolver builds the same single
 // scope (resolveFunction), so "var a" in the body with a parameter a is rejected
-// before the program runs (D52).
+// before the program runs (ADR-031).
 //
 // evaluateCall has already checked the count, so arguments has exactly one
 // value per parameter. A return statement in the body arrives here as a
-// *returnSignal error and becomes the call's value (D39); a body that ends
+// *returnSignal error and becomes the call's value (ADR-024); a body that ends
 // without one gives nil.
 //
 // An initializer is the exception: whichever way its body ends, by a bare

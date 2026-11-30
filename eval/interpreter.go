@@ -11,7 +11,7 @@ import (
 
 // Interpreter runs statements. It owns the output stream, so a test can pass
 // in a buffer instead of the real console, and the environment that holds the
-// variables (D29).
+// variables (ADR-015).
 type Interpreter struct {
 	stdout io.Writer
 	// globals is the outermost environment. A variable use the resolver left out
@@ -20,25 +20,25 @@ type Interpreter struct {
 	globals     *Environment
 	environment *Environment
 	// locals is the resolver's table: for each variable use that refers to a
-	// local, how many environments out its variable is (D45, D47).
+	// local, how many environments out its variable is (ADR-029).
 	locals map[ast.Expr]int
 	// callDepth is the number of calls that are running right now. It is mutable
 	// state like environment, and for the same reason it lives on the interpreter
-	// (D28): evaluateCall changes it on the way in and back on the way out.
+	// (ADR-015): evaluateCall changes it on the way in and back on the way out.
 	callDepth int
 }
 
 // maxCallDepth is the most calls that may be running at once. Every Lox call
 // uses several Go stack frames, and a Go program that runs out of stack ends
 // with a fatal error that cannot be recovered, so a runaway recursion has to
-// become a runtime error before that happens (D41). 1000 is far below the Go
+// become a runtime error before that happens (ADR-025). 1000 is far below the Go
 // limit and far above what a sensible program needs.
 const maxCallDepth = 1000
 
 // NewInterpreter returns an Interpreter that prints to stdout and starts with
 // one variable: clock, a native function that reads now. The clock is a
 // parameter so a test can hand in a fixed time and a run of the real binary can
-// hand in time.Now (D42); nothing in the interpreter calls time.Now itself.
+// hand in time.Now (ADR-026); nothing in the interpreter calls time.Now itself.
 func NewInterpreter(stdout io.Writer, now func() time.Time) *Interpreter {
 	globals := NewEnvironment()
 	globals.Define("clock", newClock(now))
@@ -57,9 +57,9 @@ func newClock(now func() time.Time) *NativeFunction {
 
 // Interpret runs statements in order and stops at the first failure. What was
 // printed before the failure stays printed. The error is a *RuntimeError, or the
-// write error from stdout wrapped with %w (D31).
+// write error from stdout wrapped with %w (ADR-018).
 //
-// locals is what resolver.Resolve returned for the same statements (D46). It is
+// locals is what resolver.Resolve returned for the same statements (ADR-030). It is
 // added to the depths the interpreter already has instead of replacing them, so a
 // function made by an earlier call still finds its variables when a later call
 // runs it. The keys are node pointers, so two programs never collide. Without
@@ -87,7 +87,7 @@ func (i *Interpreter) executeAll(statements []ast.Stmt) error {
 // statement fails: otherwise a runtime error inside a block would leave the
 // interpreter stuck in the inner scope.
 //
-// The current environment is a mutable field, as in the book (D28). Passing the
+// The current environment is a mutable field, as in the book (ADR-015). Passing the
 // environment down as a parameter would avoid the swap, at the price of an extra
 // parameter on every method.
 func (i *Interpreter) executeBlock(statements []ast.Stmt, environment *Environment) error {
@@ -109,7 +109,7 @@ func (i *Interpreter) executePrint(node *ast.PrintStmt) error {
 }
 
 func (i *Interpreter) executeVar(node *ast.VarStmt) error {
-	// Without an initializer the variable is nil (D30).
+	// Without an initializer the variable is nil (ADR-016).
 	var value any
 	if node.Initializer != nil {
 		var err error
@@ -144,7 +144,7 @@ func (i *Interpreter) executeIf(node *ast.IfStmt) error {
 // first, so the body may run zero times. The condition is evaluated inside the
 // loop (not in a Go loop header) because evaluating it can fail, and the error
 // must end the loop. A program whose condition never becomes falsey never
-// returns from here; the interpreter has no step limit (D36).
+// returns from here; the interpreter has no step limit (ADR-022).
 func (i *Interpreter) executeWhile(node *ast.WhileStmt) error {
 	for {
 		condition, err := i.Evaluate(node.Condition)
@@ -188,7 +188,7 @@ func (i *Interpreter) executeReturn(node *ast.ReturnStmt) error {
 // first and assigns after, so that methods can name their own class; here a
 // method body runs only when it is called, long after the name is defined, and
 // the environment it looks in is held by reference, so one Define is enough
-// (D62, pinned by the "makes an instance of its own class" cases).
+// (ADR-032, pinned by the "makes an instance of its own class" cases).
 func (i *Interpreter) executeClass(node *ast.ClassStmt) error {
 	superclass, err := i.evaluateSuperclass(node.Superclass)
 	if err != nil {

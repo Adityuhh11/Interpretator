@@ -11,7 +11,7 @@ import (
 	"github.com/Adityuhh11/Interpretator/token"
 )
 
-// The parser tests are sociable (D15): the real scanner turns each source
+// The parser tests are sociable (ADR-009): the real scanner turns each source
 // string into tokens, because it is pure, deterministic and already tested, so
 // no test double is needed. The expected tree is compared as ast.Print text.
 
@@ -350,7 +350,7 @@ func TestParseAssignment(t *testing.T) {
 	})
 }
 
-// Exercise 8.9 (D27): an invalid target is an ordinary parse error, reported at
+// Exercise 8.9 (ADR-017): an invalid target is an ordinary parse error, reported at
 // the equals sign.
 func TestParseAssignmentErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
@@ -387,7 +387,7 @@ func TestParseBlockErrors(t *testing.T) {
 	})
 }
 
-// Exercise 8.14 (D26). The parser keeps going after an error, so all independent
+// Exercise 8.14 (ADR-017). The parser keeps going after an error, so all independent
 // mistakes come back together, one per line, in source order.
 func TestParseReportsEveryError(t *testing.T) {
 	assertErrors(t, []parseCase{
@@ -560,7 +560,7 @@ func TestParseIf(t *testing.T) {
 	})
 }
 
-// Exercise 9.5 (D34). The else binds to the nearest if; braces change that.
+// Exercise 9.5 (ADR-021). The else binds to the nearest if; braces change that.
 func TestParseDanglingElse(t *testing.T) {
 	assertPrograms(t, []parseCase{
 		{name: "given an else after two nested ifs, binds it to the inner if", source: "if (a) if (b) print 1; else print 2;", want: "(if a (if b (print 1) (print 2)))"},
@@ -609,7 +609,7 @@ func TestParseWhileErrors(t *testing.T) {
 	})
 }
 
-// Exercise 9.9 (D32). A for loop has no node of its own: the parser rewrites it
+// Exercise 9.9 (ADR-020). A for loop has no node of its own: the parser rewrites it
 // into blocks and a while loop, so the expected text is the desugared tree.
 func TestParseFor(t *testing.T) {
 	assertPrograms(t, []parseCase{
@@ -757,7 +757,7 @@ func callWithArguments(count int) string {
 	return "f(" + strings.TrimSuffix(strings.Repeat("1, ", count), ", ") + ")"
 }
 
-// Exercise 10.4 (D43). The limit is reported, not thrown: the parser is still in
+// Exercise 10.4 (ADR-027). The limit is reported, not thrown: the parser is still in
 // a valid state, so it keeps parsing and later mistakes are reported as well.
 func TestParseCallArgumentLimit(t *testing.T) {
 	assertErrors(t, []parseCase{
@@ -835,7 +835,7 @@ func functionWithParameters(count int) string {
 	return "fun f(" + strings.TrimSuffix(strings.Repeat("a, ", count), ", ") + ") {}"
 }
 
-// Exercise 10.8 (D43). Like the argument limit, the parameter limit is reported
+// Exercise 10.8 (ADR-027). Like the argument limit, the parameter limit is reported
 // and parsing continues.
 func TestParseFunctionParameterLimit(t *testing.T) {
 	assertErrors(t, []parseCase{
@@ -1015,7 +1015,7 @@ func TestParseSet(t *testing.T) {
 }
 
 // Exercise 12.10. Only a plain property can be assigned to, like only a plain
-// variable (D27): the error is the same one, reported at the equals sign.
+// variable (ADR-017): the error is the same one, reported at the equals sign.
 func TestParseSetErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given a method call as target, reports invalid target at the equals sign", source: "a.b() = 1;", want: "1:7 Error at '=': Invalid assignment target."},

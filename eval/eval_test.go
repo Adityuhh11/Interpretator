@@ -47,7 +47,7 @@ func TestRuntimeErrorMessage(t *testing.T) {
 	}
 }
 
-// The evaluator tests are sociable (D15): the real scanner and parser turn each
+// The evaluator tests are sociable (ADR-009): the real scanner and parser turn each
 // source string into a tree, because both are pure and already tested, so no
 // test double is needed and no tree is built by hand.
 
@@ -440,7 +440,7 @@ func TestEvaluateRuntimeErrorsAcrossOperators(t *testing.T) {
 // FuzzEvaluate scans and parses arbitrary text and evaluates every tree that
 // parses. Evaluate must never panic, and its result must be exactly one of: a
 // Lox value with no error, or a *eval.RuntimeError with no value. Numbers must
-// be finite, which is what D21 and the overflow check promise.
+// be finite, which is what ADR-013 and the overflow check promise.
 func FuzzEvaluate(f *testing.F) {
 	seeds := []string{
 		"", "1", "1 + 2", "1 - 2", "2 * 3", "6 / 3", "1 / 0", "1 < 2", "1 <= 2",

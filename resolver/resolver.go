@@ -2,7 +2,7 @@
 // tree once, follows the scopes the way the program is written, and works out for
 // every variable use how many scopes up its declaration is. The interpreter then
 // finds the variable by that number instead of searching by name at run time. It
-// changes nothing in the tree: the answer is a separate table (D45, D47).
+// changes nothing in the tree: the answer is a separate table (ADR-029).
 package resolver
 
 import (
@@ -56,15 +56,15 @@ type resolver struct {
 
 	// locals is the result: for each variable use that refers to a local, the
 	// number of scopes between the use and its declaration. A use that refers to a
-	// global is not in the table (D47).
+	// global is not in the table (ADR-029).
 	locals map[ast.Expr]int
 
 	// errs are the mistakes found so far. The walk goes on after one, so a single
-	// run reports them all (D48).
+	// run reports them all (ADR-031).
 	errs []error
 
 	// currentFunction is the kind of the innermost function body being walked, or
-	// notInFunction at top level. It started as a bool (D49) and became a type
+	// notInFunction at top level. It started as a bool (ADR-035) and became a type
 	// when chapter 12 added kinds of functions.
 	currentFunction functionKind
 

@@ -6,7 +6,7 @@ import (
 	"github.com/Adityuhh11/Interpretator/token"
 )
 
-// Instance is one object made by calling a class. It is used as a pointer (D54),
+// Instance is one object made by calling a class. It is used as a pointer (ADR-032),
 // so == on two Lox values is identity: an instance equals only itself, and every
 // call of a class makes a new one. It is not a Callable, only a value; Stringify
 // prints it through String.

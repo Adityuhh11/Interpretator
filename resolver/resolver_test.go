@@ -13,7 +13,7 @@ import (
 	"github.com/Adityuhh11/Interpretator/token"
 )
 
-// The resolver tests are sociable like the parser and interpreter tests (D15): a
+// The resolver tests are sociable like the parser and interpreter tests (ADR-009): a
 // source string goes through the real scanner and parser, then Resolve runs on
 // the tree. Nothing is faked.
 
@@ -33,7 +33,7 @@ func parseProgram(t *testing.T, source string) []ast.Stmt {
 // resolveDepths resolves source and returns the table in a form a test can write
 // down: each recorded variable use as "line:column" of its name, mapped to its
 // depth. The table itself is keyed by node pointers, which a test cannot write
-// out (D50). A use that is not in the result refers to a global.
+// out (ADR-029). A use that is not in the result refers to a global.
 func resolveDepths(t *testing.T, source string) map[string]int {
 	t.Helper()
 	locals, err := resolver.Resolve(parseProgram(t, source))
@@ -212,7 +212,7 @@ func TestResolveReadOfLocalInItsOwnInitializer(t *testing.T) {
 // Exercise 11.7. Two declarations of one name in the same local scope are almost
 // always a typo, so they are an error, reported at the second name. The scope
 // includes a function's parameters and body together. Globals are exempt: the
-// book allows redeclaring them, so a script can be pasted in twice (D30).
+// book allows redeclaring them, so a script can be pasted in twice (ADR-016).
 func TestResolveDuplicateNameInOneScope(t *testing.T) {
 	const message = "Already a variable with this name in this scope."
 	assertErrors(t, []errorCase{
@@ -252,7 +252,7 @@ func TestResolveReturnOutsideAFunction(t *testing.T) {
 	})
 }
 
-// Found by FuzzInterpret on "{var a=a=0;}" (D53). Assigning to a local inside its
+// Found by FuzzInterpret on "{var a=a=0;}" (ADR-031). Assigning to a local inside its
 // own initializer is the same mistake as reading it: the variable does not exist
 // yet, so at run time the assignment would have nothing to change. The book's
 // resolver misses it and its interpreter quietly creates the variable; here it is
@@ -352,7 +352,7 @@ func TestResolvePanicsOnUnknownNode(t *testing.T) {
 // Exercise 11.15. Resolve must never panic on any program the parser accepts, and
 // its only possible error is a *resolver.Error. Unlike FuzzInterpret, programs
 // with loops and functions are included: the resolver reads the tree once and
-// never runs it, so it always terminates (D36 does not apply). The seeds cover
+// never runs it, so it always terminates (ADR-022 does not apply). The seeds cover
 // every node kind, nesting, shadowing, each of the errors, and classes with
 // methods, this, initializers and properties.
 func FuzzResolve(f *testing.F) {
@@ -504,7 +504,7 @@ func TestResolveSuperclassDepth(t *testing.T) {
 // nicety: in a block the resolver has already declared the class name, so it
 // would record depth 0 for the superclass, but at run time that name is not
 // defined yet when the superclass is evaluated, and the lookup by depth would
-// fail. Rejecting it here keeps that from ever reaching the interpreter (D72).
+// fail. Rejecting it here keeps that from ever reaching the interpreter (ADR-038).
 func TestResolveSuperclassErrors(t *testing.T) {
 	const itself = "A class can't inherit from itself."
 	assertErrors(t, []errorCase{

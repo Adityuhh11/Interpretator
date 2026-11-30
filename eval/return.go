@@ -1,6 +1,6 @@
 package eval
 
-// returnSignal is how "return" leaves the statements it is nested in (D39). It is
+// returnSignal is how "return" leaves the statements it is nested in (ADR-024). It is
 // not a failure of the program, but it travels the same way errors do: every
 // execute method already returns its error to the caller at once, so a return
 // statement that returns a *returnSignal unwinds through ifs, loops and blocks
@@ -20,7 +20,7 @@ type returnSignal struct {
 }
 
 // Error is only seen when a return reaches Interpret without a function around
-// it. The resolver rejects that before the program runs (D51), so this text
+// it. The resolver rejects that before the program runs (ADR-030), so this text
 // means the resolver was skipped.
 func (s *returnSignal) Error() string {
 	return "return outside a function: the resolver should have rejected it"

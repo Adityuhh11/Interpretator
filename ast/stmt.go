@@ -3,7 +3,7 @@ package ast
 import "github.com/Adityuhh11/Interpretator/token"
 
 // Stmt is any statement node. A statement is run for its effect and has no
-// value, so it is a separate interface from Expr (D24): the compiler rejects a
+// value, so it is a separate interface from Expr (ADR-014): the compiler rejects a
 // statement where an expression is expected, and the other way round.
 //
 // The nodes carry a Stmt suffix because ast.Print is already a function and Go
@@ -76,13 +76,13 @@ type ReturnStmt struct {
 // ClassStmt is "class Name { methods }" or "class Name < Superclass { methods }".
 // Methods reuse FunctionStmt: inside a class body a method is written like a
 // function without the "fun" keyword, and it has the same name, parameters and
-// body. They are pointers, as every node is (D7), so the resolver and the
+// body. They are pointers, as every node is (ADR-004), so the resolver and the
 // interpreter can refer to the very same node.
 //
 // Superclass is nil when the source has no "<" clause. There is no root class, so
-// such a class simply has no superclass (D76). It is a *Variable and not a bare
+// such a class simply has no superclass (ADR-036). It is a *Variable and not a bare
 // token because the name is read like any variable: the resolver gives it a depth
-// when the superclass is a local, and the interpreter evaluates it (D66). It is
+// when the superclass is a local, and the interpreter evaluates it (ADR-036). It is
 // the concrete pointer type and not Expr on purpose, so a missing superclass is a
 // plain nil and cannot be a typed nil inside an interface.
 type ClassStmt struct {
@@ -116,7 +116,7 @@ func (*ReturnStmt) stmtNode()     {}
 func (*ClassStmt) stmtNode()      {}
 
 // Compile-time checks that every node is a Stmt. There is no node for "for": the
-// parser desugars it into the nodes above (D32).
+// parser desugars it into the nodes above (ADR-020).
 var (
 	_ Stmt = (*ExpressionStmt)(nil)
 	_ Stmt = (*PrintStmt)(nil)

@@ -4,7 +4,7 @@ import "fmt"
 
 // Callable is a Lox value that a call expression can run: user functions,
 // native functions and classes. It is defined here, in the package that calls values, and not
-// next to the types that implement it (D38).
+// next to the types that implement it (ADR-023).
 //
 // It embeds fmt.Stringer so the compiler rejects a callable that forgot its
 // String method: whatever a program can call, it can also print.
@@ -19,7 +19,7 @@ type Callable interface {
 }
 
 // NativeFunction is a function implemented in Go and visible to Lox programs,
-// like clock. It is always used through a pointer (D38): Lox values are
+// like clock. It is always used through a pointer (ADR-023): Lox values are
 // compared with == on any, and comparing a struct that holds a func field
 // panics at run time, while comparing pointers never does and means "the same
 // function".
