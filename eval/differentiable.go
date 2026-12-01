@@ -76,3 +76,22 @@ func differentiableMessage(err error) string {
 	}
 	return "Number overflow."
 }
+
+// valueProperty is the whole surface of a value: two read-only numbers and one method.
+func valueProperty(value *autograd.Value, name token.Token) (any, error) {
+	switch name.Lexeme {
+	case "data":
+		return value.Data(), nil
+	case "grad":
+		return value.Grad(), nil
+	case "backward":
+		return NewNativeFunction(0, func([]any) (any, error) {
+			if err := value.Backward(); err != nil {
+				return nil, &nativeFailure{message: differentiableMessage(err)}
+			}
+			return nil, nil
+		}), nil
+	default:
+		return nil, undefinedProperty(name)
+	}
+}

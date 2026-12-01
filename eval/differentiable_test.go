@@ -1,6 +1,9 @@
 package eval_test
 
-import "testing"
+import (
+	"strconv"
+	"testing"
+)
 
 func TestInterpretValue(t *testing.T) {
 	assertPrograms(t, []programCase{
@@ -94,5 +97,63 @@ func TestInterpretValueArithmetic(t *testing.T) {
 			wantError: "1:1 Runtime error at '-': Operand must be a number.",
 		},
 		{name: "given a value and a number, != is true because they are different things", source: "print value(1) != 1;", wantOutput: "true\n"},
+	})
+}
+
+func TestInterpretValueProperties(t *testing.T) {
+	overflowSetup := "var x = value(1); var t = x / " + largeNumber + "; var a = t * " + largeNumber + "; var b = a * " + largeNumber + "; b.backward"
+
+	assertPrograms(t, []programCase{
+		{name: "given a value, data is its plain number", source: "print value(2.5).data;", wantOutput: "2.5\n"},
+		{name: "given a plain number from data, it does arithmetic as a number", source: "print value(2).data + 1;", wantOutput: "3\n"},
+		{name: "given a value before backward, grad is 0", source: "print value(2).grad;", wantOutput: "0\n"},
+		{name: "given the result of an expression, data is the number it computed", source: "var x = value(3); print (x * x + 2 * x).data;", wantOutput: "15\n"},
+		{
+			name:       "given y = x * x + 2 * x at 3, backward gives x the gradient 2x + 2",
+			source:     "var x = value(3); var y = x * x + 2 * x; y.backward(); print y.data; print x.grad; print y.grad;",
+			wantOutput: "15\n8\n1\n",
+		},
+		{
+			name:       "given a value used twice, backward accumulates both shares",
+			source:     "var x = value(3); var y = x * x; y.backward(); print x.grad;",
+			wantOutput: "6\n",
+		},
+		{
+			name:       "given backward called twice, the gradients are the same as after once",
+			source:     "var x = value(3); var y = x * x; y.backward(); y.backward(); print x.grad;",
+			wantOutput: "6\n",
+		},
+		{
+			name:       "given a constant promoted from a number, backward still reaches the value",
+			source:     "var x = value(4); var y = 10 / x; y.backward(); print x.grad;",
+			wantOutput: "-0.625\n",
+		},
+		{name: "given a call to backward, it returns nil", source: "print value(1).backward();", wantOutput: "nil\n"},
+		{name: "given backward without a call, it is a native function", source: "print value(1).backward;", wantOutput: "<native fn>\n"},
+		{
+			name:       "given backward stored in a variable, it still belongs to its value",
+			source:     "var x = value(3); var y = x * x; var run = y.backward; run(); print x.grad;",
+			wantOutput: "6\n",
+		},
+		{
+			name:      "given a name a value does not have, get fails with the ordinary message",
+			source:    "value(1).size;",
+			wantError: "1:10 Runtime error at 'size': Undefined property 'size'.",
+		},
+		{
+			name:      "given an assignment to data, set fails because values have no fields",
+			source:    "value(1).data = 2;",
+			wantError: "1:10 Runtime error at 'data': Only instances have fields.",
+		},
+		{
+			name:      "given backward on a plain number, get fails because numbers have no properties",
+			source:    "var n = 3; n.backward();",
+			wantError: "1:14 Runtime error at 'backward': Only instances have properties.",
+		},
+		{
+			name:      "given a gradient beyond the float range, backward fails at the closing parenthesis",
+			source:    overflowSetup + "();",
+			wantError: "1:" + strconv.Itoa(len(overflowSetup)+2) + " Runtime error at ')': Number overflow.",
+		},
 	})
 }

@@ -69,6 +69,12 @@ func TestEndToEnd(t *testing.T) {
 		{name: "functions", wantCode: exitOK},
 		{name: "closures", wantCode: exitOK},
 		{name: "native", wantCode: exitOK},
+		{name: "autograd", wantCode: exitOK},
+		{
+			name:       "backward_on_number",
+			wantCode:   exitRuntimeError,
+			wantStderr: "3:3 Runtime error at 'backward': Only instances have properties.\n",
+		},
 		{name: "scope_fix", wantCode: exitOK},
 		{name: "classes", wantCode: exitOK},
 		{name: "bound_methods", wantCode: exitOK},

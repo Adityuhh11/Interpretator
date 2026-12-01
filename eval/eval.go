@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/Adityuhh11/Interpretator/ast"
+	"github.com/Adityuhh11/Interpretator/autograd"
 	"github.com/Adityuhh11/Interpretator/token"
 )
 
@@ -144,6 +145,9 @@ func (i *Interpreter) evaluateGet(node *ast.Get) (any, error) {
 	object, err := i.Evaluate(node.Object)
 	if err != nil {
 		return nil, err
+	}
+	if value, isValue := object.(*autograd.Value); isValue {
+		return valueProperty(value, node.Name)
 	}
 	instance, isInstance := object.(*Instance)
 	if !isInstance {

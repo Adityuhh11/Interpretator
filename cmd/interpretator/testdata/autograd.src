@@ -1,0 +1,7 @@
+// y = x * x + 2 * x, so dy/dx = 2 * x + 2, which is 8 at x = 3.
+var x = value(3);
+var y = x * x + 2 * x;
+print y;
+y.backward();
+print y.data;
+print x.grad;
