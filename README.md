@@ -111,6 +111,10 @@ Further documents:
 - [Architecture decision records](docs/decisions/)
 - [Journal](docs/journal.md): what was built, bugs found and what was learned, per session
 
+## Contributing
+
+Start with [`CONTRIBUTING.md`](CONTRIBUTING.md). The rules for code, tests and refactoring, which agents follow too, are in [`AGENTS.md`](AGENTS.md).
+
 ## Ownership
 
 Single-person project.
