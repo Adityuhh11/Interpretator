@@ -9,7 +9,77 @@ linters:
     # reviewer has to; the defaults (40 statements, complexity 30) are the limits.
     - funlen
     - gocyclo
+    # Package boundaries: dependencies point backwards along the pipeline only.
+    - depguard
   settings:
+    depguard:
+      rules:
+        token:
+          files:
+            - "**/token/*.go"
+          deny:
+            - pkg: github.com/Adityuhh11/Interpretator/scanner
+              desc: token comes before scanner in the pipeline
+            - pkg: github.com/Adityuhh11/Interpretator/ast
+              desc: token comes before ast in the pipeline
+            - pkg: github.com/Adityuhh11/Interpretator/parser
+              desc: token comes before parser in the pipeline
+            - pkg: github.com/Adityuhh11/Interpretator/resolver
+              desc: token comes before resolver in the pipeline
+            - pkg: github.com/Adityuhh11/Interpretator/eval
+              desc: token comes before eval in the pipeline
+            - pkg: github.com/Adityuhh11/Interpretator/cmd/interpretator
+              desc: token comes before interpretator in the pipeline
+        scanner:
+          files:
+            - "**/scanner/*.go"
+          deny:
+            - pkg: github.com/Adityuhh11/Interpretator/ast
+              desc: scanner comes before ast in the pipeline
+            - pkg: github.com/Adityuhh11/Interpretator/parser
+              desc: scanner comes before parser in the pipeline
+            - pkg: github.com/Adityuhh11/Interpretator/resolver
+              desc: scanner comes before resolver in the pipeline
+            - pkg: github.com/Adityuhh11/Interpretator/eval
+              desc: scanner comes before eval in the pipeline
+            - pkg: github.com/Adityuhh11/Interpretator/cmd/interpretator
+              desc: scanner comes before interpretator in the pipeline
+        ast:
+          files:
+            - "**/ast/*.go"
+          deny:
+            - pkg: github.com/Adityuhh11/Interpretator/parser
+              desc: ast comes before parser in the pipeline
+            - pkg: github.com/Adityuhh11/Interpretator/resolver
+              desc: ast comes before resolver in the pipeline
+            - pkg: github.com/Adityuhh11/Interpretator/eval
+              desc: ast comes before eval in the pipeline
+            - pkg: github.com/Adityuhh11/Interpretator/cmd/interpretator
+              desc: ast comes before interpretator in the pipeline
+        parser:
+          files:
+            - "**/parser/*.go"
+          deny:
+            - pkg: github.com/Adityuhh11/Interpretator/resolver
+              desc: parser comes before resolver in the pipeline
+            - pkg: github.com/Adityuhh11/Interpretator/eval
+              desc: parser comes before eval in the pipeline
+            - pkg: github.com/Adityuhh11/Interpretator/cmd/interpretator
+              desc: parser comes before interpretator in the pipeline
+        resolver:
+          files:
+            - "**/resolver/*.go"
+          deny:
+            - pkg: github.com/Adityuhh11/Interpretator/eval
+              desc: resolver comes before eval in the pipeline
+            - pkg: github.com/Adityuhh11/Interpretator/cmd/interpretator
+              desc: resolver comes before interpretator in the pipeline
+        eval:
+          files:
+            - "**/eval/*.go"
+          deny:
+            - pkg: github.com/Adityuhh11/Interpretator/cmd/interpretator
+              desc: eval comes before interpretator in the pipeline
     errcheck:
       # A failed write to stdout or stderr has nowhere left to be reported; the
       # exit code is the signal.

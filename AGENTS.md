@@ -18,6 +18,7 @@ Run `make test` and `make lint` before you say a change is done. CI runs the sam
 
 - **One package, one job.** Dependencies point backwards only along the pipeline:
   `token → scanner → ast → parser → resolver → eval → cmd`.
+  Package boundaries are enforced by depguard in CI.
 - **Errors:** a mistake in the user's program is an error value with line and column. A panic means a bug in the interpreter.
 - **No package-level mutable state.** Input, output and the clock are injected.
 - **Names over comments.** A comment says why, never what. Every package and every public entry point has a one-line doc comment stating its contract.
