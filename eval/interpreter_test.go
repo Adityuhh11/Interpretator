@@ -387,6 +387,8 @@ func FuzzInterpret(f *testing.F) {
 		"{var a=a=0;}", "{ var a = 1; { var b = a; print b; } print b; }", "{ var a = 1; if (a) { var a = 2; print a; } print a; }",
 		"nil.x;", "nil.x = 1;", "var a = 1; a.b;", "print clock.x;", "clock.x = 1;", "this;", "a.b = c;", "var n; n.x = n.y;",
 		"super;", "super.f();", "print super.x;", "{ super.f(); }", "if (true) super.f();",
+		"print value(1) + 2;", "print 2 * value(3) - value(1) / 4;", "value(1) / 0;", "value(1) / value(0);",
+		`value("a");`, "value();", "print value(1) < 2;", "-value(1);", "print value(1) == value(1);",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)

@@ -294,6 +294,9 @@ func (i *Interpreter) evaluateBinary(node *ast.Binary) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if result, handled, err := differentiableBinary(node.Operator, left, right); handled {
+		return result, err
+	}
 
 	switch node.Operator.Type {
 	case token.Minus:

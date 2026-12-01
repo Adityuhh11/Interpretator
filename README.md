@@ -38,6 +38,9 @@ stay plain; only these built-ins make or use values.
 | Built-in | What it does |
 |---|---|
 | `value(x)` | makes a differentiable value from the number `x`; any other argument is a runtime error at the `)`; prints as `value(3)` |
+| `+` `-` `*` `/` | work on two values, or on a value and a number (the number becomes a constant value); the result is a value. `value(1) / 0` is "Division by zero." and a result beyond the float range is "Number overflow." |
+| `==` `!=` | compare values by identity: `value(1) == value(1)` is `false` |
+| `<` `<=` `>` `>=`, unary `-` | not defined on values: "Operands must be numbers." and "Operand must be a number." |
 
 ## Set up and run
 
