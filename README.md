@@ -94,6 +94,8 @@ with the options that were considered and why one won.
 | Race detector and coverage | `go test -race -cover`; every package except `cmd` is at 100 % statement coverage | `make test` |
 | GitHub Actions | runs format, vet, lint and the tests on every push and pull request; config in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | automatic |
 
+Package boundaries are enforced by depguard in CI.
+
 ## How it was developed
 
 - One branch and pull request per chapter. Each chapter ends with a review pass that
