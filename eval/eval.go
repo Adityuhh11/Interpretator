@@ -1,6 +1,7 @@
 package eval
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -132,7 +133,11 @@ func (i *Interpreter) evaluateCall(node *ast.Call) (any, error) {
 	}
 	i.callDepth++
 	defer func() { i.callDepth-- }()
-	return function.Call(i, arguments)
+	result, err := function.Call(i, arguments)
+	if failure, isFailure := errors.AsType[*nativeFailure](err); isFailure {
+		return nil, &RuntimeError{Token: node.Paren, Message: failure.Error()}
+	}
+	return result, err
 }
 
 func (i *Interpreter) evaluateGet(node *ast.Get) (any, error) {

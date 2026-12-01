@@ -32,4 +32,14 @@ func (f *NativeFunction) String() string {
 	return "<native fn>"
 }
 
+// nativeFailure is how a native reports a mistake in the Lox program that called it.
+// A native has no token, so evaluateCall reports it at the call's closing parenthesis.
+type nativeFailure struct {
+	message string
+}
+
+func (f *nativeFailure) Error() string {
+	return f.message
+}
+
 var _ Callable = (*NativeFunction)(nil)

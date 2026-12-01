@@ -27,6 +27,18 @@ tested on its own.
 All paths are under `cmd/interpretator/`. Each `.src` file has a `.out` file next to
 it with the exact expected output, and the end-to-end test runs every pair.
 
+## Language
+
+### Differentiable values
+
+A differentiable value is a number that remembers how it was made, so the interpreter
+can tell how much a result changes when an input changes (ADR-039). Plain numbers
+stay plain; only these built-ins make or use values.
+
+| Built-in | What it does |
+|---|---|
+| `value(x)` | makes a differentiable value from the number `x`; any other argument is a runtime error at the `)`; prints as `value(3)` |
+
 ## Set up and run
 
 You need Go 1.27 or newer. For linting, golangci-lint v2.
