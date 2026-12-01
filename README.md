@@ -23,6 +23,7 @@ tested on its own.
 | Inheritance and `super` | `class BostonCream < Doughnut { cook() { super.cook(); } }` | `testdata/inheritance.src`, `testdata/super_chain.src` |
 | A native function with an injected clock | `print clock();` | `testdata/native.src` |
 | Derivatives of scalar expressions | `var y = x * x; y.backward(); print x.grad;` | `testdata/autograd.src` |
+| A neuron with gradients | `var out = tanh(w1 * x1 + w2 * x2 + b); out.backward(); print w1.grad;` | `testdata/neuron.src` |
 | Errors with line and column, all reported at once | `1:11 Error at 'A': A class can't inherit from itself.` | `testdata/*_errors.src` |
 
 All paths are under `cmd/interpretator/`. Each `.src` file has a `.out` file next to
@@ -41,6 +42,7 @@ stay plain; only these built-ins make or use values.
 | `value(x)` | makes a differentiable value from the number `x`; any other argument is a runtime error at the `)`; prints as `value(3)` |
 | `+` `-` `*` `/` | work on two values, or on a value and a number (the number becomes a constant value); the result is a value. `value(1) / 0` is "Division by zero." and a result beyond the float range is "Number overflow." |
 | `==` `!=` | compare values by identity: `value(1) == value(1)` is `false` |
+| `tanh(v)`, `relu(v)` | the hyperbolic tangent of a value, and the value if positive else 0; anything but a value is a runtime error at the `)`. At 0 the derivative of `relu` is taken to be 0 |
 | `v.data` | the plain number a value holds; read-only |
 | `v.grad` | the derivative of the value `backward()` last ran on with respect to `v`; `0` before that; read-only |
 | `v.backward()` | makes `v.grad` 1 and every other gradient in the expression that built `v` its derivative of `v`: the chain rule, a value used twice gets both shares. Calling it again gives the same answer. Returns `nil`. "Number overflow." if a gradient leaves the float range |
@@ -109,7 +111,7 @@ with the options that were considered and why one won.
 | `go vet` | suspicious constructs the compiler accepts | `go vet ./...` |
 | golangci-lint | `staticcheck`, `govet`, `unused`, `errcheck`, and `funlen` and `gocyclo` for Long Function and complex branching; config in [`.golangci.yml`](.golangci.yml) | `make lint` |
 | Unit and integration tests | every stage through its public API; table-driven, named "given … then …" | `make test` |
-| End-to-end tests | the real binary on 29 programs, compared to golden output and exit codes | `go test ./cmd/interpretator` |
+| End-to-end tests | the real binary on 30 programs, compared to golden output and exit codes | `go test ./cmd/interpretator` |
 | Fuzz tests | scanner, parser, resolver, evaluator and interpreter never panic on any input; `autograd.Backward` never panics and leaves finite gradients | `go test ./parser -fuzz FuzzParse`, `go test ./autograd -fuzz FuzzBackward` |
 | Race detector and coverage | `go test -race -cover`; every package except `cmd` is at 100 % statement coverage | `make test` |
 | GitHub Actions | runs format, vet, lint and the tests on every push and pull request; config in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | automatic |

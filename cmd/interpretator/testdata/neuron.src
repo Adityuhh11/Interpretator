@@ -1,0 +1,28 @@
+// A neuron: out = tanh(w1 * x1 + w2 * x2 + b). The inputs are chosen so that
+// the sum is exactly 0, which keeps every printed number exact.
+var x1 = value(2);
+var x2 = value(3);
+var w1 = value(3);
+var w2 = value(-2);
+var b = value(0);
+var out = tanh(w1 * x1 + w2 * x2 + b);
+out.backward();
+print out.data;
+print x1.grad;
+print x2.grad;
+print w1.grad;
+print w2.grad;
+print b.grad;
+
+// relu passes a positive input on and blocks a negative one.
+var positive = value(4);
+var kept = relu(positive * 2);
+kept.backward();
+print kept.data;
+print positive.grad;
+
+var negative = value(-4);
+var blocked = relu(negative * 2);
+blocked.backward();
+print blocked.data;
+print negative.grad;

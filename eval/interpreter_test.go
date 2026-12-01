@@ -389,6 +389,8 @@ func FuzzInterpret(f *testing.F) {
 		"super;", "super.f();", "print super.x;", "{ super.f(); }", "if (true) super.f();",
 		"print value(1) + 2;", "print 2 * value(3) - value(1) / 4;", "value(1) / 0;", "value(1) / value(0);",
 		`value("a");`, "value();", "print value(1) < 2;", "-value(1);", "print value(1) == value(1);",
+		"print tanh(value(1)); print relu(value(-1));", "tanh(1);", "relu(nil);", "tanh();",
+		"var x = value(1); var y = relu(tanh(x) * x); y.backward(); print x.grad;",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)

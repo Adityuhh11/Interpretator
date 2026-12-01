@@ -70,6 +70,7 @@ func TestEndToEnd(t *testing.T) {
 		{name: "closures", wantCode: exitOK},
 		{name: "native", wantCode: exitOK},
 		{name: "autograd", wantCode: exitOK},
+		{name: "neuron", wantCode: exitOK},
 		{
 			name:       "backward_on_number",
 			wantCode:   exitRuntimeError,

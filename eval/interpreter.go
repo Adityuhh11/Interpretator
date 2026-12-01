@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Adityuhh11/Interpretator/ast"
+	"github.com/Adityuhh11/Interpretator/autograd"
 )
 
 type Interpreter struct {
@@ -22,12 +23,14 @@ type Interpreter struct {
 const maxCallDepth = 1000
 
 // NewInterpreter returns an Interpreter that prints to stdout and defines the
-// natives clock(), which reads the time from now, and value(x), which starts a
-// differentiable number (ADR-039).
+// natives clock(), which reads the time from now, and value(x), tanh(v) and
+// relu(v) for differentiable numbers (ADR-039).
 func NewInterpreter(stdout io.Writer, now func() time.Time) *Interpreter {
 	globals := NewEnvironment()
 	globals.Define("clock", newClock(now))
 	globals.Define("value", newValueNative())
+	globals.Define("tanh", newValueFunction("tanh", autograd.Tanh))
+	globals.Define("relu", newValueFunction("relu", autograd.ReLU))
 	return &Interpreter{stdout: stdout, globals: globals, environment: globals, locals: make(map[ast.Expr]int)}
 }
 

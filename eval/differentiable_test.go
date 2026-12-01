@@ -157,3 +157,48 @@ func TestInterpretValueProperties(t *testing.T) {
 		},
 	})
 }
+
+func TestInterpretTanhAndReLU(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a value of 0, tanh is 0", source: "print tanh(value(0));", wantOutput: "value(0)\n"},
+		{name: "given a value of 1, tanh is the hyperbolic tangent", source: "print tanh(value(1)).data;", wantOutput: "0.7615941559557649\n"},
+		{name: "given a positive value, relu passes it on", source: "print relu(value(2));", wantOutput: "value(2)\n"},
+		{name: "given a negative value, relu gives 0", source: "print relu(value(-2));", wantOutput: "value(0)\n"},
+		{name: "given the names alone, they print as native functions", source: "print tanh; print relu;", wantOutput: "<native fn>\n<native fn>\n"},
+		{
+			name:       "given tanh at 0, backward gives the gradient 1",
+			source:     "var x = value(0); var y = tanh(x); y.backward(); print x.grad;",
+			wantOutput: "1\n",
+		},
+		{
+			name:       "given relu of a positive value, backward gives the gradient 1",
+			source:     "var x = value(2); var y = relu(x); y.backward(); print x.grad;",
+			wantOutput: "1\n",
+		},
+		{
+			name:       "given relu of a negative value, backward gives the gradient 0",
+			source:     "var x = value(-2); var y = relu(x); y.backward(); print x.grad;",
+			wantOutput: "0\n",
+		},
+		{
+			name:       "given tanh and relu inside arithmetic, the value flows through",
+			source:     "print relu(tanh(value(0)) - 1) + 2;",
+			wantOutput: "value(2)\n",
+		},
+		{
+			name:      "given a plain number, tanh fails at the closing parenthesis",
+			source:    "tanh(1);",
+			wantError: "1:7 Runtime error at ')': Argument to tanh() must be a value.",
+		},
+		{
+			name:      "given nil, relu fails at the closing parenthesis",
+			source:    "relu(nil);",
+			wantError: "1:9 Runtime error at ')': Argument to relu() must be a value.",
+		},
+		{
+			name:      "given no argument, tanh fails with the arity check",
+			source:    "tanh();",
+			wantError: "1:6 Runtime error at ')': Expected 1 arguments but got 0.",
+		},
+	})
+}

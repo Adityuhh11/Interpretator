@@ -95,3 +95,13 @@ func valueProperty(value *autograd.Value, name token.Token) (any, error) {
 		return nil, undefinedProperty(name)
 	}
 }
+
+func newValueFunction(name string, apply func(*autograd.Value) *autograd.Value) *NativeFunction {
+	return NewNativeFunction(1, func(arguments []any) (any, error) {
+		value, isValue := arguments[0].(*autograd.Value)
+		if !isValue {
+			return nil, &nativeFailure{message: "Argument to " + name + "() must be a value."}
+		}
+		return apply(value), nil
+	})
+}
