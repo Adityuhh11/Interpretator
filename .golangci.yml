@@ -30,6 +30,8 @@ linters:
               desc: token comes before eval in the pipeline
             - pkg: github.com/Adityuhh11/Interpretator/cmd/interpretator
               desc: token comes before interpretator in the pipeline
+            - pkg: github.com/Adityuhh11/Interpretator/autograd
+              desc: only eval may import autograd, not token
         scanner:
           files:
             - "**/scanner/*.go"
@@ -44,6 +46,8 @@ linters:
               desc: scanner comes before eval in the pipeline
             - pkg: github.com/Adityuhh11/Interpretator/cmd/interpretator
               desc: scanner comes before interpretator in the pipeline
+            - pkg: github.com/Adityuhh11/Interpretator/autograd
+              desc: only eval may import autograd, not scanner
         ast:
           files:
             - "**/ast/*.go"
@@ -56,6 +60,8 @@ linters:
               desc: ast comes before eval in the pipeline
             - pkg: github.com/Adityuhh11/Interpretator/cmd/interpretator
               desc: ast comes before interpretator in the pipeline
+            - pkg: github.com/Adityuhh11/Interpretator/autograd
+              desc: only eval may import autograd, not ast
         parser:
           files:
             - "**/parser/*.go"
@@ -66,6 +72,8 @@ linters:
               desc: parser comes before eval in the pipeline
             - pkg: github.com/Adityuhh11/Interpretator/cmd/interpretator
               desc: parser comes before interpretator in the pipeline
+            - pkg: github.com/Adityuhh11/Interpretator/autograd
+              desc: only eval may import autograd, not parser
         resolver:
           files:
             - "**/resolver/*.go"
@@ -74,12 +82,38 @@ linters:
               desc: resolver comes before eval in the pipeline
             - pkg: github.com/Adityuhh11/Interpretator/cmd/interpretator
               desc: resolver comes before interpretator in the pipeline
+            - pkg: github.com/Adityuhh11/Interpretator/autograd
+              desc: only eval may import autograd, not resolver
         eval:
           files:
             - "**/eval/*.go"
           deny:
             - pkg: github.com/Adityuhh11/Interpretator/cmd/interpretator
               desc: eval comes before interpretator in the pipeline
+        autograd:
+          files:
+            - "**/autograd/*.go"
+          deny:
+            - pkg: github.com/Adityuhh11/Interpretator/token
+              desc: autograd is a leaf and imports nothing from the interpreter
+            - pkg: github.com/Adityuhh11/Interpretator/scanner
+              desc: autograd is a leaf and imports nothing from the interpreter
+            - pkg: github.com/Adityuhh11/Interpretator/ast
+              desc: autograd is a leaf and imports nothing from the interpreter
+            - pkg: github.com/Adityuhh11/Interpretator/parser
+              desc: autograd is a leaf and imports nothing from the interpreter
+            - pkg: github.com/Adityuhh11/Interpretator/resolver
+              desc: autograd is a leaf and imports nothing from the interpreter
+            - pkg: github.com/Adityuhh11/Interpretator/eval
+              desc: autograd is a leaf and imports nothing from the interpreter
+            - pkg: github.com/Adityuhh11/Interpretator/cmd/interpretator
+              desc: autograd is a leaf and imports nothing from the interpreter
+        cmd:
+          files:
+            - "**/cmd/interpretator/*.go"
+          deny:
+            - pkg: github.com/Adityuhh11/Interpretator/autograd
+              desc: only eval may import autograd, not interpretator
     errcheck:
       # A failed write to stdout or stderr has nowhere left to be reported; the
       # exit code is the signal.
