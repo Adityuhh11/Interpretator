@@ -71,7 +71,8 @@ source ──scanner.Scan──▶ tokens ──parser.Parse──▶ syntax tre
 | `ast` | syntax tree nodes, pure data; a printer for tests | `token` |
 | `parser` | tokens → syntax tree, recursive descent with error recovery | `token`, `ast` |
 | `resolver` | works out, for every variable use, how many scopes up it is declared | `token`, `ast` |
-| `eval` | runs the tree: environments, functions, classes, instances | `token`, `ast` |
+| `eval` | runs the tree: environments, functions, classes, instances | `token`, `ast`, `autograd` |
+| `autograd` | scalar automatic differentiation ([ADR-039](docs/decisions/ADR-039-differentiable-scalar-values.md)); a leaf beside the pipeline | — |
 | `cmd/interpretator` | wires the stages to files, stdin, stdout and exit codes | all of the above |
 
 The syntax tree knows nothing about running: `parser`, `resolver` and `eval` all
@@ -90,11 +91,11 @@ with the options that were considered and why one won.
 | golangci-lint | `staticcheck`, `govet`, `unused`, `errcheck`, and `funlen` and `gocyclo` for Long Function and complex branching; config in [`.golangci.yml`](.golangci.yml) | `make lint` |
 | Unit and integration tests | every stage through its public API; table-driven, named "given … then …" | `make test` |
 | End-to-end tests | the real binary on 27 programs, compared to golden output and exit codes | `go test ./cmd/interpretator` |
-| Fuzz tests | scanner, parser, resolver, evaluator and interpreter never panic on any input | `go test ./parser -fuzz FuzzParse` |
+| Fuzz tests | scanner, parser, resolver, evaluator and interpreter never panic on any input; `autograd.Backward` never panics and leaves finite gradients | `go test ./parser -fuzz FuzzParse`, `go test ./autograd -fuzz FuzzBackward` |
 | Race detector and coverage | `go test -race -cover`; every package except `cmd` is at 100 % statement coverage | `make test` |
 | GitHub Actions | runs format, vet, lint and the tests on every push and pull request; config in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | automatic |
 
-Package boundaries are enforced by depguard in CI.
+Package boundaries are enforced by depguard in CI; `autograd` imports nothing from the interpreter and only `eval` may import it.
 
 ## How it was developed
 
