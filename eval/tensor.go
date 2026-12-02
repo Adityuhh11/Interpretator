@@ -233,3 +233,17 @@ func tensorOperationMessage(err error) string {
 		return tensorMessage(err)
 	}
 }
+
+func newTensorReduction(name string, reduce func(*autograd.Tensor) (*autograd.Tensor, error)) *NativeFunction {
+	return NewNativeFunction(1, func(arguments []any) (any, error) {
+		tensor, isTensor := arguments[0].(*autograd.Tensor)
+		if !isTensor {
+			return nil, &nativeFailure{message: "Argument to " + name + "() must be a tensor."}
+		}
+		reduced, err := reduce(tensor)
+		if err != nil {
+			return nil, &nativeFailure{message: tensorMessage(err)}
+		}
+		return reduced, nil
+	})
+}
