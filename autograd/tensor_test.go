@@ -2,7 +2,9 @@ package autograd_test
 
 import (
 	"errors"
+	"fmt"
 	"math"
+	"math/rand/v2"
 	"slices"
 	"testing"
 
@@ -482,4 +484,162 @@ func TestSumAndMeanReportOverflow(t *testing.T) {
 			}
 		})
 	}
+}
+
+// tensorBuild builds the same graph from the leaves it is given, whatever shape comes out.
+type tensorBuild func(t *testing.T, inputs []*autograd.Tensor) *autograd.Tensor
+
+// gradientCase says how to draw the shapes of the inputs for one trial, and what to build from them.
+type gradientCase struct {
+	name   string
+	shapes func(draw *rand.Rand) []autograd.Shape
+	build  tensorBuild
+}
+
+const gradientTrials = 20
+
+func mustTensor(t *testing.T) func(*autograd.Tensor, error) *autograd.Tensor {
+	return func(tensor *autograd.Tensor, err error) *autograd.Tensor {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("building the expression failed: %v", err)
+		}
+		return tensor
+	}
+}
+
+// awayFromZero draws a number in [-1.3, -0.3] or [0.3, 1.3], so relu's kink at 0 is never
+// within the finite-difference step.
+func awayFromZero(draw *rand.Rand) float64 {
+	number := 0.3 + draw.Float64()
+	if draw.IntN(2) == 0 {
+		return -number
+	}
+	return number
+}
+
+func drawData(draw *rand.Rand, count int) []float64 {
+	data := make([]float64, count)
+	for index := range data {
+		data[index] = awayFromZero(draw)
+	}
+	return data
+}
+
+func leafTensors(t *testing.T, shapes []autograd.Shape, data [][]float64) []*autograd.Tensor {
+	t.Helper()
+	inputs := make([]*autograd.Tensor, len(shapes))
+	for index, shape := range shapes {
+		inputs[index] = tensorOf(t, shape.Rows, shape.Cols, data[index]...)
+	}
+	return inputs
+}
+
+// weightedLoss reduces a result of any shape to the 1x1 number sum(result * weights). The
+// weights differ per element, so a gradient that is right in total but wrong in place (a
+// transposed matrix product, a bias summed over the wrong axis) cannot hide.
+func weightedLoss(t *testing.T, result *autograd.Tensor, weights []float64) *autograd.Tensor {
+	t.Helper()
+	weighted := mustTensor(t)(result.Mul(tensorOf(t, result.Rows(), result.Cols(), weights...)))
+	return mustTensor(t)(weighted.Sum())
+}
+
+// checkGradients compares every analytic gradient with a central finite difference of the
+// loss. The finite difference needs only forward values, so it shares no code with Backward.
+func checkGradients(t *testing.T, tests []gradientCase) {
+	t.Helper()
+	for _, tt := range tests {
+		for trial := 0; trial < gradientTrials; trial++ {
+			t.Run(fmt.Sprintf("%s, trial %d", tt.name, trial), func(t *testing.T) {
+				draw := rand.New(rand.NewPCG(uint64(trial), 2024))
+				shapes := tt.shapes(draw)
+				data := make([][]float64, len(shapes))
+				for index, shape := range shapes {
+					data[index] = drawData(draw, shape.Rows*shape.Cols)
+				}
+				resultShape := tt.build(t, leafTensors(t, shapes, data))
+				weights := drawData(draw, resultShape.Rows()*resultShape.Cols())
+
+				inputs := leafTensors(t, shapes, data)
+				if err := weightedLoss(t, tt.build(t, inputs), weights).Backward(); err != nil {
+					t.Fatalf("Backward() error: %v", err)
+				}
+
+				loss := func(point [][]float64) float64 {
+					return weightedLoss(t, tt.build(t, leafTensors(t, shapes, point)), weights).Data()[0]
+				}
+				for index := range inputs {
+					for element := range data[index] {
+						above, below := cloneData(data), cloneData(data)
+						above[index][element] += finiteDifferenceStep
+						below[index][element] -= finiteDifferenceStep
+						want := (loss(above) - loss(below)) / (2 * finiteDifferenceStep)
+						if got := inputs[index].Grad()[element]; !closeTo(got, want) {
+							t.Errorf("shapes %v: Grad() of input %d element %d = %v, finite difference says %v", shapes, index, element, got, want)
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+func cloneData(data [][]float64) [][]float64 {
+	copied := make([][]float64, len(data))
+	for index := range data {
+		copied[index] = slices.Clone(data[index])
+	}
+	return copied
+}
+
+func sameShapeTwice(draw *rand.Rand) []autograd.Shape {
+	shape := autograd.Shape{Rows: 1 + draw.IntN(5), Cols: 1 + draw.IntN(5)}
+	return []autograd.Shape{shape, shape}
+}
+
+func apply(operation string) tensorBuild {
+	return func(t *testing.T, inputs []*autograd.Tensor) *autograd.Tensor {
+		return mustTensor(t)(elementwiseOperations[operation].apply(inputs[0], inputs[1]))
+	}
+}
+
+func TestBackwardSeedsTheResultWithOne(t *testing.T) {
+	x := tensorOf(t, 1, 1, 3)
+	square := mustTensor(t)(x.Mul(x))
+
+	if err := square.Backward(); err != nil {
+		t.Fatalf("Backward() error: %v", err)
+	}
+
+	if got := square.Grad(); !slices.Equal(got, []float64{1}) {
+		t.Errorf("result Grad() = %v, want [1]", got)
+	}
+	if got := x.Grad(); !slices.Equal(got, []float64{6}) {
+		t.Errorf("x.Grad() = %v, want [6] for d(x*x)/dx at 3", got)
+	}
+}
+
+func TestBackwardOfElementwiseOperationsMatchesFiniteDifferences(t *testing.T) {
+	checkGradients(t, []gradientCase{
+		{name: "given a + b on the same shape", shapes: sameShapeTwice, build: apply("+")},
+		{name: "given a - b on the same shape", shapes: sameShapeTwice, build: apply("-")},
+		{name: "given a * b on the same shape", shapes: sameShapeTwice, build: apply("*")},
+		{
+			name:   "given a * a + a, which uses a three times",
+			shapes: sameShapeTwice,
+			build: func(t *testing.T, inputs []*autograd.Tensor) *autograd.Tensor {
+				square := mustTensor(t)(inputs[0].Mul(inputs[0]))
+				return mustTensor(t)(square.Add(inputs[0]))
+			},
+		},
+		{
+			name:   "given (a - b) * (a + b), which shares both operands",
+			shapes: sameShapeTwice,
+			build: func(t *testing.T, inputs []*autograd.Tensor) *autograd.Tensor {
+				difference := mustTensor(t)(inputs[0].Sub(inputs[1]))
+				sum := mustTensor(t)(inputs[0].Add(inputs[1]))
+				return mustTensor(t)(difference.Mul(sum))
+			},
+		},
+	})
 }
