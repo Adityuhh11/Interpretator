@@ -188,12 +188,12 @@ func TestInterpretTanhAndReLU(t *testing.T) {
 		{
 			name:      "given a plain number, tanh fails at the closing parenthesis",
 			source:    "tanh(1);",
-			wantError: "1:7 Runtime error at ')': Argument to tanh() must be a value.",
+			wantError: "1:7 Runtime error at ')': Argument to tanh() must be a value or a tensor.",
 		},
 		{
 			name:      "given nil, relu fails at the closing parenthesis",
 			source:    "relu(nil);",
-			wantError: "1:9 Runtime error at ')': Argument to relu() must be a value.",
+			wantError: "1:9 Runtime error at ')': Argument to relu() must be a value or a tensor.",
 		},
 		{
 			name:      "given no argument, tanh fails with the arity check",

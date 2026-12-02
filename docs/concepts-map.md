@@ -145,7 +145,7 @@ Each native states its precondition and reports a violation at the call: `len` n
 list, `range` a whole number in 0..1,000,000, `concat` a list, a callback the right
 number of parameters. `TestInterpretRange`, `TestInterpretMap`.
 
-## Tensors (decided in ADR-043; `autograd.Tensor` exists in Go, the Lox surface arrives in the next pull request)
+## Tensors (ADR-043; `autograd.Tensor` in Go, the Lox surface in `eval/tensor.go`)
 
 ### Define-by-run graphs
 A tensor result remembers the operation that made it, and `backward()` walks that
@@ -198,3 +198,16 @@ identity because their gradient is written by `backward()`. ADR-043.
 
 Generic code: `topologicalOrder[Node comparable]` is the one place where Go generics are
 used, because the scalar and tensor graphs need the same walk over different node types.
+
+### Where the tensor concepts live in the Lox surface (`eval/tensor.go`)
+| Concept | Code | Test that shows it |
+|---|---|---|
+| Operator overloading with a new operator | `token.At`, `factor` in the parser, `tensorBinary` in `evaluateBinary` | `TestParseFactor`, `TestInterpretMatMul` |
+| Polymorphism by dispatch on the runtime type | `tensorBinary` before `differentiableBinary`; `newValueFunction` takes a value or a tensor | `TestInterpretTensorElementwise`, `TestInterpretTensorFunctions` |
+| Dynamic typing: three kinds of number in one language | plain number, differentiable value, tensor; mixing the last two is an error | `given a tensor and a differentiable value, reports that they can't be mixed` |
+| Errors as values with a position | `nativeFailure` for natives, `RuntimeError` at the operator | every `wantError` row of `tensor_test.go` |
+| Structural against identity equality | `valuesEqual` is `==` on pointers for a tensor | `TestInterpretTensorIdentity` |
+| Immutability and functional update | `w = (w - lr * w.grad).detach();` | `tensors.src` |
+| Deterministic randomness as an argument | `randn(rows, cols, seed)`, no global generator | `TestInterpretRandn` |
+| Higher-order functions over the new type | `range(n).map(fun (i) { ... })` builds the rows given to `tensor()` | `TestInterpretTensorConstruction` |
+

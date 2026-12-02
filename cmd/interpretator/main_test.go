@@ -36,7 +36,7 @@ func TestRun(t *testing.T) {
 		{
 			name:       "given a script path, runs that file and ignores stdin",
 			args:       func(t *testing.T) []string { return []string{writeScript(t, "print (1 + 2) * 3;")} },
-			stdin:      "@",
+			stdin:      "$",
 			wantCode:   exitOK,
 			wantStdout: "9\n",
 		},
@@ -91,7 +91,7 @@ func TestRun(t *testing.T) {
 		{
 			name:       "given source with scan errors, reports them on stderr, skips parsing and exits 65",
 			args:       func(*testing.T) []string { return nil },
-			stdin:      "(@#",
+			stdin:      "($#",
 			wantCode:   exitDataError,
 			wantStderr: "1:2 Error: Unexpected character.\n1:3 Error: Unexpected character.\n",
 		},

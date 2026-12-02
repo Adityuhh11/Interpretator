@@ -457,7 +457,7 @@ func FuzzEvaluate(f *testing.F) {
 		"", "1", "1 + 2", "1 - 2", "2 * 3", "6 / 3", "1 / 0", "1 < 2", "1 <= 2",
 		"1 > 2", "1 >= 2", "1 == 1", "1 != 2", "-1", "!true", "!nil",
 		`"a" + "b"`, `"a" + 1`, `-"a"`, "((((1))))", "(1 + 2) * 3", "1 + 2 * 3 - 4 / 5",
-		"(1", "@", `"abc`, largeNumber + " * " + largeNumber,
+		"(1", "$", `"abc`, largeNumber + " * " + largeNumber,
 	}
 	for _, seed := range seeds {
 		f.Add(seed)

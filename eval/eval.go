@@ -162,6 +162,9 @@ func (i *Interpreter) evaluateGet(node *ast.Get) (any, error) {
 	if value, isValue := object.(*autograd.Value); isValue {
 		return valueProperty(value, node.Name)
 	}
+	if tensor, isTensor := object.(*autograd.Tensor); isTensor {
+		return tensorProperty(tensor, node.Name)
+	}
 	if list, isList := object.(*List); isList {
 		return i.listProperty(list, node.Name)
 	}
@@ -314,6 +317,9 @@ func (i *Interpreter) evaluateBinary(node *ast.Binary) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if result, handled, err := tensorBinary(node.Operator, left, right); handled {
+		return result, err
+	}
 	if result, handled, err := differentiableBinary(node.Operator, left, right); handled {
 		return result, err
 	}
@@ -368,6 +374,8 @@ func Stringify(value any) string {
 		return typed
 	case float64:
 		return strconv.FormatFloat(typed, 'f', -1, 64)
+	case *autograd.Tensor:
+		return stringifyTensor(typed)
 	case fmt.Stringer:
 		return typed.String()
 	default:

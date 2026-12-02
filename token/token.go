@@ -21,6 +21,7 @@ const (
 	Slash        Type = "SLASH"
 	Star         Type = "STAR"
 	Percent      Type = "PERCENT"
+	At           Type = "AT"
 
 	Bang         Type = "BANG"
 	BangEqual    Type = "BANG_EQUAL"

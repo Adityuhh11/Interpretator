@@ -29,10 +29,16 @@ func NewInterpreter(stdout io.Writer, now func() time.Time) *Interpreter {
 	globals := NewEnvironment()
 	globals.Define("clock", newClock(now))
 	globals.Define("value", newValueNative())
-	globals.Define("tanh", newValueFunction("tanh", autograd.Tanh))
-	globals.Define("relu", newValueFunction("relu", autograd.ReLU))
+	globals.Define("tanh", newValueFunction("tanh", autograd.Tanh, (*autograd.Tensor).Tanh))
+	globals.Define("relu", newValueFunction("relu", autograd.ReLU, (*autograd.Tensor).ReLU))
+	globals.Define("sum", newTensorReduction("sum", (*autograd.Tensor).Sum))
+	globals.Define("mean", newTensorReduction("mean", (*autograd.Tensor).Mean))
 	globals.Define("len", newLenNative())
 	globals.Define("range", newRangeNative())
+	globals.Define("tensor", newTensorNative())
+	globals.Define("column", newColumnNative())
+	globals.Define("linspace", newLinspaceNative())
+	globals.Define("randn", newRandnNative())
 	return &Interpreter{stdout: stdout, globals: globals, environment: globals, locals: make(map[ast.Expr]int)}
 }
 

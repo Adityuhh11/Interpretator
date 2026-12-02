@@ -96,12 +96,17 @@ func valueProperty(value *autograd.Value, name token.Token) (any, error) {
 	}
 }
 
-func newValueFunction(name string, apply func(*autograd.Value) *autograd.Value) *NativeFunction {
+// newValueFunction is a native that applies one function to a differentiable value and
+// another to a tensor (ADR-043).
+func newValueFunction(name string, applyToValue func(*autograd.Value) *autograd.Value, applyToTensor func(*autograd.Tensor) *autograd.Tensor) *NativeFunction {
 	return NewNativeFunction(1, func(arguments []any) (any, error) {
-		value, isValue := arguments[0].(*autograd.Value)
-		if !isValue {
-			return nil, &nativeFailure{message: "Argument to " + name + "() must be a value."}
+		switch typed := arguments[0].(type) {
+		case *autograd.Value:
+			return applyToValue(typed), nil
+		case *autograd.Tensor:
+			return applyToTensor(typed), nil
+		default:
+			return nil, &nativeFailure{message: "Argument to " + name + "() must be a value or a tensor."}
 		}
-		return apply(value), nil
 	})
 }

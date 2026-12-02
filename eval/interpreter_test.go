@@ -373,7 +373,7 @@ func FuzzInterpret(f *testing.F) {
 		"{ var a = 1; { print a; } }", "var a = 1; { var a = a + 1; print a; } print a;",
 		"{ var a = 1; } print a;", "{ print -nil; }", "{", "}", "{ }", "var;", "var 1;",
 		"print;", "1 = 2;", "(a) = 3;", "a = b = c = 4;", "{ { { { var a; } } } }",
-		"var a = \"x\"; var a = a + a; print a;", "print 1 +;\nprint 2;", "@",
+		"var a = \"x\"; var a = a + a; print a;", "print 1 +;\nprint 2;", "$",
 		"if (true) print 1; else print 2;", "if (nil) print 1;", "if (-nil) print 1;",
 		"if (true) if (false) print 1; else print 2;", "if (true) { var a = 1; } print a;",
 		"print \"hi\" or 2;", "print nil and 1 / 0;", "print 1 / 0 or true;", "var a; a or (a = 2);",
@@ -397,6 +397,11 @@ func FuzzInterpret(f *testing.F) {
 		"print [1, 2].filter(fun (x) { return x > 1; });", "print [1, 2].reduce(fun (a, b) { return a + b; }, 0);",
 		"[1].map(1);", "[1].map(fun (a, b) {});", "fun f(x) { return [x].map(f); } f(1);", "print [1] == [1];",
 		"print [[1]] < [2];", "[1].foo;", "print [clock, value(1), fun () {}];",
+		"print tensor([[1, 2], [3, 4]]) @ tensor([[1], [2]]);", "tensor([[1], [2, 3]]);", "print column([1, 2]) + tensor([[1, 2]]);",
+		"var w = tensor([[1, 2]]); sum(w * w).backward(); print w.grad; w = (w - w.grad).detach(); print w;",
+		"print tensor([[1]]) + value(1);", "print 1 @ 2;", "print -tensor([[1]]);", "print relu(tanh(randn(2, 2, 3)));",
+		"print linspace(0, 1, 3); print column(linspace(0, 1, 3)).toList();", "randn(1000, 1001, 1);", "tensor([[1]]).backward(1);",
+		"print tensor([[1, 2]]).get(0, 5);", "var t = tensor([[1]]); t.rows = 2;", "print [tensor([[1]])] == [tensor([[1]])];",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)

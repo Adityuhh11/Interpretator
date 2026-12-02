@@ -176,6 +176,11 @@ func TestParseFactor(t *testing.T) {
 		{name: "given a product, builds a multiplication", source: "1 * 2", want: "(* 1 2)"},
 		{name: "given a quotient, builds a division", source: "6 / 3", want: "(/ 6 3)"},
 		{name: "given a remainder, builds a remainder node", source: "5 % 3", want: "(% 5 3)"},
+		{name: "given a matrix product, builds an @ node", source: "a @ b", want: "(@ a b)"},
+		{name: "given two matrix products, groups from the left", source: "a @ b @ c", want: "(@ (@ a b) c)"},
+		{name: "given a matrix product after a product, groups from the left", source: "a * b @ c", want: "(@ (* a b) c)"},
+		{name: "given a product after a matrix product, groups from the left", source: "a @ b * c", want: "(* (@ a b) c)"},
+		{name: "given a negation then a matrix product, binds the unary tighter", source: "-a @ b", want: "(@ (- a) b)"},
 		{name: "given a remainder after a quotient, groups from the left", source: "8 / 4 % 3", want: "(% (/ 8 4) 3)"},
 		{name: "given a quotient after a remainder, groups from the left", source: "8 % 4 / 2", want: "(/ (% 8 4) 2)"},
 		{name: "given a negation then a remainder, binds the unary tighter", source: "-7 % 3", want: "(% (- 7) 3)"},
@@ -189,6 +194,7 @@ func TestParseFactor(t *testing.T) {
 func TestParseFactorErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given a missing right operand, reports expected expression at end", source: "1 *", want: "1:4 Error at end: Expect expression."},
+		{name: "given a matrix product with no right operand, reports expected expression at end", source: "a @", want: "1:4 Error at end: Expect expression."},
 		{name: "given a remainder with no right operand, reports expected expression at end", source: "1 %", want: "1:4 Error at end: Expect expression."},
 	})
 }
@@ -238,6 +244,8 @@ func TestParsePrecedence(t *testing.T) {
 	assertTrees(t, []parseCase{
 		{name: "given a quotient then a difference, divides first", source: "6 / 3 - 1", want: "(- (/ 6 3) 1)"},
 		{name: "given a difference then a quotient, divides first", source: "1 - 6 / 3", want: "(- 1 (/ 6 3))"},
+		{name: "given a sum then a matrix product, multiplies first", source: "a + b @ c", want: "(+ a (@ b c))"},
+		{name: "given a matrix product then a sum, multiplies first", source: "a @ b + c", want: "(+ (@ a b) c)"},
 		{name: "given a sum then a remainder, takes the remainder first", source: "1 + 5 % 3", want: "(+ 1 (% 5 3))"},
 		{name: "given a remainder then a difference, takes the remainder first", source: "5 % 3 - 1", want: "(- (% 5 3) 1)"},
 		{name: "given a negation then a sum, negates first", source: "-2 + 3", want: "(+ (- 2) 3)"},
@@ -428,7 +436,7 @@ func FuzzParse(f *testing.F) {
 	seeds := []string{
 		"", "1;", "1 + 2 * 3;", "-1;", "!!true;", "((1));", "(1 + 2) * 3;",
 		"(1", ")", "()", "-", "1 +", "1 ==", "1 2", "1 < 2 == 3 > 4;",
-		`"abc`, "@", "var x = 1;", "print 1;", "print;", "print 1", "print 1; 2;",
+		`"abc`, "$", "var x = 1;", "print 1;", "print;", "print 1", "print 1; 2;",
 		"a or b and c;", "a or;", "or a;", "a or b = c;",
 		"if (a) print 1; else print 2;", "if (a) if (b) print 1; else print 2;", "if (", "if (a)", "else", "if (a) var b;",
 		"while (true) print 1;", "while (a) { print 1; }", "while (", "while (a)", "while (a) var b;",
