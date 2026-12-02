@@ -362,9 +362,9 @@ used, because the scalar and tensor graphs need the same walk over different nod
 ### Subtype polymorphism and the Liskov substitution principle
 `Model` holds a list of `Layer`s and calls `forward` and `step` without knowing the kind. `Tanh`
 has no parameters and inherits `step` from `Layer` (it returns itself); `Linear` overrides it. Any
-`Layer` can stand where a `Layer` is expected, which is the program running. Nothing here shows a
-violation, and a test of it would be the golden program itself: swap `Tanh()` for a subclass that
-overrides `forward` and the model still trains.
+`Layer` can stand where a `Layer` is expected, which is the program running with the two
+subclasses it has. No test swaps in a third subclass, so substitutability is shown by use and
+not checked beyond it.
 
 ### Inheritance used for a default, composition used for structure
 `Linear < Layer` and `Tanh < Layer` inherit behaviour (`step`). `Model` does not inherit: it has layers
