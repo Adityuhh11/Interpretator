@@ -405,6 +405,22 @@ func TestScanIdentifiers(t *testing.T) {
 			},
 		},
 		{
+			name:   "given the first uppercase letter, it starts a name",
+			source: "A",
+			want: []token.Token{
+				tok(token.Identifier, "A", 1, 1),
+				tok(token.EOF, "", 1, 2),
+			},
+		},
+		{
+			name:   "given the last uppercase letter, it starts a name",
+			source: "Z",
+			want: []token.Token{
+				tok(token.Identifier, "Z", 1, 1),
+				tok(token.EOF, "", 1, 2),
+			},
+		},
+		{
 			name:   "given a keyword with a different case, it is an identifier",
 			source: "Print",
 			want: []token.Token{
