@@ -49,6 +49,7 @@ The workflow is the same in every row:
 | 2026-12-02 | Long Function found by `funlen`: `resolveExpression` reached 42 statements once list cases were added | Extract Function: `resolveVariable`, `resolveAssign` | `997c36c` → `133d189` | `TestResolveReadOfLocalInItsOwnInitializer`, `TestResolveAssignmentToLocalInItsOwnInitializer`, `TestResolveVariableDepth`; the suite is green at `ae9ec01` and lint reports 0 issues |
 | 2026-12-02 | Mysterious Name: `evaluateArguments` was about to evaluate list elements too | Rename Function: `evaluateExpressions` | `a63d8bb` → `bef8740` | private function; the call tests (`TestInterpretCall*`) and the whole `eval` suite after `9b561b0` |
 | 2026-12-02 | Duplicated Code: the "is it callable, does the arity match" check was needed by `evaluateCall` and by the list callbacks | Extract Function: `callableFor` | `c741d7f` → `4d4ca8a` | `TestInterpretCall*`, `TestInterpretFunction*`, `TestInterpretLambda*`, `TestInterpretClass*` green on both sides |
+| 2026-12-02 | Duplicated Code: `Value` and `Tensor` each had the same iterative depth-first topological sort | Extract Function: generic `topologicalOrder[Node comparable]` in `autograd/graph.go` | `257f008` | `TestBackwardHandlesALongChain`, `TestTensorBackwardHandlesALongChain` and every gradient test green on both sides |
 
 After the `funlen` refactorings the limit was made permanent: `funlen` and `gocyclo`
 run in CI on every pull request (`83407cf`, `d42be3c`), so a Long Function is caught
