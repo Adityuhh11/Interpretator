@@ -48,6 +48,9 @@ func (f *Function) bind(instance *Instance) *Function {
 }
 
 func (f *Function) String() string {
+	if f.declaration.Name.Lexeme == "" {
+		return "<fn>"
+	}
 	return "<fn " + f.declaration.Name.Lexeme + ">"
 }
 

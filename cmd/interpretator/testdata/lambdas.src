@@ -1,0 +1,39 @@
+// An anonymous function is an expression: it can be stored, passed and returned.
+var square = fun (x) { return x * x; };
+print square(7);
+print square;
+
+fun apply(f, x) { return f(x); }
+print apply(fun (n) { return n + 1; }, 41);
+
+fun compose(f, g) {
+  return fun (x) { return f(g(x)); };
+}
+print compose(fun (a) { return a + 1; }, fun (a) { return a * 2; })(5);
+
+// A lambda keeps the variables it was made in.
+fun makeCounter() {
+  var count = 0;
+  return fun () {
+    count = count + 1;
+    return count;
+  };
+}
+var counter = makeCounter();
+counter();
+print counter();
+
+// A variable declared inside the loop body is new in every iteration;
+// the loop variable itself is one variable that all lambdas share.
+var first;
+var second;
+for (var i = 0; i < 2; i = i + 1) {
+  var copy = i;
+  if (i == 0) first = fun () { return copy; };
+  else second = fun () { return copy; };
+}
+print first();
+print second();
+
+// Called where it is written.
+print fun (a, b) { return a - b; }(10, 4);

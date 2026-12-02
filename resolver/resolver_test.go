@@ -449,3 +449,27 @@ func TestResolveSuperErrors(t *testing.T) {
 		{name: "given a local subclass, is not an error", source: "{ class A {} class B < A { f() { super.f(); } } }", wantError: ""},
 	})
 }
+
+func TestResolveLambdaDepth(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{name: "given a local of the enclosing block, reaches it one scope up", source: "{ var a = 1; var f = fun () { return a; }; }", want: map[string]int{"1:38": 1}},
+		{name: "given a parameter of the lambda, finds it in the lambda's own scope", source: "{ var a = 1; var f = fun (a) { return a; }; }", want: map[string]int{"1:39": 0}},
+		{name: "given a lambda in a function, reaches the function's parameter one scope up", source: "fun f(p) { return fun (q) { return p + q; }; }", want: map[string]int{"1:36": 1, "1:40": 0}},
+		{name: "given a lambda that reads its own variable, reaches it in the enclosing block", source: "{ var f = fun (n) { return f(n); }; }", want: map[string]int{"1:28": 1, "1:30": 0}},
+		{name: "given a global read in a lambda, records no depth", source: "var a = 1; var f = fun () { return a; };", want: map[string]int{}},
+		{name: "given this in a lambda in a method, reaches the instance two scopes up", source: "class A { m() { return fun () { return this; }; } }", want: map[string]int{"1:40": 2}},
+	})
+}
+
+func TestResolveLambdaErrors(t *testing.T) {
+	assertErrors(t, []errorCase{
+		{name: "given a return with a value in a lambda, is not an error", source: "var f = fun () { return 1; };", wantError: ""},
+		{name: "given a return at top level after a lambda, reports it", source: "var f = fun () {}; return;", wantError: "1:20 Error at 'return': Can't return from top-level code."},
+		{name: "given a repeated parameter name, reports the second", source: "var f = fun (a, a) {};", wantError: "1:17 Error at 'a': Already a variable with this name in this scope."},
+		{name: "given a lambda that reads its own variable, is not an error because the read is in a nested function", source: "{ var f = fun (n) { return f(n); }; }", wantError: ""},
+		{name: "given a local read in its own initializer outside a lambda, still reports it", source: "{ var a = a + fun () {}; }", wantError: "1:11 Error at 'a': Can't read local variable in its own initializer."},
+		{name: "given this in a lambda outside a class, reports it", source: "fun f() { return fun () { return this; }; }", wantError: "1:34 Error at 'this': Can't use 'this' outside of a class."},
+		{name: "given a lambda with a return value inside an initializer, is not an error", source: "class A { init() { var f = fun () { return 1; }; } }", wantError: ""},
+		{name: "given an initializer that returns a lambda, reports the value", source: "class A { init() { return fun () { return 1; }; } }", wantError: "1:20 Error at 'return': Can't return a value from an initializer."},
+	})
+}

@@ -48,6 +48,12 @@ type Call struct {
 	Arguments []Expr
 }
 
+// Lambda is "fun (params) { body }" used as an expression. Function.Name is empty.
+type Lambda struct {
+	Keyword  token.Token
+	Function *FunctionStmt
+}
+
 type Get struct {
 	Object Expr
 	Name   token.Token
@@ -80,6 +86,7 @@ func (*Variable) exprNode() {}
 func (*Assign) exprNode()   {}
 func (*Logical) exprNode()  {}
 func (*Call) exprNode()     {}
+func (*Lambda) exprNode()   {}
 func (*Get) exprNode()      {}
 func (*Set) exprNode()      {}
 func (*This) exprNode()     {}
@@ -94,6 +101,7 @@ var (
 	_ Expr = (*Assign)(nil)
 	_ Expr = (*Logical)(nil)
 	_ Expr = (*Call)(nil)
+	_ Expr = (*Lambda)(nil)
 	_ Expr = (*Get)(nil)
 	_ Expr = (*Set)(nil)
 	_ Expr = (*This)(nil)

@@ -1028,3 +1028,41 @@ func TestParseSuperErrors(t *testing.T) {
 		{name: "given an assignment to a super method, reports invalid target at the equals sign", source: "super.f = 1;", want: "1:9 Error at '=': Invalid assignment target."},
 	})
 }
+
+func TestParseLambda(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given fun and parentheses at the start of a statement, parses an expression statement", source: "fun () {};", want: "(expr (lambda ()))"},
+		{name: "given parameters, keeps their names in source order", source: "fun (a, b) {};", want: "(expr (lambda (a b)))"},
+		{name: "given a body, keeps its statements", source: "fun (a) { print a; return a; };", want: "(expr (lambda (a) (print a) (return a)))"},
+		{name: "given a lambda as an initializer, stores it in the variable", source: "var f = fun (x) { return x; };", want: "(var f (lambda (x) (return x)))"},
+		{name: "given a lambda as an assignment value, assigns it", source: "f = fun () {};", want: "(expr (= f (lambda ())))"},
+		{name: "given a lambda as an argument, passes it with the other arguments", source: "apply(fun (x) { print x; }, 1);", want: "(expr (call apply (lambda (x) (print x)) 1))"},
+		{name: "given a lambda called at once, makes the lambda the callee", source: "fun (x) { return x; }(3);", want: "(expr (call (lambda (x) (return x)) 3))"},
+		{name: "given a lambda returned from a lambda, nests it in the body", source: "fun () { return fun () {}; };", want: "(expr (lambda () (return (lambda ()))))"},
+		{name: "given a lambda in an operand of or, parses it as an expression", source: "a or fun () {};", want: "(expr (or a (lambda ())))"},
+		{name: "given a lambda in a print statement, prints it", source: "print fun () {};", want: "(print (lambda ()))"},
+		{name: "given a named function, still declares it", source: "fun f() {}", want: "(fun f ())"},
+		{name: "given a named function then a lambda, keeps both", source: "fun f() {} var g = fun () {};", want: "(fun f ()) (var g (lambda ()))"},
+		{name: "given a lambda in a method, nests it in the method body", source: "class A { m() { return fun () {}; } }", want: "(class A (fun m () (return (lambda ()))))"},
+	})
+}
+
+func TestParseLambdaErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given a parameter list that ends the source, reports a missing parameter name at end", source: "fun (", want: "1:6 Error at end: Expect parameter name."},
+		{name: "given a number as parameter, reports it", source: "var f = fun (1) {};", want: "1:14 Error at '1': Expect parameter name."},
+		{name: "given two parameters without a comma, reports the second", source: "var f = fun (a b) {};", want: "1:16 Error at 'b': Expect ')' after parameters."},
+		{name: "given a statement instead of a body, reports the statement", source: "fun () print 1;", want: "1:8 Error at 'print': Expect '{' before function body."},
+		{name: "given an unclosed body, reports the missing brace at end", source: "var f = fun () { print 1;", want: "1:26 Error at end: Expect '}' after block."},
+		{name: "given a lambda statement without a semicolon, reports the missing semicolon at end", source: "fun () {}", want: "1:10 Error at end: Expect ';' after expression."},
+		{name: "given fun and a name inside an expression, still reports the missing expression", source: "var f = fun g() {};", want: "1:9 Error at 'fun': Expect expression."},
+		{name: "given a lambda in a position of a mistake, reports it and keeps parsing", source: "var f = fun () { print; }; print;", want: "1:23 Error at ';': Expect expression.\n1:33 Error at ';': Expect expression."},
+	})
+}
+
+func TestParseLambdaParameterLimit(t *testing.T) {
+	source := "var f = fun (" + strings.TrimSuffix(strings.Repeat("a, ", 256), ", ") + ") {};"
+	assertErrors(t, []parseCase{
+		{name: "given 256 parameters, reports the 256th", source: source, want: "1:779 Error at 'a': Can't have more than 255 parameters."},
+	})
+}

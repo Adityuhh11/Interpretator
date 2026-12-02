@@ -19,6 +19,7 @@ tested on its own.
 | Variables and nested block scope | `var a = 1; { var a = 2; print a; } print a;` | `testdata/scopes.src` |
 | Control flow | `if`, `else`, `while`, `for`, short-circuit `and`/`or` | `testdata/control_flow.src` |
 | Functions, recursion, closures | `fun makeCounter() { var i = 0; fun count() { i = i + 1; return i; } return count; }` | `testdata/closures.src`, `testdata/fibonacci.src` |
+| Anonymous functions | `var double = fun (x) { return x * 2; };` | `testdata/lambdas.src` |
 | Classes, fields, methods, `this`, `init` | `class Point { init(x) { this.x = x; } }` | `testdata/classes.src`, `testdata/bound_methods.src` |
 | Inheritance and `super` | `class BostonCream < Doughnut { cook() { super.cook(); } }` | `testdata/inheritance.src`, `testdata/super_chain.src` |
 | A native function with an injected clock | `print clock();` | `testdata/native.src` |
@@ -111,7 +112,7 @@ with the options that were considered and why one won.
 | `go vet` | suspicious constructs the compiler accepts | `go vet ./...` |
 | golangci-lint | `staticcheck`, `govet`, `unused`, `errcheck`, and `funlen` and `gocyclo` for Long Function and complex branching; config in [`.golangci.yml`](.golangci.yml) | `make lint` |
 | Unit and integration tests | every stage through its public API; table-driven, named "given … then …" | `make test` |
-| End-to-end tests | the real binary on 31 programs, compared to golden output and exit codes | `go test ./cmd/interpretator` |
+| End-to-end tests | the real binary on 32 programs, compared to golden output and exit codes | `go test ./cmd/interpretator` |
 | Fuzz tests | scanner, parser, resolver, evaluator and interpreter never panic on any input; `autograd.Backward` never panics and leaves finite gradients | `go test ./parser -fuzz FuzzParse`, `go test ./autograd -fuzz FuzzBackward` |
 | Race detector and coverage | `go test -race -cover`; every package except `cmd` is at 100 % statement coverage | `make test` |
 | GitHub Actions | runs format, vet, lint and the tests on every push and pull request; config in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | automatic |
