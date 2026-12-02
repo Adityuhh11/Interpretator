@@ -175,6 +175,10 @@ func TestParseFactor(t *testing.T) {
 	assertTrees(t, []parseCase{
 		{name: "given a product, builds a multiplication", source: "1 * 2", want: "(* 1 2)"},
 		{name: "given a quotient, builds a division", source: "6 / 3", want: "(/ 6 3)"},
+		{name: "given a remainder, builds a remainder node", source: "5 % 3", want: "(% 5 3)"},
+		{name: "given a remainder after a quotient, groups from the left", source: "8 / 4 % 3", want: "(% (/ 8 4) 3)"},
+		{name: "given a quotient after a remainder, groups from the left", source: "8 % 4 / 2", want: "(/ (% 8 4) 2)"},
+		{name: "given a negation then a remainder, binds the unary tighter", source: "-7 % 3", want: "(% (- 7) 3)"},
 		{name: "given two multiplications, groups from the left", source: "1 * 2 * 3", want: "(* (* 1 2) 3)"},
 		{name: "given two divisions, groups from the left", source: "8 / 4 / 2", want: "(/ (/ 8 4) 2)"},
 		{name: "given a negation then a product, binds the unary tighter", source: "-1 * 2", want: "(* (- 1) 2)"},
@@ -185,6 +189,7 @@ func TestParseFactor(t *testing.T) {
 func TestParseFactorErrors(t *testing.T) {
 	assertErrors(t, []parseCase{
 		{name: "given a missing right operand, reports expected expression at end", source: "1 *", want: "1:4 Error at end: Expect expression."},
+		{name: "given a remainder with no right operand, reports expected expression at end", source: "1 %", want: "1:4 Error at end: Expect expression."},
 	})
 }
 
@@ -233,6 +238,8 @@ func TestParsePrecedence(t *testing.T) {
 	assertTrees(t, []parseCase{
 		{name: "given a quotient then a difference, divides first", source: "6 / 3 - 1", want: "(- (/ 6 3) 1)"},
 		{name: "given a difference then a quotient, divides first", source: "1 - 6 / 3", want: "(- 1 (/ 6 3))"},
+		{name: "given a sum then a remainder, takes the remainder first", source: "1 + 5 % 3", want: "(+ 1 (% 5 3))"},
+		{name: "given a remainder then a difference, takes the remainder first", source: "5 % 3 - 1", want: "(- (% 5 3) 1)"},
 		{name: "given a negation then a sum, negates first", source: "-2 + 3", want: "(+ (- 2) 3)"},
 		{name: "given a bang then an equality, negates first", source: "!true == false", want: "(== (! true) false)"},
 		{name: "given sums and products around a comparison, compares last", source: "1 + 2 < 3 * 4", want: "(< (+ 1 2) (* 3 4))"},
