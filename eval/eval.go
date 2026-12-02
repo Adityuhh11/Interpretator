@@ -116,7 +116,7 @@ func (i *Interpreter) evaluateCall(node *ast.Call) (any, error) {
 		return nil, err
 	}
 
-	arguments, err := i.evaluateArguments(node.Arguments)
+	arguments, err := i.evaluateExpressions(node.Arguments)
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +186,7 @@ func (i *Interpreter) evaluateSet(node *ast.Set) (any, error) {
 	return value, nil
 }
 
-func (i *Interpreter) evaluateArguments(expressions []ast.Expr) ([]any, error) {
+func (i *Interpreter) evaluateExpressions(expressions []ast.Expr) ([]any, error) {
 	values := make([]any, 0, len(expressions))
 	for _, expression := range expressions {
 		value, err := i.Evaluate(expression)
