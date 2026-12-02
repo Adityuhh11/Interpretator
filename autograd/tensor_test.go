@@ -1140,3 +1140,40 @@ func requireDocumentedError(t *testing.T, err error) {
 		t.Fatalf("operation failed with %v, want a *ShapeError, ErrOverflow or ErrTooLarge", err)
 	}
 }
+
+func TestGradTensorIsANewLeafHoldingTheGradient(t *testing.T) {
+	x := tensorOf(t, 1, 2, 1, 2)
+	loss := mustTensor(t)(mustTensor(t)(x.Mul(x)).Sum())
+	if err := loss.Backward(); err != nil {
+		t.Fatalf("Backward() failed: %v", err)
+	}
+
+	gradient := x.GradTensor()
+
+	if gradient.Rows() != 1 || gradient.Cols() != 2 || !slices.Equal(gradient.Data(), []float64{2, 4}) {
+		t.Errorf("GradTensor() = %dx%d %v, want 1x2 [2 4]", gradient.Rows(), gradient.Cols(), gradient.Data())
+	}
+	if gradient == x {
+		t.Error("GradTensor() returned the tensor itself, want a new one")
+	}
+	if got := gradient.Grad(); !slices.Equal(got, []float64{0, 0}) {
+		t.Errorf("the gradient tensor's own Grad() = %v, want zeros: it has no history", got)
+	}
+}
+
+func TestGradTensorIsACopy(t *testing.T) {
+	x := tensorOf(t, 1, 1, 3)
+	square := mustTensor(t)(x.Mul(x))
+	if err := square.Backward(); err != nil {
+		t.Fatalf("Backward() failed: %v", err)
+	}
+	before := x.GradTensor()
+
+	if err := mustTensor(t)(x.Mul(tensorOf(t, 1, 1, 5))).Backward(); err != nil {
+		t.Fatalf("Backward() failed: %v", err)
+	}
+
+	if got := before.Data(); !slices.Equal(got, []float64{6}) {
+		t.Errorf("an earlier GradTensor() changed to %v after another Backward, want [6]", got)
+	}
+}
