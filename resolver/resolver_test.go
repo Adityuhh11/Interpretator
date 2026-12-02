@@ -481,7 +481,7 @@ func TestResolveListDepth(t *testing.T) {
 			source: "{ var a = 1; { var xs = [a, a]; print xs[a]; } }",
 			want:   map[string]int{"1:26": 1, "1:29": 1, "1:39": 0, "1:42": 1},
 		},
-		{name: "given a list of lists, resolves the variables of the inner list", source: "{ var a = 1; { print [[a]]; } }", want: map[string]int{"1:25": 1}},
+		{name: "given a list of lists, resolves the variables of the inner list", source: "{ var a = 1; { print [[a]]; } }", want: map[string]int{"1:24": 1}},
 		{name: "given a lambda inside a list, resolves its variables as in any lambda", source: "{ var a = 1; print [fun () { return a; }]; }", want: map[string]int{"1:37": 1}},
 		{name: "given globals in a list and a subscript, records no depth", source: "var a = 1; var xs = [a]; print xs[a];", want: map[string]int{}},
 	})

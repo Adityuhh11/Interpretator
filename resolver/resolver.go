@@ -138,6 +138,11 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 		r.resolveSuper(node)
 	case *ast.Get:
 		r.resolveExpression(node.Object)
+	case *ast.ListLiteral:
+		r.resolveExpressions(node.Elements)
+	case *ast.Index:
+		r.resolveExpression(node.Object)
+		r.resolveExpression(node.Index)
 	case *ast.Set:
 		r.resolveExpression(node.Value)
 		r.resolveExpression(node.Object)
