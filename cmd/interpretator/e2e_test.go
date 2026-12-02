@@ -71,6 +71,7 @@ func TestEndToEnd(t *testing.T) {
 		{name: "lambdas", wantCode: exitOK},
 		{name: "lists", wantCode: exitOK},
 		{name: "tensors", wantCode: exitOK},
+		{name: "sin_mlp", wantCode: exitOK},
 		{name: "native", wantCode: exitOK},
 		{name: "autograd", wantCode: exitOK},
 		{name: "neuron", wantCode: exitOK},
