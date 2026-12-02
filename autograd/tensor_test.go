@@ -1,6 +1,8 @@
 package autograd_test
 
 import (
+	"errors"
+	"math"
 	"slices"
 	"testing"
 
@@ -60,4 +62,46 @@ func TestTensorNumbersCannotBeChangedFromOutside(t *testing.T) {
 			t.Errorf("Data() = %v, want [1 2]", got)
 		}
 	})
+}
+
+func TestNewTensorRejectsWhatCannotBeATensor(t *testing.T) {
+	tests := []struct {
+		name string
+		rows int
+		cols int
+		data []float64
+		want error
+	}{
+		{name: "given zero rows, then the shape is invalid", rows: 0, cols: 1, data: nil, want: autograd.ErrInvalidShape},
+		{name: "given zero columns, then the shape is invalid", rows: 1, cols: 0, data: nil, want: autograd.ErrInvalidShape},
+		{name: "given a negative number of rows, then the shape is invalid", rows: -1, cols: 2, data: []float64{1, 2}, want: autograd.ErrInvalidShape},
+		{name: "given too few numbers for the shape, then the shape is invalid", rows: 2, cols: 2, data: []float64{1, 2, 3}, want: autograd.ErrInvalidShape},
+		{name: "given too many numbers for the shape, then the shape is invalid", rows: 1, cols: 2, data: []float64{1, 2, 3}, want: autograd.ErrInvalidShape},
+		{name: "given one more number than the ceiling, then it is too large", rows: autograd.MaxTensorElements + 1, cols: 1, data: make([]float64, autograd.MaxTensorElements+1), want: autograd.ErrTooLarge},
+		{name: "given a shape whose product overflows int, then it is too large and nothing is allocated", rows: 1 << 40, cols: 1 << 40, data: nil, want: autograd.ErrTooLarge},
+		{name: "given NaN, then it overflows", rows: 1, cols: 2, data: []float64{1, math.NaN()}, want: autograd.ErrOverflow},
+		{name: "given positive infinity, then it overflows", rows: 1, cols: 1, data: []float64{math.Inf(1)}, want: autograd.ErrOverflow},
+		{name: "given negative infinity, then it overflows", rows: 1, cols: 1, data: []float64{math.Inf(-1)}, want: autograd.ErrOverflow},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tensor, err := autograd.NewTensor(tt.rows, tt.cols, tt.data)
+
+			if !errors.Is(err, tt.want) {
+				t.Errorf("NewTensor() error = %v, want %v", err, tt.want)
+			}
+			if tensor != nil {
+				t.Errorf("NewTensor() = %v, want nil with the error", tensor)
+			}
+		})
+	}
+}
+
+func TestNewTensorAcceptsTheCeiling(t *testing.T) {
+	tensor, err := autograd.NewTensor(autograd.MaxTensorElements, 1, make([]float64, autograd.MaxTensorElements))
+
+	if err != nil || tensor.Rows() != autograd.MaxTensorElements {
+		t.Errorf("NewTensor(ceiling, 1) = %v, %v, want a tensor", tensor, err)
+	}
 }
