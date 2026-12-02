@@ -18,10 +18,12 @@ of chapter 10 of *Crafting Interpreters*.
 - **Syntax.** `fun (params) { body }` is an expression, at the level of a literal or a
   variable. `var double = fun (x) { return x * 2; };` and
   `apply(fun (x) { return x + 1; }, 3)` are both expressions.
-- **Statement or expression.** A statement that starts with `fun` followed by an
-  identifier is still a declaration. `fun` followed by anything else (`(`) starts an
-  expression statement, so `fun (x) { return x; }(3);` is a call of a lambda. One token
-  of look-ahead (`checkNext`) decides; no backtracking.
+- **Statement or expression.** `fun` starts a lambda exactly when the next token is
+  `(`; that is checked with one token of look-ahead (`checkNext`), no backtracking.
+  Everywhere else `fun` is still a declaration, so a statement that starts with `fun`
+  and a name declares a function, and every existing error ("Expect function name.",
+  "Expect expression." for `if (a) fun f() {}`) is unchanged. A statement that starts
+  with a lambda is an expression statement: `fun (x) { return x; }(3);` calls it.
 - **Syntax tree.** `ast.Lambda` holds the `fun` keyword and a `*ast.FunctionStmt` whose
   name is empty. The parser, the resolver and the evaluator already know how to read a
   function declaration, so a lambda reuses all of it: parameters, body, arity, the
@@ -38,11 +40,6 @@ of chapter 10 of *Crafting Interpreters*.
   defining a name.
 - **Printing.** `print fun () {};` prints `<fn>`; a named function still prints
   `<fn name>`. The tree printer shows `(lambda (a b) body...)`.
-- **One existing message changes.** `if (a) fun f() {}` used to fail with "Expect
-  expression." at `fun`, because `fun` could not start an expression. It now fails with
-  "Expect '(' after 'fun'." at `f`, which tells the programmer what is missing. The
-  test that pinned the old text now pins the new one; the case it stands for (a
-  declaration is not allowed where only a statement is) is still rejected.
 
 ## Alternatives considered
 
@@ -59,6 +56,9 @@ of chapter 10 of *Crafting Interpreters*.
 - **Let the statement parser try a declaration, and on failure an expression:**
   backtracking turns two clear error messages into one vague one. One token of
   look-ahead is enough.
+- **Treat `fun` followed by an identifier as the declaration and everything else as a
+  lambda:** `fun` and `fun 1() {}` would then become "Expect '(' after 'fun'.", changing
+  tests that pin "Expect function name.". Testing for `(` instead leaves them alone.
 
 ## Consequences
 
@@ -79,4 +79,4 @@ implementation does to add syntax: scanning needs nothing (the keyword exists), 
 parser needs one production and one token of look-ahead, the resolver one case, the
 evaluator one case.
 SE_08 — reuse by wrapping instead of a second implementation (Beck's rule 3).
-SE_10 — a message change is a visible, argued change to a test, not a silent one.
+SE_10 — the look-ahead rule was chosen so that no existing test had to change.
