@@ -724,3 +724,79 @@ func TestBackwardThroughBroadcastingMatchesFiniteDifferences(t *testing.T) {
 
 	checkGradients(t, cases)
 }
+
+func product(draw *rand.Rand) []autograd.Shape {
+	rows, inner, columns := 1+draw.IntN(6), 1+draw.IntN(6), 1+draw.IntN(6)
+	return []autograd.Shape{{Rows: rows, Cols: inner}, {Rows: inner, Cols: columns}}
+}
+
+func rowTimesColumn(draw *rand.Rand) []autograd.Shape {
+	inner := 1 + draw.IntN(6)
+	return []autograd.Shape{{Rows: 1, Cols: inner}, {Rows: inner, Cols: 1}}
+}
+
+func columnTimesRow(draw *rand.Rand) []autograd.Shape {
+	return []autograd.Shape{{Rows: 1 + draw.IntN(6), Cols: 1}, {Rows: 1, Cols: 1 + draw.IntN(6)}}
+}
+
+func chainOfThree(draw *rand.Rand) []autograd.Shape {
+	a, b, c, d := 1+draw.IntN(5), 1+draw.IntN(5), 1+draw.IntN(5), 1+draw.IntN(5)
+	return []autograd.Shape{{Rows: a, Cols: b}, {Rows: b, Cols: c}, {Rows: c, Cols: d}}
+}
+
+func denseLayer(draw *rand.Rand) []autograd.Shape {
+	batch, in, out := 1+draw.IntN(6), 1+draw.IntN(6), 1+draw.IntN(6)
+	return []autograd.Shape{{Rows: batch, Cols: in}, {Rows: in, Cols: out}, {Rows: 1, Cols: out}}
+}
+
+func TestBackwardThroughMatMulMatchesFiniteDifferences(t *testing.T) {
+	checkGradients(t, []gradientCase{
+		{
+			name:   "given an mxk times a kxn of random sizes, which are rarely square",
+			shapes: product,
+			build: func(t *testing.T, inputs []*autograd.Tensor) *autograd.Tensor {
+				return mustTensor(t)(inputs[0].MatMul(inputs[1]))
+			},
+		},
+		{
+			name:   "given a row times a column, whose result is a 1x1 dot product",
+			shapes: rowTimesColumn,
+			build: func(t *testing.T, inputs []*autograd.Tensor) *autograd.Tensor {
+				return mustTensor(t)(inputs[0].MatMul(inputs[1]))
+			},
+		},
+		{
+			name:   "given a column times a row, whose result is an outer product",
+			shapes: columnTimesRow,
+			build: func(t *testing.T, inputs []*autograd.Tensor) *autograd.Tensor {
+				return mustTensor(t)(inputs[0].MatMul(inputs[1]))
+			},
+		},
+		{
+			name:   "given a @ b @ c, which is read left to right",
+			shapes: chainOfThree,
+			build: func(t *testing.T, inputs []*autograd.Tensor) *autograd.Tensor {
+				ab := mustTensor(t)(inputs[0].MatMul(inputs[1]))
+				return mustTensor(t)(ab.MatMul(inputs[2]))
+			},
+		},
+		{
+			name: "given a @ a for a square matrix, which uses the operand on both sides",
+			shapes: func(draw *rand.Rand) []autograd.Shape {
+				size := 1 + draw.IntN(5)
+				return []autograd.Shape{{Rows: size, Cols: size}}
+			},
+			build: func(t *testing.T, inputs []*autograd.Tensor) *autograd.Tensor {
+				return mustTensor(t)(inputs[0].MatMul(inputs[0]))
+			},
+		},
+		{
+			name:   "given x @ w + b, a dense layer with a bias row",
+			shapes: denseLayer,
+			build: func(t *testing.T, inputs []*autograd.Tensor) *autograd.Tensor {
+				product := mustTensor(t)(inputs[0].MatMul(inputs[1]))
+				return mustTensor(t)(product.Add(inputs[2]))
+			},
+		},
+	})
+}
