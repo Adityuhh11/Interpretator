@@ -54,3 +54,38 @@ Go's collector frees it; the interpreter does no manual memory management. ADR-0
 ### Testing numeric code against an oracle
 Every analytic gradient is also checked against central finite differences
 (`autograd/value_test.go`), instead of against hand-computed numbers. ADR-039, SE_10.
+
+## Anonymous functions
+
+### Anonymous functions (lambdas) and first-class functions
+`fun (x) { return x * 2; }` is an expression (`ast.Lambda`), so a function can be written
+where it is used: stored in a variable, passed as an argument, returned from another
+function, called at once. It evaluates to the same `Function` a named declaration makes,
+printed as `<fn>`. ADR-041; `eval/lambda_test.go`; `testdata/lambdas.src`.
+
+### Closures: variables, not values
+A lambda keeps the environment it was made in (`newFunction(node.Function, i.environment,
+false)` in `eval/eval.go`), so a counter made by a function keeps counting after that
+function returned, and two counters from two calls have separate variables. A variable
+declared inside a loop body is new in every iteration; the loop variable itself is one
+variable that every lambda in the loop shares. `TestInterpretLambdaClosures`.
+
+### Language implementation: what one new syntax costs
+Scanning needed nothing (`fun` was already a keyword). The parser got one production
+(`lambda` in `primary`) and one token of look-ahead (`checkNext`) so that `fun (` means a
+lambda and `fun name` still means a declaration without backtracking. The resolver got one
+case that reuses `resolveFunction`, so a lambda has the same error rules as a named
+function (return at top level, duplicate parameter, `this` outside a class). The evaluator
+got one case. ADR-041; `TestParseLambda*`, `TestResolveLambda*`.
+
+### Semantic analysis: static scope for a function with no name
+The resolver computes, for every variable read inside a lambda, how many scopes up it is
+declared (`TestResolveLambdaDepth`). A lambda adds one scope for its parameters and
+declares no name in the scope around it, so it can recurse only through a variable that
+holds it.
+
+### Type system: functions are dynamically typed values
+A lambda has no declared parameter or result types; a call with the wrong number of
+arguments is a run-time error at the closing parenthesis ("Expected 1 arguments but got
+0."). There is no type inference: Lox never infers a type, because it never has one to
+check before running.
