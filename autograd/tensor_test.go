@@ -1050,3 +1050,93 @@ func TestRandnPinsItsFirstNumbersForASeed(t *testing.T) {
 		}
 	}
 }
+
+// FuzzTensorBackward reads a byte string as a program that builds a graph from three
+// small leaves: each triple of bytes is an operation and the two earlier tensors it uses.
+// Whatever it builds, no operation panics, an operation fails only with a documented
+// error, and Backward returns ErrOverflow or leaves every gradient finite.
+func FuzzTensorBackward(f *testing.F) {
+	f.Add(1.0, 0.5, []byte{0, 0, 1, 2, 3, 0, 5, 4, 4})
+	f.Add(1e200, 1e200, []byte{2, 0, 1, 2, 3, 3, 6, 4, 4})
+	f.Add(0.5, -0.25, []byte{3, 0, 1, 4, 3, 3, 7, 4, 4, 6, 5, 5})
+	f.Add(1e-200, 1e200, []byte{2, 0, 1, 2, 3, 2})
+	f.Add(2.0, 3.0, []byte{})
+
+	f.Fuzz(func(t *testing.T, first, second float64, program []byte) {
+		if math.IsNaN(first) || math.IsInf(first, 0) || math.IsNaN(second) || math.IsInf(second, 0) {
+			t.Skip("autograd.NewTensor takes finite numbers; eval guarantees that")
+		}
+		nodes := []*autograd.Tensor{
+			fuzzLeaf(t, 2, 3, first, second), fuzzLeaf(t, 3, 2, second, first), fuzzLeaf(t, 1, 3, first, first),
+		}
+		for step := 0; step+2 < len(program); step += 3 {
+			left := nodes[int(program[step+1])%len(nodes)]
+			right := nodes[int(program[step+2])%len(nodes)]
+			next, err := fuzzOperation(program[step]%8, left, right)
+			if err != nil {
+				requireDocumentedError(t, err)
+				continue
+			}
+			nodes = append(nodes, next)
+		}
+
+		loss, err := nodes[len(nodes)-1].Sum()
+		if err != nil {
+			requireDocumentedError(t, err)
+			return
+		}
+		if err := loss.Backward(); err != nil {
+			if !errors.Is(err, autograd.ErrOverflow) {
+				t.Fatalf("Backward() = %v, want nil or ErrOverflow", err)
+			}
+			return
+		}
+		for index, node := range nodes {
+			if slices.ContainsFunc(node.Grad(), func(number float64) bool { return math.IsNaN(number) || math.IsInf(number, 0) }) {
+				t.Fatalf("node %d has gradient %v after a successful Backward", index, node.Grad())
+			}
+		}
+	})
+}
+
+func fuzzLeaf(t *testing.T, rows, cols int, base, step float64) *autograd.Tensor {
+	t.Helper()
+	data := make([]float64, rows*cols)
+	for index := range data {
+		data[index] = base + float64(index)*step
+	}
+	tensor, err := autograd.NewTensor(rows, cols, data)
+	if err != nil {
+		t.Skip("the leaf numbers overflowed")
+	}
+	return tensor
+}
+
+func fuzzOperation(operation byte, left, right *autograd.Tensor) (*autograd.Tensor, error) {
+	switch operation {
+	case 0:
+		return left.Add(right)
+	case 1:
+		return left.Sub(right)
+	case 2:
+		return left.Mul(right)
+	case 3:
+		return left.MatMul(right)
+	case 4:
+		return left.Tanh(), nil
+	case 5:
+		return left.ReLU(), nil
+	case 6:
+		return left.Sum()
+	default:
+		return left.Mean()
+	}
+}
+
+func requireDocumentedError(t *testing.T, err error) {
+	t.Helper()
+	var shapeError *autograd.ShapeError
+	if !errors.As(err, &shapeError) && !errors.Is(err, autograd.ErrOverflow) && !errors.Is(err, autograd.ErrTooLarge) {
+		t.Fatalf("operation failed with %v, want a *ShapeError, ErrOverflow or ErrTooLarge", err)
+	}
+}
