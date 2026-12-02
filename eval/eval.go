@@ -114,6 +114,19 @@ func (i *Interpreter) evaluateLogical(node *ast.Logical) (any, error) {
 	return i.Evaluate(node.Right)
 }
 
+// callableFor returns value as something that can be called with argumentCount
+// arguments, or the message that says why it cannot.
+func callableFor(value any, argumentCount int) (Callable, string) {
+	function, isCallable := value.(Callable)
+	if !isCallable {
+		return nil, "Can only call functions and classes."
+	}
+	if argumentCount != function.Arity() {
+		return nil, fmt.Sprintf("Expected %d arguments but got %d.", function.Arity(), argumentCount)
+	}
+	return function, ""
+}
+
 func (i *Interpreter) evaluateCall(node *ast.Call) (any, error) {
 	callee, err := i.Evaluate(node.Callee)
 	if err != nil {
@@ -125,15 +138,9 @@ func (i *Interpreter) evaluateCall(node *ast.Call) (any, error) {
 		return nil, err
 	}
 
-	function, isCallable := callee.(Callable)
-	if !isCallable {
-		return nil, &RuntimeError{Token: node.Paren, Message: "Can only call functions and classes."}
-	}
-	if len(arguments) != function.Arity() {
-		return nil, &RuntimeError{
-			Token:   node.Paren,
-			Message: fmt.Sprintf("Expected %d arguments but got %d.", function.Arity(), len(arguments)),
-		}
+	function, problem := callableFor(callee, len(arguments))
+	if problem != "" {
+		return nil, &RuntimeError{Token: node.Paren, Message: problem}
 	}
 	if i.callDepth >= maxCallDepth {
 		return nil, &RuntimeError{Token: node.Paren, Message: "Stack overflow."}
