@@ -1,0 +1,69 @@
+package eval_test
+
+import "testing"
+
+func TestInterpretTensorConstruction(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given two rows of three numbers, builds a 2x3 tensor and prints its shape and numbers", source: "print tensor([[1, 2, 3], [4, 5, 6]]);", wantOutput: "tensor(2x3) [[1, 2, 3], [4, 5, 6]]\n"},
+		{name: "given one number, builds a 1x1 tensor", source: "print tensor([[7]]);", wantOutput: "tensor(1x1) [[7]]\n"},
+		{name: "given fractions and a negative, prints them as print prints numbers", source: "print tensor([[0.5, -1]]);", wantOutput: "tensor(1x2) [[0.5, -1]]\n"},
+		{name: "given a column of rows, builds an nx1 tensor", source: "print tensor([[1], [2]]);", wantOutput: "tensor(2x1) [[1], [2]]\n"},
+		{name: "given exactly 64 numbers, prints them all", source: "print tensor(range(8).map(fun (i) { return range(8).map(fun (j) { return 0; }); }));", wantOutput: "tensor(8x8) [[0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]]\n"},
+		{name: "given 65 numbers, prints only the shape", source: "print tensor(range(13).map(fun (i) { return range(5).map(fun (j) { return 0; }); }));", wantOutput: "tensor(13x5)\n"},
+		{name: "given a tensor in a list, prints it with the list's rules", source: "print [tensor([[1]])];", wantOutput: "[tensor(1x1) [[1]]]\n"},
+		{name: "given a number instead of a list, reports the expected argument", source: "print tensor(1);", wantError: "1:15 Runtime error at ')': Argument to tensor() must be a list of lists of numbers."},
+		{name: "given a list of numbers instead of rows, reports the expected argument", source: "print tensor([1, 2]);", wantError: "1:20 Runtime error at ')': Argument to tensor() must be a list of lists of numbers."},
+		{name: "given a row holding a string, reports the expected argument", source: "print tensor([[1, \"a\"]]);", wantError: "1:24 Runtime error at ')': Argument to tensor() must be a list of lists of numbers."},
+		{name: "given rows of different lengths, reports that they must match", source: "print tensor([[1], [2, 3]]);", wantError: "1:27 Runtime error at ')': Rows of a tensor must all have the same length."},
+		{name: "given an empty list of rows, reports that a tensor needs a row and a column", source: "print tensor([]);", wantError: "1:16 Runtime error at ')': A tensor needs at least one row and one column."},
+		{name: "given one empty row, reports the same", source: "print tensor([[]]);", wantError: "1:18 Runtime error at ')': A tensor needs at least one row and one column."},
+		{name: "given more than a million numbers, reports the ceiling", source: "print tensor(range(1000).map(fun (i) { return range(1001); }));", wantError: "1:62 Runtime error at ')': A tensor can hold at most 1000000 numbers."},
+		{name: "given no argument, reports the arity", source: "print tensor();", wantError: "1:14 Runtime error at ')': Expected 1 arguments but got 0."},
+	})
+}
+
+func TestInterpretColumn(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given three numbers, builds a 3x1 tensor", source: "print column([1, 2, 3]);", wantOutput: "tensor(3x1) [[1], [2], [3]]\n"},
+		{name: "given one number, builds a 1x1 tensor", source: "print column([5]);", wantOutput: "tensor(1x1) [[5]]\n"},
+		{name: "given a number instead of a list, reports the expected argument", source: "print column(1);", wantError: "1:15 Runtime error at ')': Argument to column() must be a list of numbers."},
+		{name: "given a list holding a string, reports the expected argument", source: "print column([1, \"a\"]);", wantError: "1:22 Runtime error at ')': Argument to column() must be a list of numbers."},
+		{name: "given a list of lists, reports the expected argument", source: "print column([[1]]);", wantError: "1:19 Runtime error at ')': Argument to column() must be a list of numbers."},
+		{name: "given an empty list, reports that a tensor needs a row and a column", source: "print column([]);", wantError: "1:16 Runtime error at ')': A tensor needs at least one row and one column."},
+		{name: "given no argument, reports the arity", source: "print column();", wantError: "1:14 Runtime error at ')': Expected 1 arguments but got 0."},
+	})
+}
+
+func TestInterpretTensorReading(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a 2x3 tensor, rows is 2", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t.rows;", wantOutput: "2\n"},
+		{name: "given a 2x3 tensor, cols is 3", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t.cols;", wantOutput: "3\n"},
+		{name: "given row 1 and column 2, get gives the 6", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t.get(1, 2);", wantOutput: "6\n"},
+		{name: "given row 0 and column 0, get gives the 1", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t.get(0, 0);", wantOutput: "1\n"},
+		{name: "given a whole number written with a zero fraction, get accepts it", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t.get(1.0, 0.0);", wantOutput: "4\n"},
+		{name: "given a 2x3 tensor, toList gives a list of its rows", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t.toList();", wantOutput: "[[1, 2, 3], [4, 5, 6]]\n"},
+		{name: "given a tensor, toList equals the list of rows as a value", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t.toList() == [[1, 2, 3], [4, 5, 6]];", wantOutput: "true\n"},
+		{name: "given a tensor, toList gives rows that can be indexed", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t.toList()[1][0];", wantOutput: "4\n"},
+		{name: "given a method read into a variable, calls it later", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); var get = t.get; print get(0, 1);", wantOutput: "2\n"},
+		{name: "given a method without a call, shows a native function", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t.get;", wantOutput: "<native fn>\n"},
+		{name: "given a fractional row, reports that row and column must be whole numbers", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t.get(0.5, 0);", wantError: "1:59 Runtime error at ')': Row and column must be whole numbers."},
+		{name: "given a string column, reports the same", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t.get(0, \"a\");", wantError: "1:59 Runtime error at ')': Row and column must be whole numbers."},
+		{name: "given a row past the end, reports the row and the number of rows", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t.get(2, 0);", wantError: "1:57 Runtime error at ')': Row 2 is out of range for a tensor with 2 rows."},
+		{name: "given a negative row, reports it as out of range", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t.get(-1, 0);", wantError: "1:58 Runtime error at ')': Row -1 is out of range for a tensor with 2 rows."},
+		{name: "given a column past the end, reports the column and the number of columns", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t.get(0, 3);", wantError: "1:57 Runtime error at ')': Column 3 is out of range for a tensor with 3 columns."},
+		{name: "given a negative column, reports it as out of range", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t.get(0, -1);", wantError: "1:58 Runtime error at ')': Column -1 is out of range for a tensor with 3 columns."},
+		{name: "given one argument, reports the arity", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t.get(0);", wantError: "1:54 Runtime error at ')': Expected 2 arguments but got 1."},
+		{name: "given a name a tensor does not have, reports it at the name", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t.foo;", wantError: "1:49 Runtime error at 'foo': Undefined property 'foo'."},
+		{name: "given an assignment to rows, reports that only instances have fields", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); t.rows = 1;", wantError: "1:43 Runtime error at 'rows': Only instances have fields."},
+	})
+}
+
+func TestInterpretTensorIdentity(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given the same tensor twice, == is true", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t == t;", wantOutput: "true\n"},
+		{name: "given two tensors with the same numbers, == is false because it is identity", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t == tensor([[1, 2, 3], [4, 5, 6]]);", wantOutput: "false\n"},
+		{name: "given the same tensor twice, != is false", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t != t;", wantOutput: "false\n"},
+		{name: "given a tensor and a number, == is false", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); print t == 1;", wantOutput: "false\n"},
+		{name: "given a tensor in a condition, it is truthy", source: "var t = tensor([[1, 2, 3], [4, 5, 6]]); if (t) print \"yes\";", wantOutput: "yes\n"},
+	})
+}
