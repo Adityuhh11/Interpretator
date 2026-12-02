@@ -114,10 +114,7 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 	switch node := expression.(type) {
 	case *ast.Literal:
 	case *ast.Variable:
-		if r.isBeingDeclared(node.Name) {
-			r.report(node.Name, "Can't read local variable in its own initializer.")
-		}
-		r.resolveLocal(node, node.Name)
+		r.resolveVariable(node)
 	case *ast.Grouping:
 		r.resolveExpression(node.Expression)
 	case *ast.Lambda:
@@ -131,11 +128,7 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 		r.resolveExpression(node.Left)
 		r.resolveExpression(node.Right)
 	case *ast.Assign:
-		r.resolveExpression(node.Value)
-		if r.isBeingDeclared(node.Name) {
-			r.report(node.Name, "Can't assign to local variable in its own initializer.")
-		}
-		r.resolveLocal(node, node.Name)
+		r.resolveAssign(node)
 	case *ast.Call:
 		r.resolveExpression(node.Callee)
 		r.resolveExpressions(node.Arguments)
@@ -151,6 +144,21 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 	default:
 		panic(fmt.Sprintf("resolver.resolveExpression: unknown expression %T", expression))
 	}
+}
+
+func (r *resolver) resolveVariable(node *ast.Variable) {
+	if r.isBeingDeclared(node.Name) {
+		r.report(node.Name, "Can't read local variable in its own initializer.")
+	}
+	r.resolveLocal(node, node.Name)
+}
+
+func (r *resolver) resolveAssign(node *ast.Assign) {
+	r.resolveExpression(node.Value)
+	if r.isBeingDeclared(node.Name) {
+		r.report(node.Name, "Can't assign to local variable in its own initializer.")
+	}
+	r.resolveLocal(node, node.Name)
 }
 
 func (r *resolver) resolveThis(node *ast.This) {
