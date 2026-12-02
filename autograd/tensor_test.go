@@ -873,3 +873,79 @@ func TestBackwardOfReLUAtZeroIsZero(t *testing.T) {
 		t.Errorf("Grad() = %v, want [0 0 1]: the derivative of relu at 0 is taken to be 0", got)
 	}
 }
+
+func TestTensorBackwardIsRepeatable(t *testing.T) {
+	x := tensorOf(t, 1, 1, 3)
+	square := mustTensor(t)(x.Mul(x))
+
+	for call := 1; call <= 2; call++ {
+		if err := square.Backward(); err != nil {
+			t.Fatalf("Backward() call %d failed: %v", call, err)
+		}
+		if got := x.Grad(); !slices.Equal(got, []float64{6}) {
+			t.Errorf("Grad() after call %d = %v, want [6] both times", call, got)
+		}
+	}
+}
+
+func TestTensorBackwardDoesNotAccumulateAcrossGraphs(t *testing.T) {
+	x := tensorOf(t, 1, 1, 3)
+	first := mustTensor(t)(x.Mul(x))
+	second := mustTensor(t)(x.Mul(tensorOf(t, 1, 1, 5)))
+
+	for _, result := range []*autograd.Tensor{first, second} {
+		if err := result.Backward(); err != nil {
+			t.Fatalf("Backward() failed: %v", err)
+		}
+	}
+
+	if got := x.Grad(); !slices.Equal(got, []float64{5}) {
+		t.Errorf("Grad() = %v, want [5], the gradient of the second result alone", got)
+	}
+}
+
+func TestDetachCutsTheGradient(t *testing.T) {
+	w := tensorOf(t, 1, 1, 3)
+	doubled := mustTensor(t)(w.Mul(tensorOf(t, 1, 1, 2)))
+	loss := mustTensor(t)(doubled.Detach().Mul(w))
+
+	if err := loss.Backward(); err != nil {
+		t.Fatalf("Backward() failed: %v", err)
+	}
+
+	if got := w.Grad(); !slices.Equal(got, []float64{6}) {
+		t.Errorf("Grad() = %v, want [6]: only the direct path through w counts, not the one through the detached copy", got)
+	}
+}
+
+func TestTensorBackwardHandlesALongChain(t *testing.T) {
+	const length = 200_000
+	x := tensorOf(t, 1, 1, 1)
+	chain := x
+	zero := tensorOf(t, 1, 1, 0)
+	for range length {
+		chain = mustTensor(t)(chain.Add(zero))
+	}
+
+	if err := chain.Backward(); err != nil {
+		t.Fatalf("Backward() failed: %v", err)
+	}
+
+	if got := x.Grad(); !slices.Equal(got, []float64{1}) {
+		t.Errorf("Grad() = %v, want [1]", got)
+	}
+}
+
+func TestTensorBackwardReportsAGradientThatIsNotFinite(t *testing.T) {
+	// The numbers along the way are finite (1e-200 * 1e200 is 1, then 1e200), but the
+	// product of the two local derivatives, 1e200 * 1e200, is not.
+	x := tensorOf(t, 1, 1, 1e-200)
+	first := mustTensor(t)(x.Mul(tensorOf(t, 1, 1, 1e200)))
+	second := mustTensor(t)(first.Mul(tensorOf(t, 1, 1, 1e200)))
+
+	err := second.Backward()
+
+	if !errors.Is(err, autograd.ErrOverflow) {
+		t.Errorf("Backward() error = %v, want ErrOverflow", err)
+	}
+}
