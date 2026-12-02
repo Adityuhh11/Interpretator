@@ -130,3 +130,29 @@ func TestInterpretMatMul(t *testing.T) {
 		{name: "given a product larger than the ceiling, reports it at the operator", source: "var a = tensor([[1, 2], [3, 4]]); var b = tensor([[10, 20], [30, 40]]); var row = tensor([[100, 200]]); var s = tensor([[5]]); print column(range(1000)) @ tensor([range(1001)]);", wantError: "1:154 Runtime error at '@': A tensor can hold at most 1000000 numbers."},
 	})
 }
+
+func TestInterpretTensorFunctions(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a tensor, relu keeps the positive numbers and zeroes the others", source: "var t = tensor([[1, -2], [3, 4]]); print relu(t);", wantOutput: "tensor(2x2) [[1, 0], [3, 4]]\n"},
+		{name: "given zero, relu gives zero", source: "var t = tensor([[1, -2], [3, 4]]); print relu(tensor([[0]]));", wantOutput: "tensor(1x1) [[0]]\n"},
+		{name: "given a tensor, tanh keeps the shape", source: "var t = tensor([[1, -2], [3, 4]]); print tanh(t).rows * 10 + tanh(t).cols;", wantOutput: "22\n"},
+		{name: "given zero, tanh gives zero", source: "var t = tensor([[1, -2], [3, 4]]); print tanh(tensor([[0]]));", wantOutput: "tensor(1x1) [[0]]\n"},
+		{name: "given 1, tanh is about 0.76", source: "var t = tensor([[1, -2], [3, 4]]); print tanh(t).get(0, 0) > 0.76 and tanh(t).get(0, 0) < 0.77;", wantOutput: "true\n"},
+		{name: "given -2, tanh is negative and above -1", source: "var t = tensor([[1, -2], [3, 4]]); print tanh(t).get(0, 1) > -1 and tanh(t).get(0, 1) < -0.96;", wantOutput: "true\n"},
+		{name: "given a tensor, tanh does not change it", source: "var t = tensor([[1, -2], [3, 4]]); print tanh(t) == t;", wantOutput: "false\n"},
+		{name: "given a tensor, sum gives a 1x1 tensor holding the total", source: "var t = tensor([[1, -2], [3, 4]]); print sum(t);", wantOutput: "tensor(1x1) [[6]]\n"},
+		{name: "given a tensor, mean gives a 1x1 tensor holding the average", source: "var t = tensor([[1, -2], [3, 4]]); print mean(t);", wantOutput: "tensor(1x1) [[1.5]]\n"},
+		{name: "given a single number, sum and mean give that number", source: "var t = tensor([[1, -2], [3, 4]]); print sum(tensor([[7]])).get(0, 0) + mean(tensor([[7]])).get(0, 0);", wantOutput: "14\n"},
+		{name: "given a reduction inside arithmetic, the result is a tensor", source: "var t = tensor([[1, -2], [3, 4]]); print sum(t) * 2 + 1;", wantOutput: "tensor(1x1) [[13]]\n"},
+		{name: "given a differentiable value, tanh still works as before", source: "var t = tensor([[1, -2], [3, 4]]); print tanh(value(0));", wantOutput: "value(0)\n"},
+		{name: "given a plain number, tanh reports that it needs a value or a tensor", source: "var t = tensor([[1, -2], [3, 4]]); print tanh(1);", wantError: "1:48 Runtime error at ')': Argument to tanh() must be a value or a tensor."},
+		{name: "given nil, relu reports the same", source: "var t = tensor([[1, -2], [3, 4]]); print relu(nil);", wantError: "1:50 Runtime error at ')': Argument to relu() must be a value or a tensor."},
+		{name: "given a list, tanh reports the same", source: "var t = tensor([[1, -2], [3, 4]]); print tanh([1]);", wantError: "1:50 Runtime error at ')': Argument to tanh() must be a value or a tensor."},
+		{name: "given a number, sum reports that the argument must be a tensor", source: "var t = tensor([[1, -2], [3, 4]]); print sum(1);", wantError: "1:47 Runtime error at ')': Argument to sum() must be a tensor."},
+		{name: "given a list, mean reports the same", source: "var t = tensor([[1, -2], [3, 4]]); print mean([1, 2]);", wantError: "1:53 Runtime error at ')': Argument to mean() must be a tensor."},
+		{name: "given a differentiable value, sum reports the same", source: "var t = tensor([[1, -2], [3, 4]]); print sum(value(1));", wantError: "1:54 Runtime error at ')': Argument to sum() must be a tensor."},
+		{name: "given no argument, sum reports the arity", source: "var t = tensor([[1, -2], [3, 4]]); print sum();", wantError: "1:46 Runtime error at ')': Expected 1 arguments but got 0."},
+		{name: "given a total too large for a number, sum reports an overflow", source: "var t = tensor([[1, -2], [3, 4]]); print sum(tensor([[100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, 100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000]]));", wantError: "1:678 Runtime error at ')': Number overflow."},
+		{name: "given a total too large for a number, mean reports an overflow", source: "var t = tensor([[1, -2], [3, 4]]); print mean(tensor([[100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, 100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000]]));", wantError: "1:679 Runtime error at ')': Number overflow."},
+	})
+}
