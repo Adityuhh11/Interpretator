@@ -50,6 +50,10 @@ type Tensor struct {
 	cols int
 	data []float64
 	grad []float64
+	// parents are the tensors this one was made from; propagate adds this tensor's
+	// gradient into theirs. Both are empty for a leaf.
+	parents   []*Tensor
+	propagate func()
 }
 
 // NewTensor returns a rows x cols tensor holding a copy of data in row-major order.
@@ -102,17 +106,20 @@ func (t *Tensor) shape() Shape { return Shape{Rows: t.rows, Cols: t.cols} }
 // Add returns a + b, element by element. The shapes must be the same, or one a 1x1, or
 // one a 1xc row and the other rows x c; otherwise the error is a *ShapeError.
 func (t *Tensor) Add(other *Tensor) (*Tensor, error) {
-	return t.elementwise("add", other, func(x, y float64) float64 { return x + y })
+	return t.elementwise("add", other, func(x, y float64) float64 { return x + y },
+		func(x, y float64) float64 { return 1 }, func(x, y float64) float64 { return 1 })
 }
 
 // Sub returns a - b, element by element, broadcasting as Add does.
 func (t *Tensor) Sub(other *Tensor) (*Tensor, error) {
-	return t.elementwise("subtract", other, func(x, y float64) float64 { return x - y })
+	return t.elementwise("subtract", other, func(x, y float64) float64 { return x - y },
+		func(x, y float64) float64 { return 1 }, func(x, y float64) float64 { return -1 })
 }
 
 // Mul returns a * b, element by element (not the matrix product), broadcasting as Add does.
 func (t *Tensor) Mul(other *Tensor) (*Tensor, error) {
-	return t.elementwise("multiply", other, func(x, y float64) float64 { return x * y })
+	return t.elementwise("multiply", other, func(x, y float64) float64 { return x * y },
+		func(x, y float64) float64 { return y }, func(x, y float64) float64 { return x })
 }
 
 // stride says where element (row, column) of a broadcast result sits in an operand: a
@@ -149,7 +156,9 @@ func broadcast(operation string, left, right Shape) (layout, error) {
 	return layout{}, &ShapeError{Operation: operation, Left: left, Right: right}
 }
 
-func (t *Tensor) elementwise(operation string, other *Tensor, apply func(x, y float64) float64) (*Tensor, error) {
+// elementwise applies apply to every pair of elements; localLeft and localRight are the
+// derivatives of apply with respect to each argument, used by the backward pass.
+func (t *Tensor) elementwise(operation string, other *Tensor, apply, localLeft, localRight func(x, y float64) float64) (*Tensor, error) {
 	plan, err := broadcast(operation, t.shape(), other.shape())
 	if err != nil {
 		return nil, err
@@ -163,7 +172,15 @@ func (t *Tensor) elementwise(operation string, other *Tensor, apply func(x, y fl
 	if slices.ContainsFunc(data, notFinite) {
 		return nil, ErrOverflow
 	}
-	return newLeaf(plan.shape.Rows, plan.shape.Cols, data), nil
+	result := newLeaf(plan.shape.Rows, plan.shape.Cols, data)
+	result.parents = []*Tensor{t, other}
+	result.propagate = func() {
+		for index, gradient := range result.grad {
+			t.grad[index] += localLeft(t.data[index], other.data[index]) * gradient
+			other.grad[index] += localRight(t.data[index], other.data[index]) * gradient
+		}
+	}
+	return result, nil
 }
 
 // MatMul returns the matrix product: an m x k tensor times a k x n tensor is m x n. The
@@ -229,5 +246,63 @@ func (t *Tensor) reduce(divisor float64) (*Tensor, error) {
 	if notFinite(total) {
 		return nil, ErrOverflow
 	}
-	return newLeaf(1, 1, []float64{total / divisor}), nil
+	result := newLeaf(1, 1, []float64{total / divisor})
+	result.parents = []*Tensor{t}
+	result.propagate = func() {
+		for index := range t.grad {
+			t.grad[index] += result.grad[0]
+		}
+	}
+	return result, nil
+}
+
+// Backward sets the gradient of every tensor t was made from to the derivative of t with
+// respect to it. A tensor used twice receives both shares. Gradients are reset first, so
+// calling it again gives the same answer. It returns ErrOverflow if any gradient is not
+// finite.
+func (t *Tensor) Backward() error {
+	order := t.dependencies()
+	for _, node := range order {
+		clear(node.grad)
+	}
+	t.grad[0] = 1
+	for _, node := range slices.Backward(order) {
+		if node.propagate != nil {
+			node.propagate()
+		}
+	}
+	for _, node := range order {
+		if slices.ContainsFunc(node.grad, notFinite) {
+			return ErrOverflow
+		}
+	}
+	return nil
+}
+
+// dependencies returns t and everything it is made of, each once, with every tensor after
+// the tensors it is made of (a topological order). It is iterative because a loop in a
+// Lox program can build a chain deeper than the Go stack allows.
+func (t *Tensor) dependencies() []*Tensor {
+	type visit struct {
+		node *Tensor
+		next int
+	}
+	var order []*Tensor
+	seen := map[*Tensor]bool{t: true}
+	stack := []visit{{node: t}}
+	for len(stack) > 0 {
+		top := &stack[len(stack)-1]
+		if top.next == len(top.node.parents) {
+			order = append(order, top.node)
+			stack = stack[:len(stack)-1]
+			continue
+		}
+		parent := top.node.parents[top.next]
+		top.next++
+		if !seen[parent] {
+			seen[parent] = true
+			stack = append(stack, visit{node: parent})
+		}
+	}
+	return order
 }
