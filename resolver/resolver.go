@@ -104,6 +104,12 @@ func (r *resolver) resolveStatement(statement ast.Stmt) {
 	}
 }
 
+func (r *resolver) resolveExpressions(expressions []ast.Expr) {
+	for _, expression := range expressions {
+		r.resolveExpression(expression)
+	}
+}
+
 func (r *resolver) resolveExpression(expression ast.Expr) {
 	switch node := expression.(type) {
 	case *ast.Literal:
@@ -132,9 +138,7 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 		r.resolveLocal(node, node.Name)
 	case *ast.Call:
 		r.resolveExpression(node.Callee)
-		for _, argument := range node.Arguments {
-			r.resolveExpression(argument)
-		}
+		r.resolveExpressions(node.Arguments)
 	case *ast.This:
 		r.resolveThis(node)
 	case *ast.Super:
