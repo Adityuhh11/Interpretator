@@ -106,8 +106,8 @@ training step to the next. A static graph (the early TensorFlow style) is descri
 run afterwards. ADR-043; shown by `TestInterpretTensorBackward`.
 
 ### Errors as values against panics and exceptions
-Every mistake in a user's program is an error value with line and column (`RuntimeError`,
-`ParseError`, `ShapeError`), returned up the call stack and printed by `cmd`; a panic means a
+Every mistake in a user's program is an error value with line and column (`eval.RuntimeError`,
+`parser.Error`, `autograd.ShapeError`), returned up the call stack and printed by `cmd`; a panic means a
 bug in the interpreter. This is Go's convention (an `error` result and `errors.Is`/`As`),
 where Java, Python and JavaScript throw exceptions that unwind the stack on their own. The
 price is an `if err != nil` at every call; the gain is that the path of an error is visible in
