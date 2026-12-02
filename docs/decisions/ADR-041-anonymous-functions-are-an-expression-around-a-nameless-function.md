@@ -65,7 +65,7 @@ of chapter 10 of *Crafting Interpreters*.
 - The tree has one new node and the three stages one new case each; the resolver's
   table of function kinds does not grow.
 - A named function and a lambda are the same runtime type, so `==` is identity for both
-  and a lambda can be a bound method's body in no way different from a function.
+  and both are called, passed and returned the same way.
 - Error messages for a lambda carry line and column like every other construct.
 - A statement that starts with `fun` and is not a declaration needs its `;`:
   `fun () {};` is accepted, `fun () {}` at the end of input is "Expect ';' after
