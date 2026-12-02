@@ -155,5 +155,8 @@ func (t *Tensor) elementwise(operation string, other *Tensor, apply func(x, y fl
 			data[row*plan.shape.Cols+column] = apply(t.data[plan.left.at(row, column)], other.data[plan.right.at(row, column)])
 		}
 	}
+	if slices.ContainsFunc(data, notFinite) {
+		return nil, ErrOverflow
+	}
 	return newLeaf(plan.shape.Rows, plan.shape.Cols, data), nil
 }
