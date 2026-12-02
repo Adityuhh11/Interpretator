@@ -139,3 +139,68 @@ func TestDetachGivesAFreshLeafWithTheSameNumbers(t *testing.T) {
 		t.Errorf("Detach().Grad() = %v, want four zeros", got)
 	}
 }
+
+func tensorOf(t *testing.T, rows, cols int, data ...float64) *autograd.Tensor {
+	t.Helper()
+	tensor, err := autograd.NewTensor(rows, cols, data)
+	if err != nil {
+		t.Fatalf("NewTensor(%d, %d, %v) error: %v", rows, cols, data, err)
+	}
+	return tensor
+}
+
+type elementwiseOperation struct {
+	name  string
+	apply func(a, b *autograd.Tensor) (*autograd.Tensor, error)
+}
+
+var elementwiseOperations = map[string]elementwiseOperation{
+	"+": {name: "Add", apply: (*autograd.Tensor).Add},
+	"-": {name: "Sub", apply: (*autograd.Tensor).Sub},
+	"*": {name: "Mul", apply: (*autograd.Tensor).Mul},
+}
+
+func TestElementwiseOperationsOnTheSameShape(t *testing.T) {
+	tests := []struct {
+		name      string
+		operation string
+		left      *autograd.Tensor
+		right     *autograd.Tensor
+		want      []float64
+	}{
+		{name: "given two rows, then Add adds element by element", operation: "+", left: tensorOf(t, 1, 3, 1, 2, 3), right: tensorOf(t, 1, 3, 10, 20, 30), want: []float64{11, 22, 33}},
+		{name: "given two matrices, then Sub subtracts element by element", operation: "-", left: tensorOf(t, 2, 2, 5, 6, 7, 8), right: tensorOf(t, 2, 2, 1, 2, 3, 4), want: []float64{4, 4, 4, 4}},
+		{name: "given two columns, then Mul multiplies element by element, not as a matrix product", operation: "*", left: tensorOf(t, 3, 1, 1, 2, 3), right: tensorOf(t, 3, 1, 4, 5, 6), want: []float64{4, 10, 18}},
+		{name: "given two scalars, then Add adds them", operation: "+", left: tensorOf(t, 1, 1, 2), right: tensorOf(t, 1, 1, 3), want: []float64{5}},
+		{name: "given the operands in the other order, then Sub keeps left minus right", operation: "-", left: tensorOf(t, 1, 2, 1, 1), right: tensorOf(t, 1, 2, 5, 0), want: []float64{-4, 1}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := elementwiseOperations[tt.operation].apply(tt.left, tt.right)
+
+			if err != nil {
+				t.Fatalf("%s() error: %v", elementwiseOperations[tt.operation].name, err)
+			}
+			if result.Rows() != tt.left.Rows() || result.Cols() != tt.left.Cols() {
+				t.Errorf("shape = %dx%d, want %dx%d", result.Rows(), result.Cols(), tt.left.Rows(), tt.left.Cols())
+			}
+			if got := result.Data(); !slices.Equal(got, tt.want) {
+				t.Errorf("Data() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestElementwiseOperationsLeaveTheirOperandsAlone(t *testing.T) {
+	left := tensorOf(t, 1, 2, 1, 2)
+	right := tensorOf(t, 1, 2, 3, 4)
+
+	if _, err := left.Mul(right); err != nil {
+		t.Fatalf("Mul() error: %v", err)
+	}
+
+	if !slices.Equal(left.Data(), []float64{1, 2}) || !slices.Equal(right.Data(), []float64{3, 4}) {
+		t.Errorf("operands changed to %v and %v, want [1 2] and [3 4]", left.Data(), right.Data())
+	}
+}
