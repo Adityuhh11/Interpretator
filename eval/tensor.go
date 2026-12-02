@@ -9,6 +9,10 @@ import (
 	"github.com/Adityuhh11/Interpretator/token"
 )
 
+// maxSeed is 2^53, the largest whole number a float64 holds exactly, so that every
+// seed a program can write is the seed the generator gets.
+const maxSeed = 1 << 53
+
 // maxPrintedTensorNumbers is how many numbers print shows before it shows only the shape.
 const maxPrintedTensorNumbers = 64
 
@@ -263,4 +267,56 @@ func backward(tensor *autograd.Tensor) error {
 		return &nativeFailure{message: tensorMessage(err)}
 	}
 	return nil
+}
+
+func newLinspaceNative() *NativeFunction {
+	return NewNativeFunction(3, func(arguments []any) (any, error) {
+		low, lowIsNumber := arguments[0].(float64)
+		high, highIsNumber := arguments[1].(float64)
+		if !lowIsNumber || !highIsNumber {
+			return nil, &nativeFailure{message: "The bounds of linspace() must be numbers."}
+		}
+		countNumber, isWhole := wholeNumber(arguments[2], 0, maxRangeLength)
+		if !isWhole {
+			return nil, &nativeFailure{message: fmt.Sprintf("The count of linspace() must be a whole number from 0 to %d.", maxRangeLength)}
+		}
+		count := int(countNumber)
+		elements := make([]any, count)
+		for position := range elements {
+			// low*(1-f) + high*f is exactly low at f=0 and exactly high at f=1, which
+			// low + (high-low)*f is not for bounds like 0.1 and 0.3.
+			fraction := float64(position) / float64(max(count-1, 1))
+			elements[position] = low*(1-fraction) + high*fraction
+		}
+		return newList(elements), nil
+	})
+}
+
+func newRandnNative() *NativeFunction {
+	return NewNativeFunction(3, func(arguments []any) (any, error) {
+		rows, rowsAreWhole := wholeNumber(arguments[0], 1, math.MaxFloat64)
+		columns, columnsAreWhole := wholeNumber(arguments[1], 1, math.MaxFloat64)
+		if !rowsAreWhole || !columnsAreWhole {
+			return nil, &nativeFailure{message: "The shape of randn() must be whole numbers of at least 1."}
+		}
+		seed, seedIsWhole := wholeNumber(arguments[2], 0, maxSeed)
+		if !seedIsWhole {
+			return nil, &nativeFailure{message: fmt.Sprintf("The seed of randn() must be a whole number from 0 to %d.", maxSeed)}
+		}
+		if rows > autograd.MaxTensorElements || columns > autograd.MaxTensorElements {
+			// Checked before the conversion to int, which a huge float64 would overflow.
+			return nil, &nativeFailure{message: tensorMessage(autograd.ErrTooLarge)}
+		}
+		tensor, err := autograd.Randn(int(rows), int(columns), uint64(seed))
+		if err != nil {
+			return nil, &nativeFailure{message: tensorMessage(err)}
+		}
+		return tensor, nil
+	})
+}
+
+// wholeNumber reads a Lox number that must be a whole number from lowest to highest.
+func wholeNumber(value any, lowest, highest float64) (float64, bool) {
+	number, isNumber := value.(float64)
+	return number, isNumber && number == math.Trunc(number) && number >= lowest && number <= highest
 }
