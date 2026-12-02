@@ -155,6 +155,9 @@ func (i *Interpreter) evaluateGet(node *ast.Get) (any, error) {
 	if value, isValue := object.(*autograd.Value); isValue {
 		return valueProperty(value, node.Name)
 	}
+	if list, isList := object.(*List); isList {
+		return listProperty(list, node.Name)
+	}
 	instance, isInstance := object.(*Instance)
 	if !isInstance {
 		return nil, &RuntimeError{Token: node.Name, Message: "Only instances have properties."}

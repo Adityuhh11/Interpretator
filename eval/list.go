@@ -7,7 +7,11 @@ import (
 	"strings"
 
 	"github.com/Adityuhh11/Interpretator/ast"
+	"github.com/Adityuhh11/Interpretator/token"
 )
+
+// maxRangeLength exists because range(n) allocates n elements before the program can react.
+const maxRangeLength = 1_000_000
 
 // List is an immutable Lox list: nothing writes to elements after newList returns,
 // so two names for one list can never disagree and == can compare by elements (ADR-042).
@@ -71,4 +75,51 @@ func (i *Interpreter) evaluateIndex(node *ast.Index) (any, error) {
 		}
 	}
 	return list.elements[int(position)], nil
+}
+
+func newLenNative() *NativeFunction {
+	return NewNativeFunction(1, func(arguments []any) (any, error) {
+		list, isList := arguments[0].(*List)
+		if !isList {
+			return nil, &nativeFailure{message: "Argument to len() must be a list."}
+		}
+		return float64(len(list.elements)), nil
+	})
+}
+
+func newRangeNative() *NativeFunction {
+	return NewNativeFunction(1, func(arguments []any) (any, error) {
+		count, isNumber := arguments[0].(float64)
+		if !isNumber || count < 0 || count != math.Trunc(count) {
+			return nil, &nativeFailure{message: "Argument to range() must be a non-negative integer."}
+		}
+		if count > maxRangeLength {
+			return nil, &nativeFailure{message: fmt.Sprintf("Argument to range() must be at most %d.", maxRangeLength)}
+		}
+		elements := make([]any, int(count))
+		for position := range elements {
+			elements[position] = float64(position)
+		}
+		return newList(elements), nil
+	})
+}
+
+// listProperty is the whole surface of a list. Every method gives back a new list.
+func listProperty(list *List, name token.Token) (any, error) {
+	switch name.Lexeme {
+	case "append":
+		return NewNativeFunction(1, func(arguments []any) (any, error) {
+			return newList(append(slices.Clone(list.elements), arguments[0])), nil
+		}), nil
+	case "concat":
+		return NewNativeFunction(1, func(arguments []any) (any, error) {
+			other, isList := arguments[0].(*List)
+			if !isList {
+				return nil, &nativeFailure{message: "Argument to concat() must be a list."}
+			}
+			return newList(slices.Concat(list.elements, other.elements)), nil
+		}), nil
+	default:
+		return nil, undefinedProperty(name)
+	}
 }
