@@ -643,3 +643,35 @@ func TestBackwardOfElementwiseOperationsMatchesFiniteDifferences(t *testing.T) {
 		},
 	})
 }
+
+func TestBackwardNeedsA1x1Result(t *testing.T) {
+	tests := []struct {
+		name        string
+		tensor      *autograd.Tensor
+		wantMessage string
+	}{
+		{name: "given a 3x2 tensor, then Backward reports its shape", tensor: tensorOf(t, 3, 2, 1, 2, 3, 4, 5, 6), wantMessage: "backward needs a 1x1 tensor, not 3x2"},
+		{name: "given a row, then Backward rejects it", tensor: tensorOf(t, 1, 3, 1, 2, 3), wantMessage: "backward needs a 1x1 tensor, not 1x3"},
+		{name: "given a column, then Backward rejects it", tensor: tensorOf(t, 3, 1, 1, 2, 3), wantMessage: "backward needs a 1x1 tensor, not 3x1"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.tensor.Backward()
+
+			var shapeError *autograd.ShapeError
+			if !errors.As(err, &shapeError) {
+				t.Fatalf("Backward() error = %v, want a *ShapeError", err)
+			}
+			if shapeError.Operation != "backward" {
+				t.Errorf("Operation = %q, want backward", shapeError.Operation)
+			}
+			if shapeError.Error() != tt.wantMessage {
+				t.Errorf("Error() = %q, want %q", shapeError.Error(), tt.wantMessage)
+			}
+			if got := tt.tensor.Grad(); slices.ContainsFunc(got, func(number float64) bool { return number != 0 }) {
+				t.Errorf("Grad() = %v after a refused Backward, want all zeros", got)
+			}
+		})
+	}
+}
