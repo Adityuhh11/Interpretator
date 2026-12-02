@@ -949,3 +949,86 @@ func TestTensorBackwardReportsAGradientThatIsNotFinite(t *testing.T) {
 		t.Errorf("Backward() error = %v, want ErrOverflow", err)
 	}
 }
+
+func TestRandnIsAFunctionOfItsArguments(t *testing.T) {
+	first, err := autograd.Randn(3, 4, 7)
+	if err != nil {
+		t.Fatalf("Randn() error: %v", err)
+	}
+	again, _ := autograd.Randn(3, 4, 7)
+	other, _ := autograd.Randn(3, 4, 8)
+
+	if first.Rows() != 3 || first.Cols() != 4 || len(first.Data()) != 12 {
+		t.Errorf("shape = %dx%d with %d numbers, want 3x4 with 12", first.Rows(), first.Cols(), len(first.Data()))
+	}
+	if !slices.Equal(first.Data(), again.Data()) {
+		t.Errorf("the same seed gave %v and then %v, want identical numbers", first.Data(), again.Data())
+	}
+	if slices.Equal(first.Data(), other.Data()) {
+		t.Errorf("seeds 7 and 8 gave the same numbers %v", first.Data())
+	}
+}
+
+func TestRandnFillsAnOddNumberOfElements(t *testing.T) {
+	tensor, err := autograd.Randn(3, 3, 1)
+
+	if err != nil {
+		t.Fatalf("Randn() error: %v", err)
+	}
+	for index, number := range tensor.Data() {
+		if math.IsNaN(number) || math.IsInf(number, 0) || number == 0 {
+			t.Errorf("element %d = %v, want a finite non-zero number", index, number)
+		}
+	}
+}
+
+func TestRandnIsStandardNormal(t *testing.T) {
+	tensor, err := autograd.Randn(100, 100, 1)
+	if err != nil {
+		t.Fatalf("Randn() error: %v", err)
+	}
+	data := tensor.Data()
+	var sum, squares float64
+	for _, number := range data {
+		sum += number
+		squares += number * number
+	}
+	count := float64(len(data))
+	mean := sum / count
+	deviation := math.Sqrt(squares/count - mean*mean)
+
+	// With 10,000 numbers the standard error of the mean is 0.01 and of the deviation about 0.007.
+	if math.Abs(mean) > 0.05 {
+		t.Errorf("mean = %v, want within 0.05 of 0", mean)
+	}
+	if math.Abs(deviation-1) > 0.05 {
+		t.Errorf("standard deviation = %v, want within 0.05 of 1", deviation)
+	}
+}
+
+func TestRandnRejectsWhatCannotBeATensor(t *testing.T) {
+	tests := []struct {
+		name string
+		rows int
+		cols int
+		want error
+	}{
+		{name: "given zero rows, then the shape is invalid", rows: 0, cols: 3, want: autograd.ErrInvalidShape},
+		{name: "given zero columns, then the shape is invalid", rows: 3, cols: 0, want: autograd.ErrInvalidShape},
+		{name: "given more numbers than the ceiling, then it is too large", rows: 1001, cols: 1000, want: autograd.ErrTooLarge},
+		{name: "given a shape whose product overflows int, then it is too large and nothing is allocated", rows: 1 << 40, cols: 1 << 40, want: autograd.ErrTooLarge},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tensor, err := autograd.Randn(tt.rows, tt.cols, 1)
+
+			if !errors.Is(err, tt.want) {
+				t.Errorf("Randn() error = %v, want %v", err, tt.want)
+			}
+			if tensor != nil {
+				t.Errorf("Randn() = %v, want nil with the error", tensor)
+			}
+		})
+	}
+}
