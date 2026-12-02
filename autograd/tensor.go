@@ -36,6 +36,9 @@ type ShapeError struct {
 }
 
 func (e *ShapeError) Error() string {
+	if e.Operation == "backward" {
+		return "backward needs a 1x1 tensor, not " + e.Left.String()
+	}
 	problem := "do not match"
 	if e.Operation == "matmul" {
 		problem = "cannot be multiplied"
@@ -256,11 +259,14 @@ func (t *Tensor) reduce(divisor float64) (*Tensor, error) {
 	return result, nil
 }
 
-// Backward sets the gradient of every tensor t was made from to the derivative of t with
+// Backward needs t to be 1x1 (a *ShapeError otherwise). It sets the gradient of every tensor t was made from to the derivative of t with
 // respect to it. A tensor used twice receives both shares. Gradients are reset first, so
 // calling it again gives the same answer. It returns ErrOverflow if any gradient is not
 // finite.
 func (t *Tensor) Backward() error {
+	if t.shape() != (Shape{Rows: 1, Cols: 1}) {
+		return &ShapeError{Operation: "backward", Left: t.shape()}
+	}
 	order := topologicalOrder(t, func(node *Tensor) []*Tensor { return node.parents })
 	for _, node := range order {
 		clear(node.grad)
