@@ -144,3 +144,42 @@ run out of memory; `FuzzInterpret` has list programs among its seeds.
 Each native states its precondition and reports a violation at the call: `len` needs a
 list, `range` a whole number in 0..1,000,000, `concat` a list, a callback the right
 number of parameters. `TestInterpretRange`, `TestInterpretMap`.
+
+## Tensors (decided in ADR-043; the code arrives in the next pull requests)
+
+### Define-by-run graphs
+A tensor result remembers the operation that made it, and `backward()` walks that
+history. The graph is built by running the program, so a Lox `if` or loop can change it
+from one step to the next; a static graph would be fixed before running. Training
+builds a new graph in every step. ADR-043.
+
+### Why the hot loop is native Go (vectorisation)
+The interpreter walks a syntax tree, which costs far more per operation than a machine
+instruction. `a @ b` is one Lox operation that runs `m * k * n` multiply-adds in a Go loop
+over `[]float64`, so the interpreter's overhead is paid once per matrix product and not
+once per number. The interpreter stays a tree walker (ADR-001); the speed comes from the
+operation being coarse. ADR-043.
+
+### Closures stored in graph nodes, against stored numbers
+The scalar graph of ADR-039 stores the local derivative of each node as numbers. A matrix
+product's local derivative would be about 1.3 million numbers for the sine network's
+layers, so a tensor node stores a backward closure instead and computes the gradients
+from the finished numbers. ADR-043.
+
+### Design by contract: shapes as preconditions
+`a + b` needs the same shape, a `1 x 1`, or a bias row; `a @ b` needs matching inner
+dimensions; `backward()` needs a `1 x 1` tensor. Each is checked first, by the function
+that needs it, and a violation is a reported runtime error ("Shapes 3x2 and 2x3 do not
+match.") and never repaired. A statically typed language could carry the shape in the
+type and reject the program before it runs. ADR-043.
+
+### Memory management: the graph of a finished step is garbage
+`w = (w - lr * w.grad).detach()` rebinds `w` to a new leaf with no history, so nothing
+points at the graph of the step that just ended and Go's collector frees it. Without
+`detach()` each step's graph would stay reachable through the next one. ADR-043.
+
+### Functional update and immutability
+The update is an expression over the old parameters, not a change to them. Gradients
+cannot accumulate across steps because each step builds new leaves, and `backward()`
+resets gradients before it walks. Lists are immutable values (ADR-042); tensors compare by
+identity because their gradient is written by `backward()`. ADR-043.

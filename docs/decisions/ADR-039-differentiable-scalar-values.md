@@ -63,7 +63,10 @@ them so a value comes after the values it is made of (topological sort), sets
 - **Tensors now:** the real use of autodiff is vectors and matrices. Rejected: Lox
   has no lists, so a tensor could not be built, indexed or printed. Scalars are
   complete today; a tensor type would be a second ADR once lists exist, and it would
-  reuse this graph.
+  reuse this graph. (Update: lists exist since ADR-042, and ADR-043 adds tensors. They
+  do not reuse this graph: a matrix product's local derivative is too large to store as
+  numbers, so a tensor stores a backward closure. This ADR is not replaced; scalar
+  values stay as decided here.)
 - **Operator methods defined in Lox itself** (`class Value { add(other) { ... } }`,
   written as `a.add(b)`): needs no change to `evaluateBinary` and no Go code beyond
   one native. Rejected: the notation `a * b + c` is the point, a Lox program doing
