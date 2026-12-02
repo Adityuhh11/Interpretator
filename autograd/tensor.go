@@ -22,6 +22,7 @@ type Tensor struct {
 	rows int
 	cols int
 	data []float64
+	grad []float64
 }
 
 // NewTensor returns a rows x cols tensor holding a copy of data in row-major order.
@@ -36,7 +37,11 @@ func NewTensor(rows, cols int, data []float64) (*Tensor, error) {
 	if slices.ContainsFunc(data, notFinite) {
 		return nil, ErrOverflow
 	}
-	return &Tensor{rows: rows, cols: cols, data: slices.Clone(data)}, nil
+	return newLeaf(rows, cols, data), nil
+}
+
+func newLeaf(rows, cols int, data []float64) *Tensor {
+	return &Tensor{rows: rows, cols: cols, data: slices.Clone(data), grad: make([]float64, len(data))}
 }
 
 func checkShape(rows, cols int) error {
@@ -57,3 +62,10 @@ func (t *Tensor) Cols() int { return t.cols }
 
 // Data returns a copy of the numbers in row-major order.
 func (t *Tensor) Data() []float64 { return slices.Clone(t.data) }
+
+// Grad returns a copy of the gradient: the derivative of the result Backward last ran
+// on with respect to each number; zeros until then.
+func (t *Tensor) Grad() []float64 { return slices.Clone(t.grad) }
+
+// Detach returns a new leaf with a copy of the numbers: no history, a zero gradient.
+func (t *Tensor) Detach() *Tensor { return newLeaf(t.rows, t.cols, t.data) }
