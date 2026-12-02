@@ -239,7 +239,7 @@ largest error. A `for` loop appears only where a step must happen in order, the 
 ### Testing a stochastic program deterministically
 `randn` takes a seed, so the starting weights are the same on every run, and the golden output holds only
 facts that are `true` or `false`, never a raw float, so a processor that rounds the last bit differently
-(fused multiply-add on ARM) cannot break it. The thresholds have margins of 4x to 10x against the measured
+(fused multiply-add on ARM) cannot break it. The thresholds leave a margin of about 2.6x (largest error 0.057 against 0.15) to 20x (prediction at 0) against the measured
 result, so they test that the network learned, not what exactly it learned.
 
 ### Where Interpretator does not show a concept
