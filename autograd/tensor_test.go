@@ -800,3 +800,73 @@ func TestBackwardThroughMatMulMatchesFiniteDifferences(t *testing.T) {
 		},
 	})
 }
+
+func oneMatrix(draw *rand.Rand) []autograd.Shape {
+	return []autograd.Shape{matrixShape(draw)}
+}
+
+func TestBackwardOfActivationsAndReductionsMatchesFiniteDifferences(t *testing.T) {
+	checkGradients(t, []gradientCase{
+		{
+			name:   "given tanh(a)",
+			shapes: oneMatrix,
+			build:  func(t *testing.T, inputs []*autograd.Tensor) *autograd.Tensor { return inputs[0].Tanh() },
+		},
+		{
+			name:   "given relu(a) on numbers on both sides of zero",
+			shapes: oneMatrix,
+			build:  func(t *testing.T, inputs []*autograd.Tensor) *autograd.Tensor { return inputs[0].ReLU() },
+		},
+		{
+			name:   "given mean(a), which divides the gradient by the number of elements",
+			shapes: oneMatrix,
+			build:  func(t *testing.T, inputs []*autograd.Tensor) *autograd.Tensor { return mustTensor(t)(inputs[0].Mean()) },
+		},
+		{
+			name:   "given sum(a * a), a reduction of a product that uses a twice",
+			shapes: oneMatrix,
+			build: func(t *testing.T, inputs []*autograd.Tensor) *autograd.Tensor {
+				return mustTensor(t)(mustTensor(t)(inputs[0].Mul(inputs[0])).Sum())
+			},
+		},
+		{
+			name:   "given mean((a - b) * (a - b)), a mean squared error",
+			shapes: sameShapeTwice,
+			build: func(t *testing.T, inputs []*autograd.Tensor) *autograd.Tensor {
+				difference := mustTensor(t)(inputs[0].Sub(inputs[1]))
+				return mustTensor(t)(mustTensor(t)(difference.Mul(difference)).Mean())
+			},
+		},
+		{
+			name:   "given tanh(x @ w + b), a dense layer with a bias row and an activation",
+			shapes: denseLayer,
+			build: func(t *testing.T, inputs []*autograd.Tensor) *autograd.Tensor {
+				product := mustTensor(t)(inputs[0].MatMul(inputs[1]))
+				return mustTensor(t)(product.Add(inputs[2])).Tanh()
+			},
+		},
+		{
+			name: "given relu(x @ w + b) @ v, two layers with a ReLU between them",
+			shapes: func(draw *rand.Rand) []autograd.Shape {
+				return append(denseLayer(draw), autograd.Shape{Rows: 1 + draw.IntN(4), Cols: 1 + draw.IntN(4)})
+			},
+			build: func(t *testing.T, inputs []*autograd.Tensor) *autograd.Tensor {
+				hidden := mustTensor(t)(mustTensor(t)(inputs[0].MatMul(inputs[1])).Add(inputs[2])).ReLU()
+				return mustTensor(t)(hidden.MatMul(tensorOf(t, hidden.Cols(), 1, make([]float64, hidden.Cols())...)))
+			},
+		},
+	})
+}
+
+func TestBackwardOfReLUAtZeroIsZero(t *testing.T) {
+	input := tensorOf(t, 1, 3, -1, 0, 1)
+	loss := mustTensor(t)(input.ReLU().Sum())
+
+	if err := loss.Backward(); err != nil {
+		t.Fatalf("Backward() error: %v", err)
+	}
+
+	if got := input.Grad(); !slices.Equal(got, []float64{0, 0, 1}) {
+		t.Errorf("Grad() = %v, want [0 0 1]: the derivative of relu at 0 is taken to be 0", got)
+	}
+}
