@@ -68,6 +68,7 @@ func TestEndToEnd(t *testing.T) {
 		{name: "fibonacci", wantCode: exitOK},
 		{name: "functions", wantCode: exitOK},
 		{name: "closures", wantCode: exitOK},
+		{name: "lambdas", wantCode: exitOK},
 		{name: "native", wantCode: exitOK},
 		{name: "autograd", wantCode: exitOK},
 		{name: "neuron", wantCode: exitOK},
