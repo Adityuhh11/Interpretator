@@ -1,0 +1,37 @@
+// Lists are immutable values: every operation gives back a new list.
+var xs = [1, "a", nil, [2, 3]];
+print xs;
+print len(xs);
+print xs[3][1];
+print [];
+print [] == [];
+print [1, [2]] == [1, [2]];
+print [1] == 1;
+
+var base = [1, 2];
+var longer = base.append(3);
+print base;
+print longer;
+print base.concat(longer);
+
+// map, filter and reduce take any callable.
+var numbers = range(6);
+print numbers;
+print numbers.map(fun (n) { return n * n; });
+print numbers.filter(fun (n) { return n % 2 == 0; });
+print numbers.reduce(fun (sum, n) { return sum + n; }, 0);
+
+fun double(n) { return n * 2; }
+print [1, 2, 3].map(double);
+print [[1, 2], [3]].map(len);
+
+// A lambda keeps the variables around it, also inside a callback.
+var offset = 100;
+print [1, 2].map(fun (n) { return n + offset; });
+
+// map written as a fold.
+var squares = [1, 2, 3].reduce(fun (acc, n) { return acc.append(n * n); }, []);
+print squares == [1, 2, 3].map(fun (n) { return n * n; });
+
+// Every list is truthy, also the empty one.
+if ([]) print "empty list is truthy";

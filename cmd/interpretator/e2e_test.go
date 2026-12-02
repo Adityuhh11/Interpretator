@@ -69,6 +69,7 @@ func TestEndToEnd(t *testing.T) {
 		{name: "functions", wantCode: exitOK},
 		{name: "closures", wantCode: exitOK},
 		{name: "lambdas", wantCode: exitOK},
+		{name: "lists", wantCode: exitOK},
 		{name: "native", wantCode: exitOK},
 		{name: "autograd", wantCode: exitOK},
 		{name: "neuron", wantCode: exitOK},
@@ -153,6 +154,16 @@ func TestEndToEnd(t *testing.T) {
 			name:       "remainder",
 			wantCode:   exitRuntimeError,
 			wantStderr: "12:9 Runtime error at '%': Division by zero.\n",
+		},
+		{
+			name:       "list_errors",
+			wantCode:   exitRuntimeError,
+			wantStderr: "4:9 Runtime error at '[': Index 3 is out of range for a list of length 3.\n",
+		},
+		{
+			name:       "list_syntax_errors",
+			wantCode:   exitDataError,
+			wantStderr: "2:7 Error at '=': Lists are immutable.\n3:10 Error at ']': Expect expression.\n",
 		},
 		{
 			name:       "runtime_error",
