@@ -40,6 +40,8 @@ func (i *Interpreter) Evaluate(expr ast.Expr) (any, error) {
 		return i.evaluateLogical(node)
 	case *ast.Call:
 		return i.evaluateCall(node)
+	case *ast.Lambda:
+		return newFunction(node.Function, i.environment, false), nil
 	case *ast.This:
 		return i.lookUpVariable(node.Keyword, node)
 	case *ast.Super:

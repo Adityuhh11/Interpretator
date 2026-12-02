@@ -91,9 +91,9 @@ func TestInterpretLambdaClosures(t *testing.T) {
 
 func TestInterpretLambdaErrors(t *testing.T) {
 	assertPrograms(t, []programCase{
-		{name: "given too few arguments, reports the arity at the closing parenthesis", source: "var f = fun (a) {}; f();", wantError: "1:24 Runtime error at ')': Expected 1 arguments but got 0."},
-		{name: "given too many arguments, reports the count", source: "var f = fun () {}; f(1, 2);", wantError: "1:27 Runtime error at ')': Expected 0 arguments but got 2."},
-		{name: "given an error inside the lambda, reports it at its own position", source: "var f = fun () { return -\"a\"; }; f();", wantError: "1:26 Runtime error at '-': Operand must be a number."},
-		{name: "given a lambda result that is not callable, reports the second call", source: "var f = fun () { return 1; }; f()();", wantError: "1:36 Runtime error at ')': Can only call functions and classes."},
+		{name: "given too few arguments, reports the arity at the closing parenthesis", source: "var f = fun (a) {}; f();", wantError: "1:23 Runtime error at ')': Expected 1 arguments but got 0."},
+		{name: "given too many arguments, reports the count", source: "var f = fun () {}; f(1, 2);", wantError: "1:26 Runtime error at ')': Expected 0 arguments but got 2."},
+		{name: "given an error inside the lambda, reports it at its own position", source: "var f = fun () { return -\"a\"; }; f();", wantError: "1:25 Runtime error at '-': Operand must be a number."},
+		{name: "given a lambda result that is not callable, reports the second call", source: "var f = fun () { return 1; }; f()();", wantError: "1:35 Runtime error at ')': Can only call functions and classes."},
 	})
 }
