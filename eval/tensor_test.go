@@ -156,3 +156,28 @@ func TestInterpretTensorFunctions(t *testing.T) {
 		{name: "given a total too large for a number, mean reports an overflow", source: "var t = tensor([[1, -2], [3, 4]]); print mean(tensor([[100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, 100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000]]));", wantError: "1:679 Runtime error at ')': Number overflow."},
 	})
 }
+
+func TestInterpretTensorBackward(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given a tensor that no backward has reached, grad is zeros", source: "var w = tensor([[1, 2]]); print w.grad;", wantOutput: "tensor(1x2) [[0, 0]]\n"},
+		{name: "given a sum of squares, backward leaves twice the numbers in grad", source: "var w = tensor([[1, 2]]); var loss = sum(w * w); loss.backward(); print w.grad;", wantOutput: "tensor(1x2) [[2, 4]]\n"},
+		{name: "given a call to backward, it returns nil", source: "var w = tensor([[1, 2]]); var loss = sum(w * w); print loss.backward();", wantOutput: "nil\n"},
+		{name: "given backward called twice, the gradient is the same, not doubled", source: "var w = tensor([[1, 2]]); var loss = sum(w * w); loss.backward(); loss.backward(); print w.grad;", wantOutput: "tensor(1x2) [[2, 4]]\n"},
+		{name: "given a second graph, backward starts from zero again", source: "var w = tensor([[1, 2]]); sum(w * w).backward(); sum(w * 3).backward(); print w.grad;", wantOutput: "tensor(1x2) [[3, 3]]\n"},
+		{name: "given a tensor used twice, both shares are added", source: "var w = tensor([[1, 2]]); sum(w * w + w).backward(); print w.grad;", wantOutput: "tensor(1x2) [[3, 5]]\n"},
+		{name: "given a grad read earlier, a later backward does not change it", source: "var w = tensor([[1, 2]]); sum(w * w).backward(); var g = w.grad; sum(w * 3).backward(); print g; print w.grad;", wantOutput: "tensor(1x2) [[2, 4]]\ntensor(1x2) [[3, 3]]\n"},
+		{name: "given a grad, it has no history and backward on a result of it does not reach w", source: "var w = tensor([[1, 2]]); sum(w * w).backward(); var g = w.grad; sum(g * g).backward(); print w.grad;", wantOutput: "tensor(1x2) [[2, 4]]\n"},
+		{name: "given a detached tensor, it has the same numbers", source: "var w = tensor([[1, 2]]); print w.detach();", wantOutput: "tensor(1x2) [[1, 2]]\n"},
+		{name: "given a detached tensor, it is a different tensor", source: "var w = tensor([[1, 2]]); print w.detach() == w;", wantOutput: "false\n"},
+		{name: "given a detached tensor, its grad is zeros even after backward on the original", source: "var w = tensor([[1, 2]]); sum(w * w).backward(); print w.detach().grad;", wantOutput: "tensor(1x2) [[0, 0]]\n"},
+		{name: "given a detached copy used in a product, only the direct path counts", source: "var w = tensor([[1, 2]]); var d = (w * 2).detach(); sum(d * w).backward(); print w.grad;", wantOutput: "tensor(1x2) [[2, 4]]\n"},
+		{name: "given a detached tensor, backward on its result does not reach the original", source: "var w = tensor([[1, 2]]); var d = w.detach(); sum(d * d).backward(); print w.grad;", wantOutput: "tensor(1x2) [[0, 0]]\n"},
+		{name: "given a method read into a variable, calls it later", source: "var w = tensor([[1, 2]]); var loss = sum(w * w); var go = loss.backward; go(); print w.grad;", wantOutput: "tensor(1x2) [[2, 4]]\n"},
+		{name: "given a method without a call, shows a native function", source: "var w = tensor([[1, 2]]); print w.backward;", wantOutput: "<native fn>\n"},
+		{name: "given a gradient step written functionally, w moves against the gradient", source: "var w = tensor([[1, 2]]); var w2 = w; sum(w2 * w2).backward(); w2 = (w2 - 0.25 * w2.grad).detach(); print w2;", wantOutput: "tensor(1x2) [[0.5, 1]]\n"},
+		{name: "given a result that is not 1x1, backward reports its shape", source: "var w = tensor([[1, 2]]); tensor([[1, 2], [3, 4]]).backward();", wantError: "1:61 Runtime error at ')': backward() needs a 1x1 tensor, not 2x2."},
+		{name: "given a row, backward reports its shape", source: "var w = tensor([[1, 2]]); w.backward();", wantError: "1:38 Runtime error at ')': backward() needs a 1x1 tensor, not 1x2."},
+		{name: "given an argument, backward reports the arity", source: "var w = tensor([[1, 2]]); sum(w).backward(1);", wantError: "1:44 Runtime error at ')': Expected 0 arguments but got 1."},
+		{name: "given a gradient too large for a number, backward reports an overflow", source: "var x = tensor([[0.00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001]]); sum(x * 100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 * 100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000).backward();", wantError: "1:649 Runtime error at ')': Number overflow."},
+	})
+}
