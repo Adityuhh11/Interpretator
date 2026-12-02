@@ -3,6 +3,7 @@ package autograd
 import (
 	"errors"
 	"math"
+	"math/rand/v2"
 	"slices"
 	"strconv"
 )
@@ -320,4 +321,29 @@ func (t *Tensor) Backward() error {
 		}
 	}
 	return nil
+}
+
+// randnStream is the second word of the generator's seed. It is fixed so that a seed alone
+// decides the numbers.
+const randnStream = 0x9E3779B97F4A7C15
+
+// Randn returns a rows x cols tensor of standard normal numbers. It is a pure function of
+// its arguments: the generator is PCG, whose stream the library guarantees, seeded from seed,
+// and the Box-Muller formula below is written here, not taken from the library's NormFloat64,
+// whose tables the library may change. The shape errors are those of NewTensor.
+func Randn(rows, cols int, seed uint64) (*Tensor, error) {
+	if err := checkShape(rows, cols); err != nil {
+		return nil, err
+	}
+	generator := rand.New(rand.NewPCG(seed, randnStream))
+	data := make([]float64, rows*cols)
+	for index := 0; index < len(data); index += 2 {
+		radius := math.Sqrt(-2 * math.Log(1-generator.Float64()))
+		angle := 2 * math.Pi * generator.Float64()
+		data[index] = radius * math.Cos(angle)
+		if index+1 < len(data) {
+			data[index+1] = radius * math.Sin(angle)
+		}
+	}
+	return newLeaf(rows, cols, data), nil
 }
