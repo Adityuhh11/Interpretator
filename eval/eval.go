@@ -42,6 +42,10 @@ func (i *Interpreter) Evaluate(expr ast.Expr) (any, error) {
 		return i.evaluateCall(node)
 	case *ast.Lambda:
 		return newFunction(node.Function, i.environment, false), nil
+	case *ast.ListLiteral:
+		return i.evaluateListLiteral(node)
+	case *ast.Index:
+		return i.evaluateIndex(node)
 	case *ast.This:
 		return i.lookUpVariable(node.Keyword, node)
 	case *ast.Super:
@@ -336,9 +340,9 @@ func (i *Interpreter) evaluateBinary(node *ast.Binary) (any, error) {
 			return leftNumber <= rightNumber
 		})
 	case token.EqualEqual:
-		return left == right, nil
+		return valuesEqual(left, right), nil
 	case token.BangEqual:
-		return left != right, nil
+		return !valuesEqual(left, right), nil
 	default:
 		panic(fmt.Sprintf("eval.evaluateBinary: unknown operator %q", node.Operator.Lexeme))
 	}

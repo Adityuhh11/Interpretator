@@ -54,6 +54,7 @@ func TestInterpretIndex(t *testing.T) {
 		{name: "given a function as the object, reports it", source: "print clock[0];", wantError: "1:12 Runtime error at '[': Only lists can be indexed."},
 		{name: "given a mistake in the subscript of a non-list, reports the subscript first", source: "print 1[-\"a\"];", wantError: "1:9 Runtime error at '-': Operand must be a number."},
 		{name: "given a non-list and a bad subscript, evaluates both before checking the object", source: "fun f() { print \"object\"; return 1; } fun g() { print \"subscript\"; return 0; } f()[g()];", wantOutput: "object\nsubscript\n", wantError: "1:83 Runtime error at '[': Only lists can be indexed."},
+		{name: "given an error in the object, reports it and does not look at the subscript", source: "print missing[0];", wantError: "1:7 Runtime error at 'missing': Undefined variable 'missing'."},
 		{name: "given an error after output, keeps the output printed so far", source: "print 1; print [2][1];", wantOutput: "1\n", wantError: "1:19 Runtime error at '[': Index 1 is out of range for a list of length 1."},
 	})
 }
