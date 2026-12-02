@@ -3,6 +3,7 @@ package autograd
 import (
 	"errors"
 	"slices"
+	"strconv"
 )
 
 // MaxTensorElements is the most numbers a tensor may hold: a program must not be able to
@@ -15,6 +16,27 @@ var (
 	// ErrTooLarge is returned for a tensor that would hold more than MaxTensorElements numbers.
 	ErrTooLarge = errors.New("tensor too large")
 )
+
+// Shape is the number of rows and columns of a tensor.
+type Shape struct {
+	Rows int
+	Cols int
+}
+
+func (s Shape) String() string {
+	return strconv.Itoa(s.Rows) + "x" + strconv.Itoa(s.Cols)
+}
+
+// ShapeError is returned when an operation's precondition on its operands' shapes does not hold.
+type ShapeError struct {
+	Operation string
+	Left      Shape
+	Right     Shape
+}
+
+func (e *ShapeError) Error() string {
+	return "shapes " + e.Left.String() + " and " + e.Right.String() + " do not match"
+}
 
 // Tensor is a two-dimensional array of numbers that remembers how it was made, so
 // Backward can tell how much a 1x1 result changes when it changes (ADR-043).
@@ -70,25 +92,68 @@ func (t *Tensor) Grad() []float64 { return slices.Clone(t.grad) }
 // Detach returns a new leaf with a copy of the numbers: no history, a zero gradient.
 func (t *Tensor) Detach() *Tensor { return newLeaf(t.rows, t.cols, t.data) }
 
-// Add returns a + b, element by element.
+func (t *Tensor) shape() Shape { return Shape{Rows: t.rows, Cols: t.cols} }
+
+// Add returns a + b, element by element. The shapes must be the same, or one a 1x1, or
+// one a 1xc row and the other rows x c; otherwise the error is a *ShapeError.
 func (t *Tensor) Add(other *Tensor) (*Tensor, error) {
-	return t.elementwise(other, func(x, y float64) float64 { return x + y })
+	return t.elementwise("add", other, func(x, y float64) float64 { return x + y })
 }
 
-// Sub returns a - b, element by element.
+// Sub returns a - b, element by element, broadcasting as Add does.
 func (t *Tensor) Sub(other *Tensor) (*Tensor, error) {
-	return t.elementwise(other, func(x, y float64) float64 { return x - y })
+	return t.elementwise("subtract", other, func(x, y float64) float64 { return x - y })
 }
 
-// Mul returns a * b, element by element (not the matrix product).
+// Mul returns a * b, element by element (not the matrix product), broadcasting as Add does.
 func (t *Tensor) Mul(other *Tensor) (*Tensor, error) {
-	return t.elementwise(other, func(x, y float64) float64 { return x * y })
+	return t.elementwise("multiply", other, func(x, y float64) float64 { return x * y })
 }
 
-func (t *Tensor) elementwise(other *Tensor, apply func(x, y float64) float64) (*Tensor, error) {
-	data := make([]float64, len(t.data))
-	for index := range data {
-		data[index] = apply(t.data[index], other.data[index])
+// stride says where element (row, column) of a broadcast result sits in an operand: a
+// whole tensor steps by its width along rows, a 1xc row stays on row 0, a 1x1 stays put.
+type stride struct {
+	row    int
+	column int
+}
+
+func (s stride) at(row, column int) int { return row*s.row + column*s.column }
+
+type layout struct {
+	shape Shape
+	left  stride
+	right stride
+}
+
+func broadcast(operation string, left, right Shape) (layout, error) {
+	whole := func(shape Shape) stride { return stride{row: shape.Cols, column: 1} }
+	stay := stride{}
+	row := stride{column: 1}
+	switch {
+	case left == right:
+		return layout{shape: left, left: whole(left), right: whole(right)}, nil
+	case right == Shape{Rows: 1, Cols: 1}:
+		return layout{shape: left, left: whole(left), right: stay}, nil
+	case left == Shape{Rows: 1, Cols: 1}:
+		return layout{shape: right, left: stay, right: whole(right)}, nil
+	case right.Rows == 1 && right.Cols == left.Cols:
+		return layout{shape: left, left: whole(left), right: row}, nil
+	case left.Rows == 1 && left.Cols == right.Cols:
+		return layout{shape: right, left: row, right: whole(right)}, nil
 	}
-	return newLeaf(t.rows, t.cols, data), nil
+	return layout{}, &ShapeError{Operation: operation, Left: left, Right: right}
+}
+
+func (t *Tensor) elementwise(operation string, other *Tensor, apply func(x, y float64) float64) (*Tensor, error) {
+	plan, err := broadcast(operation, t.shape(), other.shape())
+	if err != nil {
+		return nil, err
+	}
+	data := make([]float64, plan.shape.Rows*plan.shape.Cols)
+	for row := 0; row < plan.shape.Rows; row++ {
+		for column := 0; column < plan.shape.Cols; column++ {
+			data[row*plan.shape.Cols+column] = apply(t.data[plan.left.at(row, column)], other.data[plan.right.at(row, column)])
+		}
+	}
+	return newLeaf(plan.shape.Rows, plan.shape.Cols, data), nil
 }
