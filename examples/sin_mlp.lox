@@ -1,0 +1,108 @@
+// Trains a small neural network to learn sin(x) on [-pi, pi]:
+//   1 -> 16 -> tanh -> 16 -> tanh -> 1, mean squared error, plain gradient descent.
+// Run it with:  go run ./cmd/interpretator examples/sin_mlp.lox
+// A step builds new weights from the old ones (a functional update) and never changes a
+// model, so the model before a step is still there afterwards.
+var pi = 3.141592653589793;
+
+fun abs(x) {
+  if (x < 0) return -x;
+  return x;
+}
+
+// sin by its Taylor series: each term comes from the one before.
+fun sine(x) {
+  var next = fun (state, k) {
+    var term = -state[1] * x * x / ((2 * k + 2) * (2 * k + 3));
+    return [state[0] + term, term];
+  };
+  return range(9).reduce(next, [x, x])[0];
+}
+
+fun zeros(rows, cols) {
+  return tensor(range(rows).map(fun (i) { return range(cols).map(fun (j) { return 0; }); }));
+}
+
+class Layer {
+  forward(x) { return x; }
+  step(lr) { return this; }
+}
+
+class Linear < Layer {
+  init(w, b) {
+    this.w = w;
+    this.b = b;
+  }
+  forward(x) { return x @ this.w + this.b; }
+  step(lr) {
+    return Linear((this.w - lr * this.w.grad).detach(), (this.b - lr * this.b.grad).detach());
+  }
+}
+
+class Tanh < Layer {
+  forward(x) { return tanh(x); }
+}
+
+class Model {
+  init(layers) { this.layers = layers; }
+  forward(x) {
+    return this.layers.reduce(fun (activation, layer) { return layer.forward(activation); }, x);
+  }
+  step(lr) {
+    return Model(this.layers.map(fun (layer) { return layer.step(lr); }));
+  }
+}
+
+fun mse(prediction, target) {
+  var error = prediction - target;
+  return mean(error * error);
+}
+
+var xs = linspace(-pi, pi, 64);
+var x = column(xs);
+var y = column(xs.map(sine));
+
+fun predictWith(network, v) {
+  return network.forward(column([v])).get(0, 0);
+}
+
+// One line per level from 1 down to -1: "o" marks sin(x), "*" the network, "#" both.
+fun plot(network) {
+  var levels = 15;
+  var half = 1 / (levels - 1);
+  var columns = linspace(-pi, pi, 61);
+  range(levels).map(fun (row) {
+    var level = 1 - 2 * row / (levels - 1);
+    var line = columns.reduce(fun (text, v) {
+      var truth = abs(sine(v) - level) < half;
+      var learned = abs(predictWith(network, v) - level) < half;
+      if (truth and learned) return text + "#";
+      if (truth) return text + "o";
+      if (learned) return text + "*";
+      return text + " ";
+    }, "");
+    print line;
+  });
+}
+
+var model = Model([
+  Linear(randn(1, 16, 1), randn(1, 16, 4) * 0.1),
+  Tanh(),
+  Linear(randn(16, 16, 2) * 0.25, randn(1, 16, 5) * 0.1),
+  Tanh(),
+  Linear(randn(16, 1, 3) * 0.25, zeros(1, 1))
+]);
+
+var steps = 4000;
+var every = 500;
+print "mean squared error before step 0, 500, 1000, ...:";
+for (var step = 0; step <= steps; step = step + 1) {
+  var loss = mse(model.forward(x), y);
+  if (step % every == 0) print loss.get(0, 0);
+  loss.backward();
+  model = model.step(0.15);
+}
+
+print "";
+print "sin(x) is o, the network is *, both is #";
+plot(model);

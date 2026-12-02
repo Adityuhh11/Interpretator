@@ -1,0 +1,11 @@
+sine agrees with the known values: true
+the model starts with five layers: true
+the untrained model is poor, loss above 0.5: true
+training leaves the old model untouched: true
+training gives a different model: true
+the final loss is below 0.01: true
+the final loss is below a fiftieth of the initial loss: true
+the prediction at pi/2 is within 0.1 of 1: true
+the prediction at 0 is within 0.1 of 0: true
+the largest error on 25 test points is below 0.15: true
+the trained model still has five layers: true

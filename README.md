@@ -24,6 +24,7 @@ tested on its own.
 | Inheritance and `super` | `class BostonCream < Doughnut { cook() { super.cook(); } }` | `testdata/inheritance.src`, `testdata/super_chain.src` |
 | Immutable lists with `map`, `filter`, `reduce` | `print [1, 2, 3].map(fun (n) { return n * n; });` | `testdata/lists.src` |
 | Tensors with `@` and gradients | `var out = tanh(x @ w + b); sum(out * out).backward(); print w.grad;` | `testdata/tensors.src` |
+| A neural network that learns sin(x), written in Lox | `class Linear < Layer { forward(x) { return x @ this.w + this.b; } }` | `testdata/sin_mlp.src`, `examples/sin_mlp.lox` |
 | A native function with an injected clock | `print clock();` | `testdata/native.src` |
 | Derivatives of scalar expressions | `var y = x * x; y.backward(); print x.grad;` | `testdata/autograd.src` |
 | A neuron with gradients | `var out = tanh(w1 * x1 + w2 * x2 + b); out.backward(); print w1.grad;` | `testdata/neuron.src` |
@@ -103,6 +104,33 @@ w = (w - 0.5 * w.grad).detach();
 print w;                            // tensor(1x2) [[0, 0]]
 ```
 
+### Example: a network that learns sin(x)
+
+`examples/sin_mlp.lox` trains `1 -> 16 -> tanh -> 16 -> tanh -> 1` on 64 points of
+`sin` between -pi and pi, entirely in Lox:
+
+```
+go run ./cmd/interpretator examples/sin_mlp.lox
+```
+
+It prints the mean squared error every 500 steps (about 0.86 at the start, about 0.001
+after 4,000 steps, in about a second) and then an ASCII plot, `o` for sin(x), `*` for the
+network, `#` where they agree.
+
+The program uses most of the language on purpose. Classes with inheritance and
+polymorphism (`Layer`, `Linear < Layer`, `Tanh < Layer`, `Model`: a `Model` calls
+`forward` and `step` on each layer without knowing which kind it is); `reduce` over the
+layers for the forward pass and for the sine function, which is written as a Taylor series
+because Lox has no `sin`; `map` for the training points and for the update of every layer;
+closures; tensors, `@` and `backward()`. The update is functional: `step` returns a new
+model built from `(w - lr * w.grad).detach()` and never changes the old one.
+
+`testdata/sin_mlp.src` is the same program as a golden test. It prints only facts that are
+`true` or `false` (final loss below 0.01, below a fiftieth of the starting loss, the
+prediction at pi/2 within 0.1 of 1, and so on) and never a raw float, so the expected
+output does not depend on the last bit of a floating-point result on another processor.
+`randn` is seeded, so the starting weights, and therefore the run, are the same every time.
+
 ## Set up and run
 
 You need Go 1.27 or newer. For linting, golangci-lint v2.
@@ -166,7 +194,7 @@ with the options that were considered and why one won.
 | `go vet` | suspicious constructs the compiler accepts | `go vet ./...` |
 | golangci-lint | `staticcheck`, `govet`, `unused`, `errcheck`, and `funlen` and `gocyclo` for Long Function and complex branching; config in [`.golangci.yml`](.golangci.yml) | `make lint` |
 | Unit and integration tests | every stage through its public API; table-driven, named "given … then …" | `make test` |
-| End-to-end tests | the real binary on 37 programs, compared to golden output and exit codes | `go test ./cmd/interpretator` |
+| End-to-end tests | the real binary on 38 programs, compared to golden output and exit codes, and a smoke test of `examples/sin_mlp.lox` | `go test ./cmd/interpretator` |
 | Fuzz tests | scanner, parser, resolver, evaluator and interpreter never panic on any input; `autograd.Backward` never panics and leaves finite gradients | `go test ./parser -fuzz FuzzParse`, `go test ./autograd -fuzz FuzzBackward` |
 | Race detector and coverage | `go test -race -cover`; every package except `cmd` is at 100 % statement coverage | `make test` |
 | GitHub Actions | runs format, vet, lint and the tests on every push and pull request; config in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | automatic |

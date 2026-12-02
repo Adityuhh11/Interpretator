@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -71,6 +72,7 @@ func TestEndToEnd(t *testing.T) {
 		{name: "lambdas", wantCode: exitOK},
 		{name: "lists", wantCode: exitOK},
 		{name: "tensors", wantCode: exitOK},
+		{name: "sin_mlp", wantCode: exitOK},
 		{name: "native", wantCode: exitOK},
 		{name: "autograd", wantCode: exitOK},
 		{name: "neuron", wantCode: exitOK},
@@ -200,5 +202,29 @@ func TestEndToEnd(t *testing.T) {
 				t.Errorf("stderr = %q, want %q", stderr, tt.wantStderr)
 			}
 		})
+	}
+}
+
+// The example is a demo, not a golden file: its numbers are for people to read. This test
+// only keeps it from rotting: it must run, learn, and draw the plot.
+func TestSinMlpExampleRunsAndLearns(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the binary; skipped with -short")
+	}
+	binary := buildBinary(t)
+
+	stdout, stderr, code := runBinary(t, binary, filepath.Join("..", "..", "examples", "sin_mlp.lox"))
+
+	if code != exitOK || stderr != "" {
+		t.Fatalf("exit code = %d, stderr = %q, want a clean run", code, stderr)
+	}
+	lines := strings.Split(stdout, "\n")
+	const lossLines, plotLines = 9, 15
+	if got, want := len(lines), 1+lossLines+1+1+plotLines+1; got != want {
+		t.Fatalf("output has %d lines, want %d: the losses, a legend and the plot", got, want)
+	}
+	finalLoss, err := strconv.ParseFloat(lines[lossLines], 64)
+	if err != nil || finalLoss >= 0.01 {
+		t.Errorf("last printed loss = %q, want a number below 0.01", lines[lossLines])
 	}
 }

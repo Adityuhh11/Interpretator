@@ -1,0 +1,106 @@
+var pi = 3.141592653589793;
+
+fun abs(x) {
+  if (x < 0) return -x;
+  return x;
+}
+
+// sin by its Taylor series: each term comes from the one before.
+fun sine(x) {
+  var next = fun (state, k) {
+    var term = -state[1] * x * x / ((2 * k + 2) * (2 * k + 3));
+    return [state[0] + term, term];
+  };
+  return range(9).reduce(next, [x, x])[0];
+}
+
+fun zeros(rows, cols) {
+  return tensor(range(rows).map(fun (i) { return range(cols).map(fun (j) { return 0; }); }));
+}
+
+class Layer {
+  forward(x) { return x; }
+  step(lr) { return this; }
+}
+
+class Linear < Layer {
+  init(w, b) {
+    this.w = w;
+    this.b = b;
+  }
+  forward(x) { return x @ this.w + this.b; }
+  step(lr) {
+    return Linear((this.w - lr * this.w.grad).detach(), (this.b - lr * this.b.grad).detach());
+  }
+}
+
+class Tanh < Layer {
+  forward(x) { return tanh(x); }
+}
+
+class Model {
+  init(layers) { this.layers = layers; }
+  forward(x) {
+    return this.layers.reduce(fun (activation, layer) { return layer.forward(activation); }, x);
+  }
+  step(lr) {
+    return Model(this.layers.map(fun (layer) { return layer.step(lr); }));
+  }
+}
+
+fun mse(prediction, target) {
+  var error = prediction - target;
+  return mean(error * error);
+}
+
+fun fact(label, holds) {
+  if (holds) print label + ": true";
+  else print label + ": false";
+}
+
+var xs = linspace(-pi, pi, 64);
+var x = column(xs);
+var y = column(xs.map(sine));
+
+fun predictWith(network, v) {
+  return network.forward(column([v])).get(0, 0);
+}
+
+fun lossOf(network) {
+  return mse(network.forward(x), y).get(0, 0);
+}
+
+fact("sine agrees with the known values",
+     abs(sine(pi / 2) - 1) < 0.000000001 and abs(sine(0)) < 0.000000001 and abs(sine(pi / 6) - 0.5) < 0.000000001);
+
+var untrained = Model([
+  Linear(randn(1, 16, 1), randn(1, 16, 4) * 0.1),
+  Tanh(),
+  Linear(randn(16, 16, 2) * 0.25, randn(1, 16, 5) * 0.1),
+  Tanh(),
+  Linear(randn(16, 1, 3) * 0.25, zeros(1, 1))
+]);
+fact("the model starts with five layers", len(untrained.layers) == 5);
+
+var initial = lossOf(untrained);
+fact("the untrained model is poor, loss above 0.5", initial > 0.5);
+
+var model = untrained;
+for (var step = 0; step < 4000; step = step + 1) {
+  mse(model.forward(x), y).backward();
+  model = model.step(0.15);
+}
+
+fact("training leaves the old model untouched", lossOf(untrained) == initial);
+fact("training gives a different model", model != untrained);
+
+var final = lossOf(model);
+fact("the final loss is below 0.01", final < 0.01);
+fact("the final loss is below a fiftieth of the initial loss", final < initial / 50);
+fact("the prediction at pi/2 is within 0.1 of 1", abs(predictWith(model, pi / 2) - 1) < 0.1);
+fact("the prediction at 0 is within 0.1 of 0", abs(predictWith(model, 0)) < 0.1);
+
+var errors = linspace(-3, 3, 25).map(fun (v) { return abs(predictWith(model, v) - sine(v)); });
+var worst = errors.reduce(fun (largest, error) { if (error > largest) return error; return largest; }, 0);
+fact("the largest error on 25 test points is below 0.15", worst < 0.15);
+fact("the trained model still has five layers", len(model.layers) == 5);

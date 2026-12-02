@@ -211,3 +211,39 @@ used, because the scalar and tensor graphs need the same walk over different nod
 | Deterministic randomness as an argument | `randn(rows, cols, seed)`, no global generator | `TestInterpretRandn` |
 | Higher-order functions over the new type | `range(n).map(fun (i) { ... })` builds the rows given to `tensor()` | `TestInterpretTensorConstruction` |
 
+## The sine network (`testdata/sin_mlp.src`, `examples/sin_mlp.lox`)
+
+### Subtype polymorphism and the Liskov substitution principle
+`Model` holds a list of `Layer`s and calls `forward` and `step` without knowing the kind. `Tanh`
+has no parameters and inherits `step` from `Layer` (it returns itself); `Linear` overrides it. Any
+`Layer` can stand where a `Layer` is expected, which is the program running. Nothing here shows a
+violation, and a test of it would be the golden program itself: swap `Tanh()` for a subclass that
+overrides `forward` and the model still trains.
+
+### Inheritance used for a default, composition used for structure
+`Linear < Layer` and `Tanh < Layer` inherit behaviour (`step`). `Model` does not inherit: it has layers
+(composition), because a model is not a kind of layer here. ADR-043 and the README say why.
+
+### Higher-order functions and the fold
+`reduce` runs the forward pass over the layers (`activation -> layer.forward(activation)`) and builds the
+Taylor series of `sin`; `map` makes the training targets and updates every layer; `reduce` also finds the
+largest error. A `for` loop appears only where a step must happen in order, the training loop.
+
+### Immutability and referential transparency
+`model.step(lr)` returns a new model and leaves the old one as it was; the golden file checks that
+(`training leaves the old model untouched`). Nothing assigns to a field after `init`.
+
+### Closures
+`step` hands `map` a lambda that closes over `lr`; `sine` builds a lambda that closes over `x`.
+
+### Testing a stochastic program deterministically
+`randn` takes a seed, so the starting weights are the same on every run, and the golden output holds only
+facts that are `true` or `false`, never a raw float, so a processor that rounds the last bit differently
+(fused multiply-add on ARM) cannot break it. The thresholds leave a margin of about 2.6x (largest error 0.057 against 0.15) to 20x (prediction at 0) against the measured
+result, so they test that the network learned, not what exactly it learned.
+
+### Where Interpretator does not show a concept
+Static typing, type inference, generics, multiple inheritance and prototype-based inheritance are not in
+this program. Lox is dynamically typed, so a wrong layer fails when it runs; a statically typed language
+would reject it before. A full statement of what Lox and Go do instead is completed with the rest of the
+concepts map in the last pull request.
