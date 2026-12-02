@@ -105,3 +105,37 @@ func TestNewTensorAcceptsTheCeiling(t *testing.T) {
 		t.Errorf("NewTensor(ceiling, 1) = %v, %v, want a tensor", tensor, err)
 	}
 }
+
+func TestNewTensorStartsWithAZeroGradient(t *testing.T) {
+	tensor, _ := autograd.NewTensor(2, 2, []float64{1, 2, 3, 4})
+
+	if got := tensor.Grad(); !slices.Equal(got, []float64{0, 0, 0, 0}) {
+		t.Errorf("Grad() = %v, want four zeros", got)
+	}
+}
+
+func TestGradIsACopy(t *testing.T) {
+	tensor, _ := autograd.NewTensor(1, 2, []float64{1, 2})
+
+	tensor.Grad()[0] = 99
+
+	if got := tensor.Grad(); !slices.Equal(got, []float64{0, 0}) {
+		t.Errorf("Grad() = %v, want [0 0]: the slice from Grad must not reach the tensor", got)
+	}
+}
+
+func TestDetachGivesAFreshLeafWithTheSameNumbers(t *testing.T) {
+	tensor, _ := autograd.NewTensor(2, 2, []float64{1, 2, 3, 4})
+
+	detached := tensor.Detach()
+
+	if detached == tensor {
+		t.Error("Detach() returned the same tensor, want a new one")
+	}
+	if detached.Rows() != 2 || detached.Cols() != 2 || !slices.Equal(detached.Data(), []float64{1, 2, 3, 4}) {
+		t.Errorf("Detach() = %dx%d %v, want 2x2 [1 2 3 4]", detached.Rows(), detached.Cols(), detached.Data())
+	}
+	if got := detached.Grad(); !slices.Equal(got, []float64{0, 0, 0, 0}) {
+		t.Errorf("Detach().Grad() = %v, want four zeros", got)
+	}
+}
