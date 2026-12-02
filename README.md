@@ -15,7 +15,7 @@ tested on its own.
 
 | Use case | Example | Shown in |
 |---|---|---|
-| Arithmetic, strings, comparison, logic | `print (1 + 2) * 3 == 9 and "a" + "b" == "ab";` | `testdata/arithmetic.src` |
+| Arithmetic (`+ - * / %`), strings, comparison, logic | `print (1 + 2) * 3 == 9 and "a" + "b" == "ab";` | `testdata/arithmetic.src` |
 | Variables and nested block scope | `var a = 1; { var a = 2; print a; } print a;` | `testdata/scopes.src` |
 | Control flow | `if`, `else`, `while`, `for`, short-circuit `and`/`or` | `testdata/control_flow.src` |
 | Functions, recursion, closures | `fun makeCounter() { var i = 0; fun count() { i = i + 1; return i; } return count; }` | `testdata/closures.src`, `testdata/fibonacci.src` |
