@@ -209,3 +209,25 @@ func (t *Tensor) mapElements(apply func(float64) float64) *Tensor {
 	}
 	return newLeaf(t.rows, t.cols, data)
 }
+
+// Sum returns a 1x1 tensor holding the sum of every number, or ErrOverflow.
+func (t *Tensor) Sum() (*Tensor, error) {
+	return t.reduce(1)
+}
+
+// Mean returns a 1x1 tensor holding the average of the numbers. The sum is taken first,
+// so a sum that leaves the float range is ErrOverflow even if the average would not.
+func (t *Tensor) Mean() (*Tensor, error) {
+	return t.reduce(float64(len(t.data)))
+}
+
+func (t *Tensor) reduce(divisor float64) (*Tensor, error) {
+	var total float64
+	for _, number := range t.data {
+		total += number
+	}
+	if notFinite(total) {
+		return nil, ErrOverflow
+	}
+	return newLeaf(1, 1, []float64{total / divisor}), nil
+}
