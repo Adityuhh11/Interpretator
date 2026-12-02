@@ -801,6 +801,11 @@ func TestBackwardThroughMatMulMatchesFiniteDifferences(t *testing.T) {
 	})
 }
 
+func twoLayers(draw *rand.Rand) []autograd.Shape {
+	shapes := denseLayer(draw)
+	return append(shapes, autograd.Shape{Rows: shapes[1].Cols, Cols: 1 + draw.IntN(4)})
+}
+
 func oneMatrix(draw *rand.Rand) []autograd.Shape {
 	return []autograd.Shape{matrixShape(draw)}
 }
@@ -846,13 +851,11 @@ func TestBackwardOfActivationsAndReductionsMatchesFiniteDifferences(t *testing.T
 			},
 		},
 		{
-			name: "given relu(x @ w + b) @ v, two layers with a ReLU between them",
-			shapes: func(draw *rand.Rand) []autograd.Shape {
-				return append(denseLayer(draw), autograd.Shape{Rows: 1 + draw.IntN(4), Cols: 1 + draw.IntN(4)})
-			},
+			name:   "given relu(x @ w + b) @ v, two layers with a ReLU between them",
+			shapes: twoLayers,
 			build: func(t *testing.T, inputs []*autograd.Tensor) *autograd.Tensor {
 				hidden := mustTensor(t)(mustTensor(t)(inputs[0].MatMul(inputs[1])).Add(inputs[2])).ReLU()
-				return mustTensor(t)(hidden.MatMul(tensorOf(t, hidden.Cols(), 1, make([]float64, hidden.Cols())...)))
+				return mustTensor(t)(hidden.MatMul(inputs[3]))
 			},
 		},
 	})
