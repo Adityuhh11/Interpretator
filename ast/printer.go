@@ -24,6 +24,8 @@ func Print(expr Expr) string {
 		return parenthesize(node.Operator.Lexeme, node.Left, node.Right)
 	case *Call:
 		return parenthesize("call", append([]Expr{node.Callee}, node.Arguments...)...)
+	case *Lambda:
+		return printLambda(node)
 	case *Get:
 		return "(get " + Print(node.Object) + " " + node.Name.Lexeme + ")"
 	case *Set:
@@ -98,11 +100,20 @@ func PrintStatement(stmt Stmt) string {
 }
 
 func printFunction(node *FunctionStmt) string {
+	return printFunctionParts("fun", node, node.Name.Lexeme)
+}
+
+func printLambda(node *Lambda) string {
+	return printFunctionParts("lambda", node.Function)
+}
+
+func printFunctionParts(keyword string, node *FunctionStmt, name ...string) string {
 	names := make([]string, 0, len(node.Params))
 	for _, param := range node.Params {
 		names = append(names, param.Lexeme)
 	}
-	parts := []string{"fun", node.Name.Lexeme, "(" + strings.Join(names, " ") + ")"}
+	parts := append([]string{keyword}, name...)
+	parts = append(parts, "("+strings.Join(names, " ")+")")
 	for _, statement := range node.Body {
 		parts = append(parts, PrintStatement(statement))
 	}

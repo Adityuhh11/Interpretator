@@ -670,3 +670,41 @@ func TestPrintClassWithSuperclass(t *testing.T) {
 		})
 	}
 }
+
+func TestPrintLambda(t *testing.T) {
+	printA := &ast.PrintStmt{Expression: &ast.Variable{Name: identifier("a")}}
+	tests := []struct {
+		name string
+		expr ast.Expr
+		want string
+	}{
+		{
+			name: "given a lambda without parameters and body, prints the word lambda and empty parentheses",
+			expr: &ast.Lambda{Function: &ast.FunctionStmt{}},
+			want: "(lambda ())",
+		},
+		{
+			name: "given parameters, prints their names in order",
+			expr: &ast.Lambda{Function: &ast.FunctionStmt{Params: []token.Token{identifier("a"), identifier("b")}}},
+			want: "(lambda (a b))",
+		},
+		{
+			name: "given a body, prints each statement after the parameters",
+			expr: &ast.Lambda{Function: &ast.FunctionStmt{Params: []token.Token{identifier("a")}, Body: []ast.Stmt{printA}}},
+			want: "(lambda (a) (print a))",
+		},
+		{
+			name: "given a lambda as an argument, prints it inside the call",
+			expr: &ast.Call{Callee: &ast.Variable{Name: identifier("apply")}, Arguments: []ast.Expr{&ast.Lambda{Function: &ast.FunctionStmt{}}}},
+			want: "(call apply (lambda ()))",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ast.Print(tt.expr); got != tt.want {
+				t.Errorf("Print = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
