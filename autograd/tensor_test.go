@@ -1032,3 +1032,21 @@ func TestRandnRejectsWhatCannotBeATensor(t *testing.T) {
 		})
 	}
 }
+
+// This pins the promise of ADR-043 that a seed gives the same numbers on every machine and
+// every run. The expected numbers were recorded from this implementation, so the test
+// detects a change; it does not prove the numbers are right.
+func TestRandnPinsItsFirstNumbersForASeed(t *testing.T) {
+	want := []float64{1.6407940891549908, -0.65639620740672411, 0.86337353133593442, -0.28489524113170894, 0.60323612090737455}
+
+	tensor, err := autograd.Randn(1, 5, 42)
+
+	if err != nil {
+		t.Fatalf("Randn() error: %v", err)
+	}
+	for index, number := range tensor.Data() {
+		if !closeTo(number, want[index]) {
+			t.Errorf("element %d = %v, want %v", index, number, want[index])
+		}
+	}
+}
