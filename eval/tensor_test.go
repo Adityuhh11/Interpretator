@@ -181,3 +181,49 @@ func TestInterpretTensorBackward(t *testing.T) {
 		{name: "given a gradient too large for a number, backward reports an overflow", source: "var x = tensor([[0.00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001]]); sum(x * 100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 * 100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000).backward();", wantError: "1:649 Runtime error at ')': Number overflow."},
 	})
 }
+
+func TestInterpretLinspace(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given 0, 1 and 5, gives five evenly spaced numbers including both ends", source: "print linspace(0, 1, 5);", wantOutput: "[0, 0.25, 0.5, 0.75, 1]\n"},
+		{name: "given a count of 1, gives only the lower bound", source: "print linspace(3, 9, 1);", wantOutput: "[3]\n"},
+		{name: "given a count of 0, gives an empty list", source: "print linspace(2, 5, 0);", wantOutput: "[]\n"},
+		{name: "given a count of 2, gives both bounds", source: "print linspace(0, 1, 2);", wantOutput: "[0, 1]\n"},
+		{name: "given descending bounds, counts down", source: "print linspace(1, 0, 3);", wantOutput: "[1, 0.5, 0]\n"},
+		{name: "given bounds around zero, the middle is exactly zero", source: "print linspace(-1, 1, 3);", wantOutput: "[-1, 0, 1]\n"},
+		{name: "given bounds that are not exact in binary, the last element is exactly the upper bound", source: "print linspace(0.1, 0.3, 3)[2] == 0.3;", wantOutput: "true\n"},
+		{name: "given a count written with a zero fraction, accepts it", source: "print len(linspace(0, 1, 4.0));", wantOutput: "4\n"},
+		{name: "given the largest allowed count, builds that many numbers", source: "print len(linspace(0, 1, 1000000));", wantOutput: "1000000\n"},
+		{name: "given a linspace, column turns it into a tensor", source: "print column(linspace(0, 1, 3));", wantOutput: "tensor(3x1) [[0], [0.5], [1]]\n"},
+		{name: "given a string bound, reports that bounds must be numbers", source: "print linspace(\"a\", 1, 2);", wantError: "1:25 Runtime error at ')': The bounds of linspace() must be numbers."},
+		{name: "given a nil bound, reports the same", source: "print linspace(0, nil, 2);", wantError: "1:25 Runtime error at ')': The bounds of linspace() must be numbers."},
+		{name: "given a fractional count, reports the count rule", source: "print linspace(0, 1, 2.5);", wantError: "1:25 Runtime error at ')': The count of linspace() must be a whole number from 0 to 1000000."},
+		{name: "given a negative count, reports the same", source: "print linspace(0, 1, -1);", wantError: "1:24 Runtime error at ')': The count of linspace() must be a whole number from 0 to 1000000."},
+		{name: "given a string count, reports the same", source: "print linspace(0, 1, \"x\");", wantError: "1:25 Runtime error at ')': The count of linspace() must be a whole number from 0 to 1000000."},
+		{name: "given a count above the limit, reports the same", source: "print linspace(0, 1, 1000001);", wantError: "1:29 Runtime error at ')': The count of linspace() must be a whole number from 0 to 1000000."},
+		{name: "given one argument, reports the arity", source: "print linspace(1);", wantError: "1:17 Runtime error at ')': Expected 3 arguments but got 1."},
+	})
+}
+
+func TestInterpretRandn(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given 2, 3 and a seed, gives a 2x3 tensor", source: "print randn(2, 3, 42).rows * 10 + randn(2, 3, 42).cols;", wantOutput: "23\n"},
+		{name: "given the same arguments twice, gives the same numbers", source: "print randn(2, 3, 7).toList() == randn(2, 3, 7).toList();", wantOutput: "true\n"},
+		{name: "given two seeds, gives different numbers", source: "print randn(2, 3, 7).toList() == randn(2, 3, 8).toList();", wantOutput: "false\n"},
+		{name: "given the seed 42, the first number is pinned", source: "print randn(1, 1, 42).get(0, 0);", wantOutput: "1.6407940891549908\n"},
+		{name: "given the seed 0, it is accepted", source: "print randn(1, 1, 0).rows;", wantOutput: "1\n"},
+		{name: "given the largest allowed seed, it is accepted", source: "print randn(1, 1, 9007199254740992).rows;", wantOutput: "1\n"},
+		{name: "given an odd number of elements, every one is filled", source: "print randn(1, 3, 1).toList()[0][2] != 0;", wantOutput: "true\n"},
+		{name: "given two calls in one program, they do not share a generator", source: "print randn(1, 1, 5).get(0, 0) == randn(1, 1, 5).get(0, 0);", wantOutput: "true\n"},
+		{name: "given zero rows, reports the shape rule", source: "print randn(0, 3, 1);", wantError: "1:20 Runtime error at ')': The shape of randn() must be whole numbers of at least 1."},
+		{name: "given a fractional row count, reports the same", source: "print randn(1.5, 3, 1);", wantError: "1:22 Runtime error at ')': The shape of randn() must be whole numbers of at least 1."},
+		{name: "given a string row count, reports the same", source: "print randn(\"a\", 3, 1);", wantError: "1:22 Runtime error at ')': The shape of randn() must be whole numbers of at least 1."},
+		{name: "given a negative column count, reports the same", source: "print randn(2, -1, 1);", wantError: "1:21 Runtime error at ')': The shape of randn() must be whole numbers of at least 1."},
+		{name: "given a negative seed, reports the seed rule", source: "print randn(2, 3, -1);", wantError: "1:21 Runtime error at ')': The seed of randn() must be a whole number from 0 to 9007199254740992."},
+		{name: "given a fractional seed, reports the same", source: "print randn(2, 3, 1.5);", wantError: "1:22 Runtime error at ')': The seed of randn() must be a whole number from 0 to 9007199254740992."},
+		{name: "given a string seed, reports the same", source: "print randn(2, 3, \"a\");", wantError: "1:22 Runtime error at ')': The seed of randn() must be a whole number from 0 to 9007199254740992."},
+		{name: "given a seed above 2^53, reports the same", source: "print randn(2, 3, 9007199254740994);", wantError: "1:35 Runtime error at ')': The seed of randn() must be a whole number from 0 to 9007199254740992."},
+		{name: "given more numbers than the ceiling, reports the ceiling", source: "print randn(1001, 1000, 1);", wantError: "1:26 Runtime error at ')': A tensor can hold at most 1000000 numbers."},
+		{name: "given a row count beyond any integer, reports the ceiling and allocates nothing", source: "print randn(1000000000000, 1000000000000, 1);", wantError: "1:44 Runtime error at ')': A tensor can hold at most 1000000 numbers."},
+		{name: "given one argument, reports the arity", source: "print randn(1);", wantError: "1:14 Runtime error at ')': Expected 3 arguments but got 1."},
+	})
+}
