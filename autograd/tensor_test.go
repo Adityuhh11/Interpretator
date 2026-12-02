@@ -283,3 +283,30 @@ func TestShapeString(t *testing.T) {
 		t.Errorf("Shape{3, 2}.String() = %q, want 3x2", got)
 	}
 }
+
+func TestElementwiseOperationsReportOverflow(t *testing.T) {
+	tests := []struct {
+		name      string
+		operation string
+		left      *autograd.Tensor
+		right     *autograd.Tensor
+	}{
+		{name: "given two huge numbers, then Mul overflows", operation: "*", left: tensorOf(t, 1, 2, 1, 1e200), right: tensorOf(t, 1, 2, 1, 1e200)},
+		{name: "given two largest floats, then Add overflows", operation: "+", left: tensorOf(t, 1, 1, math.MaxFloat64), right: tensorOf(t, 1, 1, math.MaxFloat64)},
+		{name: "given the most negative float minus a positive one, then Sub overflows", operation: "-", left: tensorOf(t, 1, 1, -math.MaxFloat64), right: tensorOf(t, 1, 1, math.MaxFloat64)},
+		{name: "given one overflowing element among fine ones, then the whole result is an error", operation: "*", left: tensorOf(t, 2, 2, 1, 2, 3, 1e200), right: tensorOf(t, 1, 1, 1e200)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := elementwiseOperations[tt.operation].apply(tt.left, tt.right)
+
+			if !errors.Is(err, autograd.ErrOverflow) {
+				t.Errorf("error = %v, want ErrOverflow", err)
+			}
+			if result != nil {
+				t.Errorf("result = %v, want nil with the error", result)
+			}
+		})
+	}
+}
