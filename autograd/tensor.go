@@ -178,9 +178,14 @@ func (t *Tensor) elementwise(operation string, other *Tensor, apply, localLeft, 
 	result := newLeaf(plan.shape.Rows, plan.shape.Cols, data)
 	result.parents = []*Tensor{t, other}
 	result.propagate = func() {
-		for index, gradient := range result.grad {
-			t.grad[index] += localLeft(t.data[index], other.data[index]) * gradient
-			other.grad[index] += localRight(t.data[index], other.data[index]) * gradient
+		for row := 0; row < plan.shape.Rows; row++ {
+			for column := 0; column < plan.shape.Cols; column++ {
+				gradient := result.grad[row*plan.shape.Cols+column]
+				leftIndex, rightIndex := plan.left.at(row, column), plan.right.at(row, column)
+				// += also sums the shares of an operand that was applied to many elements.
+				t.grad[leftIndex] += localLeft(t.data[leftIndex], other.data[rightIndex]) * gradient
+				other.grad[rightIndex] += localRight(t.data[leftIndex], other.data[rightIndex]) * gradient
+			}
 		}
 	}
 	return result, nil
