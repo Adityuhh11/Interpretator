@@ -675,3 +675,52 @@ func TestBackwardNeedsA1x1Result(t *testing.T) {
 		})
 	}
 }
+
+func matrixShape(draw *rand.Rand) autograd.Shape {
+	return autograd.Shape{Rows: 1 + draw.IntN(5), Cols: 1 + draw.IntN(5)}
+}
+
+func matrixAndScalar(draw *rand.Rand) []autograd.Shape {
+	return []autograd.Shape{matrixShape(draw), {Rows: 1, Cols: 1}}
+}
+
+func scalarAndMatrix(draw *rand.Rand) []autograd.Shape {
+	return []autograd.Shape{{Rows: 1, Cols: 1}, matrixShape(draw)}
+}
+
+func matrixAndRow(draw *rand.Rand) []autograd.Shape {
+	shape := matrixShape(draw)
+	return []autograd.Shape{shape, {Rows: 1, Cols: shape.Cols}}
+}
+
+func rowAndMatrix(draw *rand.Rand) []autograd.Shape {
+	shape := matrixShape(draw)
+	return []autograd.Shape{{Rows: 1, Cols: shape.Cols}, shape}
+}
+
+func scalarAndRow(draw *rand.Rand) []autograd.Shape {
+	return []autograd.Shape{{Rows: 1, Cols: 1}, {Rows: 1, Cols: 1 + draw.IntN(5)}}
+}
+
+func TestBackwardThroughBroadcastingMatchesFiniteDifferences(t *testing.T) {
+	var cases []gradientCase
+	for _, operation := range []string{"+", "-", "*"} {
+		cases = append(cases,
+			gradientCase{name: "given a matrix " + operation + " a 1x1", shapes: matrixAndScalar, build: apply(operation)},
+			gradientCase{name: "given a 1x1 " + operation + " a matrix", shapes: scalarAndMatrix, build: apply(operation)},
+			gradientCase{name: "given a matrix " + operation + " a 1xc row", shapes: matrixAndRow, build: apply(operation)},
+			gradientCase{name: "given a 1xc row " + operation + " a matrix", shapes: rowAndMatrix, build: apply(operation)},
+			gradientCase{name: "given a 1x1 " + operation + " a row", shapes: scalarAndRow, build: apply(operation)},
+		)
+	}
+	cases = append(cases, gradientCase{
+		name:   "given a bias row used twice, once on each side of a product",
+		shapes: matrixAndRow,
+		build: func(t *testing.T, inputs []*autograd.Tensor) *autograd.Tensor {
+			shifted := mustTensor(t)(inputs[0].Add(inputs[1]))
+			return mustTensor(t)(shifted.Mul(inputs[1]))
+		},
+	})
+
+	checkGradients(t, cases)
+}
