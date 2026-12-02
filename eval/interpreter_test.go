@@ -373,7 +373,7 @@ func FuzzInterpret(f *testing.F) {
 		"{ var a = 1; { print a; } }", "var a = 1; { var a = a + 1; print a; } print a;",
 		"{ var a = 1; } print a;", "{ print -nil; }", "{", "}", "{ }", "var;", "var 1;",
 		"print;", "1 = 2;", "(a) = 3;", "a = b = c = 4;", "{ { { { var a; } } } }",
-		"var a = \"x\"; var a = a + a; print a;", "print 1 +;\nprint 2;", "@",
+		"var a = \"x\"; var a = a + a; print a;", "print 1 +;\nprint 2;", "$",
 		"if (true) print 1; else print 2;", "if (nil) print 1;", "if (-nil) print 1;",
 		"if (true) if (false) print 1; else print 2;", "if (true) { var a = 1; } print a;",
 		"print \"hi\" or 2;", "print nil and 1 / 0;", "print 1 / 0 or true;", "var a; a or (a = 2);",

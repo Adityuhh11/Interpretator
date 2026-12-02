@@ -90,13 +90,13 @@ func TestScanUnexpectedCharacter(t *testing.T) {
 	runScanCases(t, []scanCase{
 		{
 			name:    "given an unknown character, reports it and still returns EOF",
-			source:  "@",
+			source:  "$",
 			want:    []token.Token{tok(token.EOF, "", 1, 2)},
 			wantErr: "1:1 Error: Unexpected character.",
 		},
 		{
 			name:    "given an unknown character before a valid one, keeps scanning",
-			source:  "@(",
+			source:  "$(",
 			want:    []token.Token{tok(token.LeftParen, "(", 1, 2), tok(token.EOF, "", 1, 3)},
 			wantErr: "1:1 Error: Unexpected character.",
 		},
@@ -104,7 +104,7 @@ func TestScanUnexpectedCharacter(t *testing.T) {
 }
 
 func TestScanErrorIsStructured(t *testing.T) {
-	_, err := scanner.Scan("(@")
+	_, err := scanner.Scan("($")
 
 	var scanErr *scanner.Error
 	if !errors.As(err, &scanErr) {
@@ -466,19 +466,19 @@ func TestScanMultipleErrors(t *testing.T) {
 	runScanCases(t, []scanCase{
 		{
 			name:    "given two unknown characters on one line, reports both in source order",
-			source:  "@#",
+			source:  "$#",
 			want:    []token.Token{tok(token.EOF, "", 1, 3)},
 			wantErr: "1:1 Error: Unexpected character.\n1:2 Error: Unexpected character.",
 		},
 		{
 			name:    "given an unknown character on each of two lines, each error carries its own line",
-			source:  "@\n#",
+			source:  "$\n#",
 			want:    []token.Token{tok(token.EOF, "", 2, 2)},
 			wantErr: "1:1 Error: Unexpected character.\n2:1 Error: Unexpected character.",
 		},
 		{
 			name:   "given an error between two valid tokens, both tokens keep their columns",
-			source: "(@)",
+			source: "($)",
 			want: []token.Token{
 				tok(token.LeftParen, "(", 1, 1),
 				tok(token.RightParen, ")", 1, 3),
@@ -488,13 +488,13 @@ func TestScanMultipleErrors(t *testing.T) {
 		},
 		{
 			name:    "given an error on line 2, the column counts from the start of that line",
-			source:  "(\n@",
+			source:  "(\n$",
 			want:    []token.Token{tok(token.LeftParen, "(", 1, 1), tok(token.EOF, "", 2, 2)},
 			wantErr: "2:1 Error: Unexpected character.",
 		},
 		{
 			name:    "given an unknown character then an unterminated string, reports both and points the second at the opening quote",
-			source:  `@ "abc`,
+			source:  `$ "abc`,
 			want:    []token.Token{tok(token.EOF, "", 1, 7)},
 			wantErr: "1:1 Error: Unexpected character.\n1:3 Error: Unterminated string.",
 		},
@@ -506,7 +506,7 @@ func TestScanMultipleErrors(t *testing.T) {
 		},
 		{
 			name:    "given an invalid number followed by an unknown character, reports both",
-			source:  strings.Repeat("9", 400) + "@",
+			source:  strings.Repeat("9", 400) + "$",
 			want:    []token.Token{tok(token.EOF, "", 1, 402)},
 			wantErr: "1:1 Error: Invalid number.\n1:401 Error: Unexpected character.",
 		},
@@ -514,7 +514,7 @@ func TestScanMultipleErrors(t *testing.T) {
 }
 
 func FuzzScan(f *testing.F) {
-	seeds := []string{"", "(){}", "!=", `"abc`, "12.5", "12.", "// comment", "var x = 1;", "@", "\"a\nb\"", "\r\n"}
+	seeds := []string{"", "(){}", "!=", `"abc`, "12.5", "12.", "// comment", "var x = 1;", "$", "\"a\nb\"", "\r\n"}
 	for _, seed := range seeds {
 		f.Add(seed)
 	}
