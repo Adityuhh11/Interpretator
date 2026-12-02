@@ -38,3 +38,26 @@ func TestNewTensorKeepsItsShapeAndNumbers(t *testing.T) {
 		})
 	}
 }
+
+func TestTensorNumbersCannotBeChangedFromOutside(t *testing.T) {
+	t.Run("given the slice that built it is changed afterwards, then the tensor keeps the numbers it was given", func(t *testing.T) {
+		data := []float64{1, 2}
+		tensor, _ := autograd.NewTensor(1, 2, data)
+
+		data[0] = 99
+
+		if got := tensor.Data(); !slices.Equal(got, []float64{1, 2}) {
+			t.Errorf("Data() = %v, want [1 2]", got)
+		}
+	})
+
+	t.Run("given the slice from Data is changed, then the tensor is unchanged", func(t *testing.T) {
+		tensor, _ := autograd.NewTensor(1, 2, []float64{1, 2})
+
+		tensor.Data()[0] = 99
+
+		if got := tensor.Data(); !slices.Equal(got, []float64{1, 2}) {
+			t.Errorf("Data() = %v, want [1 2]", got)
+		}
+	})
+}
