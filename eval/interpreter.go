@@ -33,6 +33,8 @@ func NewInterpreter(stdout io.Writer, now func() time.Time) *Interpreter {
 	globals.Define("relu", newValueFunction("relu", autograd.ReLU))
 	globals.Define("len", newLenNative())
 	globals.Define("range", newRangeNative())
+	globals.Define("tensor", newTensorNative())
+	globals.Define("column", newColumnNative())
 	return &Interpreter{stdout: stdout, globals: globals, environment: globals, locals: make(map[ast.Expr]int)}
 }
 
