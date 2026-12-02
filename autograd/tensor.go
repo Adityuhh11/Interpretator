@@ -102,6 +102,10 @@ func (t *Tensor) Data() []float64 { return slices.Clone(t.data) }
 // on with respect to each number; zeros until then.
 func (t *Tensor) Grad() []float64 { return slices.Clone(t.grad) }
 
+// GradTensor returns the gradient as a new leaf of the same shape: a copy with no history,
+// so a later Backward cannot change it and Backward on a result made from it cannot reach t.
+func (t *Tensor) GradTensor() *Tensor { return newLeaf(t.rows, t.cols, t.grad) }
+
 // Detach returns a new leaf with a copy of the numbers: no history, a zero gradient.
 func (t *Tensor) Detach() *Tensor { return newLeaf(t.rows, t.cols, t.data) }
 
