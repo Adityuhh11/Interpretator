@@ -204,3 +204,82 @@ func TestElementwiseOperationsLeaveTheirOperandsAlone(t *testing.T) {
 		t.Errorf("operands changed to %v and %v, want [1 2] and [3 4]", left.Data(), right.Data())
 	}
 }
+
+func TestElementwiseOperationsBroadcast(t *testing.T) {
+	matrix := tensorOf(t, 2, 3, 1, 2, 3, 4, 5, 6)
+	tests := []struct {
+		name      string
+		operation string
+		left      *autograd.Tensor
+		right     *autograd.Tensor
+		wantShape autograd.Shape
+		want      []float64
+	}{
+		{name: "given a 1x1 on the right, then it is applied to every element", operation: "+", left: matrix, right: tensorOf(t, 1, 1, 10), wantShape: autograd.Shape{Rows: 2, Cols: 3}, want: []float64{11, 12, 13, 14, 15, 16}},
+		{name: "given a 1x1 on the left, then Sub keeps it as the left operand", operation: "-", left: tensorOf(t, 1, 1, 10), right: matrix, wantShape: autograd.Shape{Rows: 2, Cols: 3}, want: []float64{9, 8, 7, 6, 5, 4}},
+		{name: "given a 1x1 and a row, then the result is a row", operation: "*", left: tensorOf(t, 1, 1, 2), right: tensorOf(t, 1, 3, 1, 2, 3), wantShape: autograd.Shape{Rows: 1, Cols: 3}, want: []float64{2, 4, 6}},
+		{name: "given a 1xc row on the right, then it is applied to every row", operation: "+", left: matrix, right: tensorOf(t, 1, 3, 10, 20, 30), wantShape: autograd.Shape{Rows: 2, Cols: 3}, want: []float64{11, 22, 33, 14, 25, 36}},
+		{name: "given a 1xc row on the left, then Sub keeps it as the left operand", operation: "-", left: tensorOf(t, 1, 3, 10, 20, 30), right: matrix, wantShape: autograd.Shape{Rows: 2, Cols: 3}, want: []float64{9, 18, 27, 6, 15, 24}},
+		{name: "given a 1xc row on the right, then Mul scales each column", operation: "*", left: matrix, right: tensorOf(t, 1, 3, 1, 10, 100), wantShape: autograd.Shape{Rows: 2, Cols: 3}, want: []float64{1, 20, 300, 4, 50, 600}},
+		{name: "given a column and a 1x1, then the result is a column", operation: "+", left: tensorOf(t, 3, 1, 1, 2, 3), right: tensorOf(t, 1, 1, 1), wantShape: autograd.Shape{Rows: 3, Cols: 1}, want: []float64{2, 3, 4}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := elementwiseOperations[tt.operation].apply(tt.left, tt.right)
+
+			if err != nil {
+				t.Fatalf("%s() error: %v", elementwiseOperations[tt.operation].name, err)
+			}
+			if got := (autograd.Shape{Rows: result.Rows(), Cols: result.Cols()}); got != tt.wantShape {
+				t.Errorf("shape = %v, want %v", got, tt.wantShape)
+			}
+			if got := result.Data(); !slices.Equal(got, tt.want) {
+				t.Errorf("Data() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestElementwiseOperationsRejectShapesThatDoNotMatch(t *testing.T) {
+	tests := []struct {
+		name          string
+		operation     string
+		left          *autograd.Tensor
+		right         *autograd.Tensor
+		wantOperation string
+		wantMessage   string
+	}{
+		{name: "given 3x2 and 2x3, then Add reports both shapes", operation: "+", left: tensorOf(t, 3, 2, 1, 2, 3, 4, 5, 6), right: tensorOf(t, 2, 3, 1, 2, 3, 4, 5, 6), wantOperation: "add", wantMessage: "shapes 3x2 and 2x3 do not match"},
+		{name: "given a column against a matrix, then Sub rejects it because only rows broadcast", operation: "-", left: tensorOf(t, 3, 1, 1, 2, 3), right: tensorOf(t, 3, 2, 1, 2, 3, 4, 5, 6), wantOperation: "subtract", wantMessage: "shapes 3x1 and 3x2 do not match"},
+		{name: "given a row with the wrong number of columns, then Mul rejects it", operation: "*", left: tensorOf(t, 2, 2, 1, 2, 3, 4), right: tensorOf(t, 1, 3, 1, 2, 3), wantOperation: "multiply", wantMessage: "shapes 2x2 and 1x3 do not match"},
+		{name: "given two rows of different lengths, then Add rejects them", operation: "+", left: tensorOf(t, 1, 2, 1, 2), right: tensorOf(t, 1, 3, 1, 2, 3), wantOperation: "add", wantMessage: "shapes 1x2 and 1x3 do not match"},
+		{name: "given a row on the left and a column on the right, then Add rejects them", operation: "+", left: tensorOf(t, 1, 3, 1, 2, 3), right: tensorOf(t, 3, 1, 1, 2, 3), wantOperation: "add", wantMessage: "shapes 1x3 and 3x1 do not match"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := elementwiseOperations[tt.operation].apply(tt.left, tt.right)
+
+			var shapeError *autograd.ShapeError
+			if !errors.As(err, &shapeError) {
+				t.Fatalf("error = %v, want a *ShapeError", err)
+			}
+			if shapeError.Operation != tt.wantOperation {
+				t.Errorf("Operation = %q, want %q", shapeError.Operation, tt.wantOperation)
+			}
+			if shapeError.Error() != tt.wantMessage {
+				t.Errorf("Error() = %q, want %q", shapeError.Error(), tt.wantMessage)
+			}
+			if result != nil {
+				t.Errorf("result = %v, want nil with the error", result)
+			}
+		})
+	}
+}
+
+func TestShapeString(t *testing.T) {
+	if got := (autograd.Shape{Rows: 3, Cols: 2}).String(); got != "3x2" {
+		t.Errorf("Shape{3, 2}.String() = %q, want 3x2", got)
+	}
+}
