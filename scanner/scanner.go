@@ -94,6 +94,7 @@ var singleCharacterTokens = map[byte]token.Type{
 	'+': token.Plus,
 	';': token.Semicolon,
 	'*': token.Star,
+	'%': token.Percent,
 }
 
 func (s *Scanner) scanToken() {
