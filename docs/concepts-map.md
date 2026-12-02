@@ -3,6 +3,152 @@
 Course concept → where it lives in the code → the ADR or test that shows it.
 One short paragraph each; a paragraph is added in the pull request that adds the code.
 
+## Index by exam concept
+
+Each entry says where the concept lives, which ADR decided it, and which test shows it.
+The sections after this index go into more detail, one pull request at a time.
+
+### Type systems: static and dynamic typing
+Lox is dynamically typed (ADR-010, ADR-012): a value is any Go value behind `any`, and a
+wrong operand is found when the operation runs, as a runtime error with line and column
+(`1 + "a"` is "Operands must be two numbers or two strings."). Go, the language the
+interpreter is written in, is statically typed, so the same mistake in the interpreter's
+own code is a compile error. The resolver (`resolver/resolver.go`, ADR-029) is a static
+pass, but it checks scope, not types. Shown by the `wantError` rows of `eval/eval_test.go`
+and `eval/tensor_test.go`: a tensor, a differentiable value and a plain number are three
+kinds of number in one language, and mixing the first two is a run-time error.
+
+### Type inference (not shown by Lox)
+Lox has no type annotations and no type checker, so there is nothing to infer: a variable
+holds whatever it was last given. The nearest thing is in Go, where the compiler infers
+types (`var x = 1`, and the type argument of the generic `topologicalOrder` in
+`autograd/graph.go` is inferred from its call). A language with static types and inference
+(ML, Haskell, Rust) would work out that `fun (x) { return x * 2; }` takes and returns a
+number and reject `double("a")` before running. In Interpretator that call fails only when
+it runs.
+
+### Classes and objects
+`ClassStmt` in the parser, `Class` and `Instance` in `eval/class.go` and `eval/instance.go`,
+fields set with `this.x = ...`, methods bound to their instance (`bind`). Instances and
+classes are pointer values (ADR-032). Shown by `testdata/classes.src`, `bound_methods.src`
+and by the `Linear`, `Tanh` and `Model` classes of `testdata/sin_mlp.src`.
+
+### Inheritance
+One superclass, written `class Linear < Layer` (ADR-036): the subclass keeps a pointer to its
+superclass and a method is looked up through the chain (`findMethod`). `super.method()` is
+bound once per class declaration (ADR-037). Shown by `testdata/inheritance.src`,
+`super_chain.src` and `Tanh` inheriting `step` from `Layer` in `sin_mlp.src`.
+
+### Multiple and prototype-based inheritance (not shown by Lox)
+A Lox class has at most one superclass, so there is no diamond problem and no method
+resolution order to explain. JavaScript inherits through prototype objects instead of
+classes, and Python and C++ allow several superclasses. Go has neither classes nor
+inheritance: it composes structs and satisfies interfaces implicitly, which is how the
+interpreter's own types (`Callable`, `ast.Expr`) are polymorphic. `Model` in `sin_mlp.src`
+uses composition (it has layers), not inheritance.
+
+### Polymorphism, dynamic dispatch and late binding
+`Model.forward` calls `layer.forward(activation)` on every layer without knowing whether it
+is a `Linear` or a `Tanh`. Which method runs is decided when the call runs, from the class
+of the object found then (`Instance.get`, then `Class.findMethod` up the chain). That is
+late binding, and it is why a new layer type needs no change to `Model`. Shown by
+`testdata/sin_mlp.src` and `testdata/inheritance.src`. Operator overloading is the same idea
+one level down: `evaluateBinary` picks the meaning of `+`, `*` and `@` from the runtime types
+of the operands (`tensorBinary`, `differentiableBinary`; ADR-039, ADR-043).
+
+### Pure functions and referential transparency
+`autograd.Add`, `Tensor.MatMul`, `Tanh` and the other operations return a new value and
+change none of their arguments. `model.step(lr)` in `sin_mlp.src` returns a new model and
+leaves the old one as it was, which the golden program checks ("training leaves the old
+model untouched"). The one place that writes is `Backward`, and it writes only gradients,
+which is why `t.grad` returns a copy. ADR-039, ADR-042, ADR-043.
+
+### Anonymous functions (lambdas)
+`fun (x) { return x * 2; }` is an expression (ADR-041): the parser decides it with one token
+of look-ahead, and the evaluator makes a closure like any function. Shown by
+`testdata/lambdas.src` and `eval/lambda_test.go`.
+
+### Higher-order functions: map, filter, reduce
+`xs.map(fn)`, `xs.filter(fn)`, `xs.reduce(fn, start)` (ADR-042, `eval/list.go`). `reduce` is
+the general fold: the forward pass of the network is a `reduce` over its layers and the sine
+function is a `reduce` over the Taylor terms (`testdata/sin_mlp.src`). Shown by
+`testdata/lists.src` and `eval/list_callbacks_test.go`.
+
+### Critical architectural choices
+A tree-walking interpreter over a bytecode VM (ADR-001); errors as values (ADR-002,
+ADR-011); the resolver as its own pass (ADR-029); `autograd` as a leaf package that only
+`eval` imports, checked by depguard; tensors with their own backward closures instead of
+stored derivatives (ADR-043); a purely functional training step. Each ADR lists the
+alternatives it rejected and why.
+
+### Language implementation: lexing, parsing, semantic analysis
+Lexing in `scanner/scanner.go` (one table of single characters), recursive descent in
+`parser/parser.go` (ADR-006) with errors as values and recovery (ADR-007, ADR-017), semantic
+analysis in `resolver/resolver.go` (ADR-029, ADR-031), evaluation in `eval`. What each new
+piece of syntax cost is in the sections below: lambdas needed a one-token look-ahead
+(ADR-041), lists needed `[`, `]` and a postfix at the level of a call (ADR-042), `@` needed
+one token, one name in the `factor` rule and one case in `evaluateBinary` (ADR-043), and none
+of them needed a change to the resolver beyond one case per new syntax-tree node.
+
+### Interpreter, compiler and JIT; why the hot loop is native Go
+A compiler translates a program to machine code before it runs, a JIT does so while it runs
+for the parts that run often, and Interpretator walks the syntax tree and does the work
+itself (ADR-001). Walking a tree costs far more per operation than a machine instruction, so
+`a @ b` is one Lox operation that runs `m * k * n` multiply-adds in a Go loop
+(`Tensor.MatMul`). The interpreter's cost is paid once per matrix product and not once per
+number: vectorisation by making the operation coarse. The sine network trains in about a
+second for that reason. Shown by `testdata/sin_mlp.src`.
+
+### Define-by-run against static graphs
+A tensor result remembers the operation that made it, and `backward()` walks that history.
+The graph is built by running the program, so a Lox `if` or loop can change it from one
+training step to the next. A static graph (the early TensorFlow style) is described first and
+run afterwards. ADR-043; shown by `TestInterpretTensorBackward`.
+
+### Errors as values against panics and exceptions
+Every mistake in a user's program is an error value with line and column (`eval.RuntimeError`,
+`parser.Error`, `autograd.ShapeError`), returned up the call stack and printed by `cmd`; a panic means a
+bug in the interpreter. This is Go's convention (an `error` result and `errors.Is`/`As`),
+where Java, Python and JavaScript throw exceptions that unwind the stack on their own. The
+price is an `if err != nil` at every call; the gain is that the path of an error is visible in
+the code and a fuzz test can state "never panics". `return` is the one signal that uses the
+error channel on purpose (ADR-024). ADR-002, ADR-011; shown by `FuzzInterpret`,
+`FuzzTensorBackward` and every `wantError` row in the tests.
+
+### Memory management and graph lifetime
+Go's garbage collector frees everything; the interpreter frees nothing by hand. A tensor graph
+stays alive while anything points at its result. The training step
+`w = (w - lr * w.grad).detach();` rebinds `w` to a leaf with no history, so the graph of the
+step that just ended is unreachable and collected. Without `detach()` each new `w` would point
+back to the old graph and the graph would grow by a step per step. ADR-039, ADR-043; shown by
+`TestDetachCutsTheGradient` and the 4,000-step loop in `sin_mlp.src`.
+
+### Value semantics against reference semantics
+A list is an immutable value compared by its elements (`[1] == [1]` is true, ADR-042); a tensor
+is a node with a gradient that `backward()` writes, so `==` is identity and `t.grad` hands out
+a copy (ADR-043). Instances and functions are references. Shown by
+`TestInterpretTensorIdentity` and `testdata/lists.src`.
+
+### Iteration instead of recursion
+Walking a graph in topological order uses an explicit stack (`topologicalOrder` in
+`autograd/graph.go`, shared by scalar values and tensors) because a Lox loop can build a chain
+hundreds of thousands of nodes deep and a recursive walk would overflow the Go stack. Lox
+functions have a call-depth limit for the same reason (ADR-025). Shown by
+`TestBackwardHandlesALongChain` and `TestTensorBackwardHandlesALongChain`.
+
+### Design by contract
+Each operation states what it needs and checks it first, in the function that needs it, and a
+violation is reported, never repaired: `a @ b` needs matching inner sizes ("Shapes 2x3 and 2x3
+can't be multiplied."), `backward()` needs a `1 x 1` tensor, `xs[i]` needs a whole number in
+range, `randn` needs a seed it can represent exactly. ADR-042, ADR-043; shown by
+`TestBackwardNeedsA1x1Result` and the error rows of `eval/tensor_test.go`.
+
+### Testing against an oracle, and deterministic randomness
+Every analytic gradient is compared with central finite differences on random shapes from a
+seeded generator, so the test does not share code with the thing it tests. `randn` is a pure
+function of its seed, so the sine program and its golden output are the same on every run.
+SE_10; shown by `checkGradients` in `autograd/tensor_test.go` and `testdata/sin_mlp.src`.
+
 ## Differentiable scalar values
 
 ### Operator overloading by dispatch on the operand types
@@ -40,8 +186,8 @@ and gradient must be finite. ADR-002, ADR-011, ADR-039; `FuzzBackward` checks "n
 panics, or `ErrOverflow`, or every gradient finite".
 
 ### Iteration instead of recursion
-`dependencies` in `autograd/value.go` is an explicit-stack depth-first search that yields
-a topological order. A Lox loop can build a chain a million nodes deep, and a recursive
+`topologicalOrder` in `autograd/graph.go` is an explicit-stack depth-first search that yields
+a topological order (it began as `dependencies` in `autograd/value.go`). A Lox loop can build a chain a million nodes deep, and a recursive
 walk would overflow the Go stack. Shown by `TestBackwardHandlesALongChain` in
 `autograd/value_test.go`.
 

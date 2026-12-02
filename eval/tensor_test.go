@@ -227,3 +227,14 @@ func TestInterpretRandn(t *testing.T) {
 		{name: "given one argument, reports the arity", source: "print randn(1);", wantError: "1:14 Runtime error at ')': Expected 3 arguments but got 1."},
 	})
 }
+
+func TestInterpretTensorBoundaries(t *testing.T) {
+	assertPrograms(t, []programCase{
+		{name: "given an empty first row and a longer second row, reports that rows must match", source: "print tensor([[], [1]]);", wantError: "1:23 Runtime error at ')': Rows of a tensor must all have the same length."},
+		{name: "given a first row and then an empty row, reports that rows must match", source: "print tensor([[1], []]);", wantError: "1:23 Runtime error at ')': Rows of a tensor must all have the same length."},
+		{name: "given exactly the ceiling as a row count, builds the tensor", source: "print randn(1000000, 1, 1).rows;", wantOutput: "1000000\n"},
+		{name: "given exactly the ceiling as a column count, builds the tensor", source: "print randn(1, 1000000, 1).cols;", wantOutput: "1000000\n"},
+		{name: "given one more than the ceiling as a row count, reports the ceiling", source: "print randn(1000001, 1, 1);", wantError: "1:26 Runtime error at ')': A tensor can hold at most 1000000 numbers."},
+		{name: "given one more than the ceiling as a column count, reports the ceiling", source: "print randn(1, 1000001, 1);", wantError: "1:26 Runtime error at ')': A tensor can hold at most 1000000 numbers."},
+	})
+}
