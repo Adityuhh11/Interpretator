@@ -235,20 +235,36 @@ func (t *Tensor) MatMul(other *Tensor) (*Tensor, error) {
 
 // Tanh returns the hyperbolic tangent of every number. It cannot overflow, so it has no error.
 func (t *Tensor) Tanh() *Tensor {
-	return t.mapElements(math.Tanh)
+	return t.mapElements(math.Tanh, func(_, output float64) float64 { return 1 - output*output })
 }
 
-// ReLU returns each number if it is positive and 0 otherwise.
+// ReLU returns each number if it is positive and 0 otherwise. At 0 the derivative is taken to be 0.
 func (t *Tensor) ReLU() *Tensor {
-	return t.mapElements(func(x float64) float64 { return max(x, 0) })
+	return t.mapElements(
+		func(x float64) float64 { return max(x, 0) },
+		func(input, _ float64) float64 {
+			if input > 0 {
+				return 1
+			}
+			return 0
+		})
 }
 
-func (t *Tensor) mapElements(apply func(float64) float64) *Tensor {
+// mapElements applies apply to every number; slope is the derivative of apply, given the
+// input and the output it produced.
+func (t *Tensor) mapElements(apply func(float64) float64, slope func(input, output float64) float64) *Tensor {
 	data := make([]float64, len(t.data))
 	for index, number := range t.data {
 		data[index] = apply(number)
 	}
-	return newLeaf(t.rows, t.cols, data)
+	result := newLeaf(t.rows, t.cols, data)
+	result.parents = []*Tensor{t}
+	result.propagate = func() {
+		for index := range t.grad {
+			t.grad[index] += slope(t.data[index], result.data[index]) * result.grad[index]
+		}
+	}
+	return result
 }
 
 // Sum returns a 1x1 tensor holding the sum of every number, or ErrOverflow.
@@ -274,7 +290,7 @@ func (t *Tensor) reduce(divisor float64) (*Tensor, error) {
 	result.parents = []*Tensor{t}
 	result.propagate = func() {
 		for index := range t.grad {
-			t.grad[index] += result.grad[0]
+			t.grad[index] += result.grad[0] / divisor
 		}
 	}
 	return result, nil
