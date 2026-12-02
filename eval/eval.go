@@ -1,11 +1,13 @@
 package eval
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
 
 	"github.com/Adityuhh11/Interpretator/ast"
+	"github.com/Adityuhh11/Interpretator/autograd"
 	"github.com/Adityuhh11/Interpretator/token"
 )
 
@@ -132,13 +134,20 @@ func (i *Interpreter) evaluateCall(node *ast.Call) (any, error) {
 	}
 	i.callDepth++
 	defer func() { i.callDepth-- }()
-	return function.Call(i, arguments)
+	result, err := function.Call(i, arguments)
+	if failure, isFailure := errors.AsType[*nativeFailure](err); isFailure {
+		return nil, &RuntimeError{Token: node.Paren, Message: failure.Error()}
+	}
+	return result, err
 }
 
 func (i *Interpreter) evaluateGet(node *ast.Get) (any, error) {
 	object, err := i.Evaluate(node.Object)
 	if err != nil {
 		return nil, err
+	}
+	if value, isValue := object.(*autograd.Value); isValue {
+		return valueProperty(value, node.Name)
 	}
 	instance, isInstance := object.(*Instance)
 	if !isInstance {
@@ -288,6 +297,9 @@ func (i *Interpreter) evaluateBinary(node *ast.Binary) (any, error) {
 	right, err := i.Evaluate(node.Right)
 	if err != nil {
 		return nil, err
+	}
+	if result, handled, err := differentiableBinary(node.Operator, left, right); handled {
+		return result, err
 	}
 
 	switch node.Operator.Type {

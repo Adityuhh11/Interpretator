@@ -1,0 +1,4 @@
+var n = 3;
+print n;
+n.backward();
+print "never";
