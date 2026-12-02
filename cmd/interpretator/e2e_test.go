@@ -70,6 +70,7 @@ func TestEndToEnd(t *testing.T) {
 		{name: "closures", wantCode: exitOK},
 		{name: "lambdas", wantCode: exitOK},
 		{name: "lists", wantCode: exitOK},
+		{name: "tensors", wantCode: exitOK},
 		{name: "native", wantCode: exitOK},
 		{name: "autograd", wantCode: exitOK},
 		{name: "neuron", wantCode: exitOK},
@@ -159,6 +160,11 @@ func TestEndToEnd(t *testing.T) {
 			name:       "list_errors",
 			wantCode:   exitRuntimeError,
 			wantStderr: "4:9 Runtime error at '[': Index 3 is out of range for a list of length 3.\n",
+		},
+		{
+			name:       "tensor_errors",
+			wantCode:   exitRuntimeError,
+			wantStderr: "3:9 Runtime error at '@': Shapes 2x3 and 2x3 can't be multiplied.\n",
 		},
 		{
 			name:       "list_syntax_errors",

@@ -135,7 +135,7 @@ with the options that were considered and why one won.
 | `go vet` | suspicious constructs the compiler accepts | `go vet ./...` |
 | golangci-lint | `staticcheck`, `govet`, `unused`, `errcheck`, and `funlen` and `gocyclo` for Long Function and complex branching; config in [`.golangci.yml`](.golangci.yml) | `make lint` |
 | Unit and integration tests | every stage through its public API; table-driven, named "given … then …" | `make test` |
-| End-to-end tests | the real binary on 35 programs, compared to golden output and exit codes | `go test ./cmd/interpretator` |
+| End-to-end tests | the real binary on 37 programs, compared to golden output and exit codes | `go test ./cmd/interpretator` |
 | Fuzz tests | scanner, parser, resolver, evaluator and interpreter never panic on any input; `autograd.Backward` never panics and leaves finite gradients | `go test ./parser -fuzz FuzzParse`, `go test ./autograd -fuzz FuzzBackward` |
 | Race detector and coverage | `go test -race -cover`; every package except `cmd` is at 100 % statement coverage | `make test` |
 | GitHub Actions | runs format, vet, lint and the tests on every push and pull request; config in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | automatic |
