@@ -55,7 +55,7 @@ func (p *Parser) declaration() (statement ast.Stmt, ok bool) {
 	var err error
 	if p.match(token.Class) {
 		statement, err = p.classDeclaration()
-	} else if p.match(token.Fun) {
+	} else if !p.checkNext(token.Fun, token.LeftParen) && p.match(token.Fun) {
 		statement, err = p.functionDeclaration()
 	} else if p.match(token.Var) {
 		statement, err = p.varDeclaration()
@@ -137,6 +137,21 @@ func (p *Parser) function(kind string) (*ast.FunctionStmt, error) {
 	if _, err := p.consume(token.LeftParen, "Expect '(' after "+kind+" name."); err != nil {
 		return nil, err
 	}
+	return p.functionRest(name, kind)
+}
+
+func (p *Parser) lambda() (ast.Expr, error) {
+	keyword := p.advance()
+	p.advance()
+	function, err := p.functionRest(token.Token{}, "function")
+	if err != nil {
+		return nil, err
+	}
+	return &ast.Lambda{Keyword: keyword, Function: function}, nil
+}
+
+// functionRest parses what follows the opening parenthesis of a function or lambda.
+func (p *Parser) functionRest(name token.Token, kind string) (*ast.FunctionStmt, error) {
 	params, err := p.parameters()
 	if err != nil {
 		return nil, err
@@ -533,6 +548,12 @@ func (p *Parser) isAtEnd() bool {
 	return p.peek().Type == token.EOF
 }
 
+// checkNext reports whether the next two tokens have these types, without consuming them.
+// check(first) is false at EOF, so the token after the first always exists.
+func (p *Parser) checkNext(first, second token.Type) bool {
+	return p.check(first) && p.tokens[p.current+1].Type == second
+}
+
 func (p *Parser) check(tokenType token.Type) bool {
 	return !p.isAtEnd() && p.peek().Type == tokenType
 }
@@ -578,6 +599,8 @@ func (p *Parser) primary() (ast.Expr, error) {
 		return p.superExpression()
 	case p.match(token.Identifier):
 		return &ast.Variable{Name: p.previous()}, nil
+	case p.checkNext(token.Fun, token.LeftParen):
+		return p.lambda()
 	case p.match(token.LeftParen):
 		expr, err := p.expression()
 		if err != nil {

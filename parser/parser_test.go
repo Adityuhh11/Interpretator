@@ -1063,6 +1063,6 @@ func TestParseLambdaErrors(t *testing.T) {
 func TestParseLambdaParameterLimit(t *testing.T) {
 	source := "var f = fun (" + strings.TrimSuffix(strings.Repeat("a, ", 256), ", ") + ") {};"
 	assertErrors(t, []parseCase{
-		{name: "given 256 parameters, reports the 256th", source: source, want: "1:781 Error at 'a': Can't have more than 255 parameters."},
+		{name: "given 256 parameters, reports the 256th", source: source, want: "1:779 Error at 'a': Can't have more than 255 parameters."},
 	})
 }
