@@ -424,6 +424,8 @@ func (p *Parser) assignment() (ast.Expr, error) {
 		return &ast.Assign{Name: node.Name, Value: value}, nil
 	case *ast.Get:
 		return &ast.Set{Object: node.Object, Name: node.Name, Value: value}, nil
+	case *ast.Index:
+		return nil, &Error{Token: equals, Message: "Lists are immutable."}
 	}
 	return nil, &Error{Token: equals, Message: "Invalid assignment target."}
 }
@@ -508,10 +510,48 @@ func (p *Parser) call() (ast.Expr, error) {
 				return nil, err
 			}
 			expr = &ast.Get{Object: expr, Name: name}
+		case p.match(token.LeftBracket):
+			expr, err = p.finishIndex(expr)
+			if err != nil {
+				return nil, err
+			}
 		default:
 			return expr, nil
 		}
 	}
+}
+
+func (p *Parser) finishIndex(object ast.Expr) (ast.Expr, error) {
+	bracket := p.previous()
+	index, err := p.expression()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.consume(token.RightBracket, "Expect ']' after index."); err != nil {
+		return nil, err
+	}
+	return &ast.Index{Object: object, Bracket: bracket, Index: index}, nil
+}
+
+func (p *Parser) listLiteral() (ast.Expr, error) {
+	bracket := p.previous()
+	var elements []ast.Expr
+	if !p.check(token.RightBracket) {
+		for {
+			element, err := p.expression()
+			if err != nil {
+				return nil, err
+			}
+			elements = append(elements, element)
+			if !p.match(token.Comma) {
+				break
+			}
+		}
+	}
+	if _, err := p.consume(token.RightBracket, "Expect ']' after list elements."); err != nil {
+		return nil, err
+	}
+	return &ast.ListLiteral{Bracket: bracket, Elements: elements}, nil
 }
 
 func (p *Parser) finishCall(callee ast.Expr) (ast.Expr, error) {
@@ -601,6 +641,8 @@ func (p *Parser) primary() (ast.Expr, error) {
 		return &ast.Variable{Name: p.previous()}, nil
 	case p.checkNext(token.Fun, token.LeftParen):
 		return p.lambda()
+	case p.match(token.LeftBracket):
+		return p.listLiteral()
 	case p.match(token.LeftParen):
 		expr, err := p.expression()
 		if err != nil {
