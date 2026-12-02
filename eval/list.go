@@ -104,8 +104,8 @@ func newRangeNative() *NativeFunction {
 	})
 }
 
-// listProperty is the whole surface of a list. Every method gives back a new list.
-func listProperty(list *List, name token.Token) (any, error) {
+// listProperty is the whole surface of a list. Every method gives back a new list or a value.
+func (i *Interpreter) listProperty(list *List, name token.Token) (any, error) {
 	switch name.Lexeme {
 	case "append":
 		return NewNativeFunction(1, func(arguments []any) (any, error) {
@@ -119,7 +119,78 @@ func listProperty(list *List, name token.Token) (any, error) {
 			}
 			return newList(slices.Concat(list.elements, other.elements)), nil
 		}), nil
+	case "map":
+		return i.mapMethod(list), nil
+	case "filter":
+		return i.filterMethod(list), nil
+	case "reduce":
+		return i.reduceMethod(list), nil
 	default:
 		return nil, undefinedProperty(name)
 	}
+}
+
+// callbackFor is callableFor for a native that was handed a function: a problem is
+// reported at the closing parenthesis of the native's own call, like any native failure.
+func callbackFor(value any, argumentCount int) (Callable, error) {
+	callback, problem := callableFor(value, argumentCount)
+	if problem != "" {
+		return nil, &nativeFailure{message: problem}
+	}
+	return callback, nil
+}
+
+func (i *Interpreter) mapMethod(list *List) *NativeFunction {
+	return NewNativeFunction(1, func(arguments []any) (any, error) {
+		callback, err := callbackFor(arguments[0], 1)
+		if err != nil {
+			return nil, err
+		}
+		results := make([]any, 0, len(list.elements))
+		for _, element := range list.elements {
+			result, err := callback.Call(i, []any{element})
+			if err != nil {
+				return nil, err
+			}
+			results = append(results, result)
+		}
+		return newList(results), nil
+	})
+}
+
+func (i *Interpreter) filterMethod(list *List) *NativeFunction {
+	return NewNativeFunction(1, func(arguments []any) (any, error) {
+		callback, err := callbackFor(arguments[0], 1)
+		if err != nil {
+			return nil, err
+		}
+		var kept []any
+		for _, element := range list.elements {
+			verdict, err := callback.Call(i, []any{element})
+			if err != nil {
+				return nil, err
+			}
+			if isTruthy(verdict) {
+				kept = append(kept, element)
+			}
+		}
+		return newList(kept), nil
+	})
+}
+
+func (i *Interpreter) reduceMethod(list *List) *NativeFunction {
+	return NewNativeFunction(2, func(arguments []any) (any, error) {
+		callback, err := callbackFor(arguments[0], 2)
+		if err != nil {
+			return nil, err
+		}
+		accumulator := arguments[1]
+		for _, element := range list.elements {
+			accumulator, err = callback.Call(i, []any{accumulator, element})
+			if err != nil {
+				return nil, err
+			}
+		}
+		return accumulator, nil
+	})
 }

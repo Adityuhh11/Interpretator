@@ -163,7 +163,7 @@ func (i *Interpreter) evaluateGet(node *ast.Get) (any, error) {
 		return valueProperty(value, node.Name)
 	}
 	if list, isList := object.(*List); isList {
-		return listProperty(list, node.Name)
+		return i.listProperty(list, node.Name)
 	}
 	instance, isInstance := object.(*Instance)
 	if !isInstance {
