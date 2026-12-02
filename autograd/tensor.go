@@ -69,3 +69,26 @@ func (t *Tensor) Grad() []float64 { return slices.Clone(t.grad) }
 
 // Detach returns a new leaf with a copy of the numbers: no history, a zero gradient.
 func (t *Tensor) Detach() *Tensor { return newLeaf(t.rows, t.cols, t.data) }
+
+// Add returns a + b, element by element.
+func (t *Tensor) Add(other *Tensor) (*Tensor, error) {
+	return t.elementwise(other, func(x, y float64) float64 { return x + y })
+}
+
+// Sub returns a - b, element by element.
+func (t *Tensor) Sub(other *Tensor) (*Tensor, error) {
+	return t.elementwise(other, func(x, y float64) float64 { return x - y })
+}
+
+// Mul returns a * b, element by element (not the matrix product).
+func (t *Tensor) Mul(other *Tensor) (*Tensor, error) {
+	return t.elementwise(other, func(x, y float64) float64 { return x * y })
+}
+
+func (t *Tensor) elementwise(other *Tensor, apply func(x, y float64) float64) (*Tensor, error) {
+	data := make([]float64, len(t.data))
+	for index := range data {
+		data[index] = apply(t.data[index], other.data[index])
+	}
+	return newLeaf(t.rows, t.cols, data), nil
+}
