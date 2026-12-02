@@ -391,6 +391,12 @@ func FuzzInterpret(f *testing.F) {
 		`value("a");`, "value();", "print value(1) < 2;", "-value(1);", "print value(1) == value(1);",
 		"print tanh(value(1)); print relu(value(-1));", "tanh(1);", "relu(nil);", "tanh();",
 		"var x = value(1); var y = relu(tanh(x) * x); y.backward(); print x.grad;",
+		"print [1, \"a\", nil, [2]];", "print [1][0];", "print [1][1];", "print [][0];", "print [1][0.5];", "print 1[0];",
+		"[1,];", "xs[0] = 1;", "print len([1]);", "len(1);", "print range(3);", "range(-1);", "range(1000001);",
+		"print [1].append(2).concat([3]);", "[1].concat(2);", "print [1, 2].map(fun (x) { return x + 1; });",
+		"print [1, 2].filter(fun (x) { return x > 1; });", "print [1, 2].reduce(fun (a, b) { return a + b; }, 0);",
+		"[1].map(1);", "[1].map(fun (a, b) {});", "fun f(x) { return [x].map(f); } f(1);", "print [1] == [1];",
+		"print [[1]] < [2];", "[1].foo;", "print [clock, value(1), fun () {}];",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)
