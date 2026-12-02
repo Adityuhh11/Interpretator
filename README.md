@@ -23,6 +23,7 @@ tested on its own.
 | Classes, fields, methods, `this`, `init` | `class Point { init(x) { this.x = x; } }` | `testdata/classes.src`, `testdata/bound_methods.src` |
 | Inheritance and `super` | `class BostonCream < Doughnut { cook() { super.cook(); } }` | `testdata/inheritance.src`, `testdata/super_chain.src` |
 | Immutable lists with `map`, `filter`, `reduce` | `print [1, 2, 3].map(fun (n) { return n * n; });` | `testdata/lists.src` |
+| Tensors with `@` and gradients | `var out = tanh(x @ w + b); sum(out * out).backward(); print w.grad;` | `testdata/tensors.src` |
 | A native function with an injected clock | `print clock();` | `testdata/native.src` |
 | Derivatives of scalar expressions | `var y = x * x; y.backward(); print x.grad;` | `testdata/autograd.src` |
 | A neuron with gradients | `var out = tanh(w1 * x1 + w2 * x2 + b); out.backward(); print w1.grad;` | `testdata/neuron.src` |
@@ -70,6 +71,36 @@ every operation that would change one gives back a new one.
 print range(6).filter(fun (n) { return n % 2 == 0; })
                .map(fun (n) { return n * n; })
                .reduce(fun (sum, n) { return sum + n; }, 0);   // 20
+```
+
+### Tensors
+
+A tensor is a two-dimensional block of numbers that remembers how it was made, so that
+`backward()` can compute gradients (ADR-043). Tensors compare by identity (`==` is true only
+for the same tensor), and a tensor in a condition is truthy.
+
+| Use | What it does |
+|---|---|
+| `tensor([[1, 2], [3, 4]])`, `column([1, 2, 3])` | a tensor from a list of rows, or a `3 x 1` tensor from a list of numbers |
+| `linspace(lo, hi, n)` | a **list** of `n` evenly spaced numbers from `lo` to `hi`, both included |
+| `randn(rows, cols, seed)` | standard normal numbers; the same arguments always give the same numbers |
+| `a + b`, `a - b`, `a * b` | element by element. Shapes must be equal, or one a `1 x 1`, or one a `1 x c` row applied to every row of an `r x c` tensor. A plain number counts as `1 x 1` |
+| `a @ b` | the matrix product, at the precedence of `*`: an `m x k` times a `k x n` is `m x n` |
+| `tanh(t)`, `relu(t)`, `sum(t)`, `mean(t)` | the first two keep the shape; the last two give a `1 x 1` tensor |
+| `t.rows`, `t.cols`, `t.get(i, j)`, `t.toList()` | read a tensor; `toList()` gives a list of rows |
+| `t.backward()` | for a `1 x 1` tensor: sets `grad` of every tensor it was made from |
+| `t.grad`, `t.detach()` | the gradient as a new tensor (zeros until `backward()`), and a copy of the numbers with no history |
+| `/`, `%`, comparisons, unary `-` | not defined on tensors |
+
+A shape mistake is a runtime error at the operator ("Shapes 2x3 and 2x3 can't be multiplied.").
+A training step is a function of the old weights: `w = (w - 0.1 * w.grad).detach();`.
+
+```lox
+var w = tensor([[3, 4]]);
+sum(w * w).backward();
+print w.grad;                       // tensor(1x2) [[6, 8]]
+w = (w - 0.5 * w.grad).detach();
+print w;                            // tensor(1x2) [[0, 0]]
 ```
 
 ## Set up and run
