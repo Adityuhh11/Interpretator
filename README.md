@@ -22,6 +22,7 @@ tested on its own.
 | Anonymous functions | `var double = fun (x) { return x * 2; };` | `testdata/lambdas.src` |
 | Classes, fields, methods, `this`, `init` | `class Point { init(x) { this.x = x; } }` | `testdata/classes.src`, `testdata/bound_methods.src` |
 | Inheritance and `super` | `class BostonCream < Doughnut { cook() { super.cook(); } }` | `testdata/inheritance.src`, `testdata/super_chain.src` |
+| Immutable lists with `map`, `filter`, `reduce` | `print [1, 2, 3].map(fun (n) { return n * n; });` | `testdata/lists.src` |
 | A native function with an injected clock | `print clock();` | `testdata/native.src` |
 | Derivatives of scalar expressions | `var y = x * x; y.backward(); print x.grad;` | `testdata/autograd.src` |
 | A neuron with gradients | `var out = tanh(w1 * x1 + w2 * x2 + b); out.backward(); print w1.grad;` | `testdata/neuron.src` |
@@ -48,6 +49,28 @@ stay plain; only these built-ins make or use values.
 | `v.grad` | the derivative of the value `backward()` last ran on with respect to `v`; `0` before that; read-only |
 | `v.backward()` | makes `v.grad` 1 and every other gradient in the expression that built `v` its derivative of `v`: the chain rule, a value used twice gets both shares. Calling it again gives the same answer. Returns `nil`. "Number overflow." if a gradient leaves the float range |
 | `<` `<=` `>` `>=`, unary `-` | not defined on values: "Operands must be numbers." and "Operand must be a number." |
+
+### Lists
+
+A list is an immutable value (ADR-042): nothing changes a list after it is made, and
+every operation that would change one gives back a new one.
+
+| Use | What it does |
+|---|---|
+| `[1, "a", nil, [2, 3]]`, `[]` | a list literal; elements are any values; no trailing comma; prints as `[1, a, nil, [2, 3]]` |
+| `xs[i]` | the element at position `i`, counted from 0. A runtime error at the `[`: "Index must be an integer.", "Index 3 is out of range for a list of length 3." (no negative positions), "Only lists can be indexed." |
+| `xs[i] = v` | a syntax error, "Lists are immutable." at the `=` |
+| `len(xs)` | the number of elements |
+| `range(n)` | `[0, 1, ..., n-1]`; `n` is a whole number from 0 to 1,000,000 |
+| `xs.append(v)`, `xs.concat(ys)` | a new list with `v` at the end, or with the elements of `ys` after those of `xs` |
+| `xs.map(fn)`, `xs.filter(fn)`, `xs.reduce(fn, start)` | `fn` is any callable: a lambda, a named function, a native, a bound method or a class. A wrong argument count gives the usual "Expected N arguments but got M." at the `)` |
+| `==` `!=` | compare lists element by element, so `[1, [2]] == [1, [2]]` is `true`; every list is truthy, also `[]` |
+
+```lox
+print range(6).filter(fun (n) { return n % 2 == 0; })
+               .map(fun (n) { return n * n; })
+               .reduce(fun (sum, n) { return sum + n; }, 0);   // 20
+```
 
 ## Set up and run
 
@@ -112,7 +135,7 @@ with the options that were considered and why one won.
 | `go vet` | suspicious constructs the compiler accepts | `go vet ./...` |
 | golangci-lint | `staticcheck`, `govet`, `unused`, `errcheck`, and `funlen` and `gocyclo` for Long Function and complex branching; config in [`.golangci.yml`](.golangci.yml) | `make lint` |
 | Unit and integration tests | every stage through its public API; table-driven, named "given … then …" | `make test` |
-| End-to-end tests | the real binary on 32 programs, compared to golden output and exit codes | `go test ./cmd/interpretator` |
+| End-to-end tests | the real binary on 35 programs, compared to golden output and exit codes | `go test ./cmd/interpretator` |
 | Fuzz tests | scanner, parser, resolver, evaluator and interpreter never panic on any input; `autograd.Backward` never panics and leaves finite gradients | `go test ./parser -fuzz FuzzParse`, `go test ./autograd -fuzz FuzzBackward` |
 | Race detector and coverage | `go test -race -cover`; every package except `cmd` is at 100 % statement coverage | `make test` |
 | GitHub Actions | runs format, vet, lint and the tests on every push and pull request; config in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | automatic |

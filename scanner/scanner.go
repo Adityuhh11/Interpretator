@@ -88,6 +88,8 @@ var singleCharacterTokens = map[byte]token.Type{
 	')': token.RightParen,
 	'{': token.LeftBrace,
 	'}': token.RightBrace,
+	'[': token.LeftBracket,
+	']': token.RightBracket,
 	',': token.Comma,
 	'.': token.Dot,
 	'-': token.Minus,

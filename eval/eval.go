@@ -42,6 +42,10 @@ func (i *Interpreter) Evaluate(expr ast.Expr) (any, error) {
 		return i.evaluateCall(node)
 	case *ast.Lambda:
 		return newFunction(node.Function, i.environment, false), nil
+	case *ast.ListLiteral:
+		return i.evaluateListLiteral(node)
+	case *ast.Index:
+		return i.evaluateIndex(node)
 	case *ast.This:
 		return i.lookUpVariable(node.Keyword, node)
 	case *ast.Super:
@@ -110,26 +114,33 @@ func (i *Interpreter) evaluateLogical(node *ast.Logical) (any, error) {
 	return i.Evaluate(node.Right)
 }
 
+// callableFor returns value as something that can be called with argumentCount
+// arguments, or the message that says why it cannot.
+func callableFor(value any, argumentCount int) (Callable, string) {
+	function, isCallable := value.(Callable)
+	if !isCallable {
+		return nil, "Can only call functions and classes."
+	}
+	if argumentCount != function.Arity() {
+		return nil, fmt.Sprintf("Expected %d arguments but got %d.", function.Arity(), argumentCount)
+	}
+	return function, ""
+}
+
 func (i *Interpreter) evaluateCall(node *ast.Call) (any, error) {
 	callee, err := i.Evaluate(node.Callee)
 	if err != nil {
 		return nil, err
 	}
 
-	arguments, err := i.evaluateArguments(node.Arguments)
+	arguments, err := i.evaluateExpressions(node.Arguments)
 	if err != nil {
 		return nil, err
 	}
 
-	function, isCallable := callee.(Callable)
-	if !isCallable {
-		return nil, &RuntimeError{Token: node.Paren, Message: "Can only call functions and classes."}
-	}
-	if len(arguments) != function.Arity() {
-		return nil, &RuntimeError{
-			Token:   node.Paren,
-			Message: fmt.Sprintf("Expected %d arguments but got %d.", function.Arity(), len(arguments)),
-		}
+	function, problem := callableFor(callee, len(arguments))
+	if problem != "" {
+		return nil, &RuntimeError{Token: node.Paren, Message: problem}
 	}
 	if i.callDepth >= maxCallDepth {
 		return nil, &RuntimeError{Token: node.Paren, Message: "Stack overflow."}
@@ -150,6 +161,9 @@ func (i *Interpreter) evaluateGet(node *ast.Get) (any, error) {
 	}
 	if value, isValue := object.(*autograd.Value); isValue {
 		return valueProperty(value, node.Name)
+	}
+	if list, isList := object.(*List); isList {
+		return i.listProperty(list, node.Name)
 	}
 	instance, isInstance := object.(*Instance)
 	if !isInstance {
@@ -186,7 +200,7 @@ func (i *Interpreter) evaluateSet(node *ast.Set) (any, error) {
 	return value, nil
 }
 
-func (i *Interpreter) evaluateArguments(expressions []ast.Expr) ([]any, error) {
+func (i *Interpreter) evaluateExpressions(expressions []ast.Expr) ([]any, error) {
 	values := make([]any, 0, len(expressions))
 	for _, expression := range expressions {
 		value, err := i.Evaluate(expression)
@@ -336,9 +350,9 @@ func (i *Interpreter) evaluateBinary(node *ast.Binary) (any, error) {
 			return leftNumber <= rightNumber
 		})
 	case token.EqualEqual:
-		return left == right, nil
+		return valuesEqual(left, right), nil
 	case token.BangEqual:
-		return left != right, nil
+		return !valuesEqual(left, right), nil
 	default:
 		panic(fmt.Sprintf("eval.evaluateBinary: unknown operator %q", node.Operator.Lexeme))
 	}

@@ -1,0 +1,5 @@
+var xs = [10, 20, 30];
+print xs[2];
+print len(xs);
+print xs[3];
+print "not reached";

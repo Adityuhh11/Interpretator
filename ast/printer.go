@@ -26,6 +26,10 @@ func Print(expr Expr) string {
 		return parenthesize("call", append([]Expr{node.Callee}, node.Arguments...)...)
 	case *Lambda:
 		return printLambda(node)
+	case *ListLiteral:
+		return parenthesize("list", node.Elements...)
+	case *Index:
+		return parenthesize("index", node.Object, node.Index)
 	case *Get:
 		return "(get " + Print(node.Object) + " " + node.Name.Lexeme + ")"
 	case *Set:

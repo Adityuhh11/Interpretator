@@ -1066,3 +1066,61 @@ func TestParseLambdaParameterLimit(t *testing.T) {
 		{name: "given 256 parameters, reports the 256th", source: source, want: "1:779 Error at 'a': Can't have more than 255 parameters."},
 	})
 }
+
+func TestParseListLiteral(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given empty brackets, builds an empty list", source: "[];", want: "(expr (list))"},
+		{name: "given one element, keeps it", source: "[1];", want: "(expr (list 1))"},
+		{name: "given several elements, keeps them in source order", source: "[1, 2, 3];", want: "(expr (list 1 2 3))"},
+		{name: "given elements of different types, keeps them all", source: `[1, "a", nil, true];`, want: "(expr (list 1 a nil true))"},
+		{name: "given a list inside a list, nests it", source: "[1, [2, 3]];", want: "(expr (list 1 (list 2 3)))"},
+		{name: "given expressions as elements, parses each as a whole expression", source: "[1 + 2, f(3), -4];", want: "(expr (list (+ 1 2) (call f 3) (- 4)))"},
+		{name: "given a list as an initializer, stores it", source: "var xs = [1];", want: "(var xs (list 1))"},
+		{name: "given a list in a print statement, prints it", source: "print [1];", want: "(print (list 1))"},
+		{name: "given a list as an argument, passes it", source: "f([1], 2);", want: "(expr (call f (list 1) 2))"},
+		{name: "given a list in a return statement, returns it", source: "fun f() { return [1]; }", want: "(fun f () (return (list 1)))"},
+		{name: "given a list assigned to a variable, assigns it", source: "xs = [1];", want: "(expr (= xs (list 1)))"},
+		{name: "given a lambda as an element, keeps it", source: "[fun (x) { return x; }];", want: "(expr (list (lambda (x) (return x))))"},
+	})
+}
+
+func TestParseIndex(t *testing.T) {
+	assertPrograms(t, []parseCase{
+		{name: "given a variable and a number, builds an index", source: "xs[0];", want: "(expr (index xs 0))"},
+		{name: "given an expression as the subscript, parses all of it", source: "xs[1 + 1];", want: "(expr (index xs (+ 1 1)))"},
+		{name: "given two subscripts, indexes the result of the first", source: "xs[0][1];", want: "(expr (index (index xs 0) 1))"},
+		{name: "given an index of a call, indexes its result", source: "f()[0];", want: "(expr (index (call f) 0))"},
+		{name: "given a call of an index, calls the element", source: "xs[0](1);", want: "(expr (call (index xs 0) 1))"},
+		{name: "given an index of a property, indexes the property", source: "xs.items[0];", want: "(expr (index (get xs items) 0))"},
+		{name: "given a property of an index, reads it from the element", source: "xs[0].name;", want: "(expr (get (index xs 0) name))"},
+		{name: "given an index of a list literal, indexes the literal", source: "[1, 2][0];", want: "(expr (index (list 1 2) 0))"},
+		{name: "given an index after a unary minus, binds the index first", source: "-xs[0];", want: "(expr (- (index xs 0)))"},
+		{name: "given an index in a sum, binds the index tighter", source: "xs[0] + xs[1];", want: "(expr (+ (index xs 0) (index xs 1)))"},
+		{name: "given a method call on an index, calls it on the element", source: "xs[0].map(f);", want: "(expr (call (get (index xs 0) map) f))"},
+	})
+}
+
+func TestParseListErrors(t *testing.T) {
+	assertErrors(t, []parseCase{
+		{name: "given an opening bracket at the end, reports the missing element at end", source: "[", want: "1:2 Error at end: Expect expression."},
+		{name: "given an unclosed list, reports the missing bracket at end", source: "[1, 2", want: "1:6 Error at end: Expect ']' after list elements."},
+		{name: "given two elements without a comma, reports the second", source: "[1 2];", want: "1:4 Error at '2': Expect ']' after list elements."},
+		{name: "given a trailing comma, reports the closing bracket as a missing element", source: "[1,];", want: "1:4 Error at ']': Expect expression."},
+		{name: "given a comma alone, reports it", source: "[,];", want: "1:2 Error at ',': Expect expression."},
+		{name: "given a closing bracket alone, reports it", source: "];", want: "1:1 Error at ']': Expect expression."},
+		{name: "given an index without a subscript, reports the closing bracket", source: "xs[];", want: "1:4 Error at ']': Expect expression."},
+		{name: "given an unclosed index, reports the next token", source: "xs[0;", want: "1:5 Error at ';': Expect ']' after index."},
+		{name: "given an unclosed index at the end, reports the end", source: "xs[0", want: "1:5 Error at end: Expect ']' after index."},
+	})
+}
+
+func TestParseIndexAssignmentIsRejected(t *testing.T) {
+	const message = "Lists are immutable."
+	assertErrors(t, []parseCase{
+		{name: "given an assignment to an element, reports it at the equals sign", source: "xs[0] = 1;", want: "1:7 Error at '=': " + message},
+		{name: "given an assignment to an element of an element, reports it at the equals sign", source: "xs[0][1] = 1;", want: "1:10 Error at '=': " + message},
+		{name: "given an assignment to an element of a call result, reports it", source: "f()[0] = 1;", want: "1:8 Error at '=': " + message},
+		{name: "given an assignment to an element of a property, reports it", source: "xs.a[0] = 1;", want: "1:9 Error at '=': " + message},
+		{name: "given an assignment that is not to an element, keeps the old message", source: "1 = 2;", want: "1:3 Error at '=': Invalid assignment target."},
+	})
+}
