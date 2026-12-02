@@ -257,6 +257,41 @@ func TestEvaluateBinaryDivideTypeErrors(t *testing.T) {
 	})
 }
 
+func TestEvaluateBinaryRemainder(t *testing.T) {
+	assertValues(t, []evalCase{
+		{name: "given two numbers, returns what is left after dividing", source: "7 % 3", want: 1.0},
+		{name: "given a negative left operand, takes the sign of the left operand", source: "-7 % 3", want: -1.0},
+		{name: "given a negative right operand, takes the sign of the left operand", source: "7 % -3", want: 1.0},
+		{name: "given a fractional left operand, keeps the fraction", source: "7.5 % 2", want: 1.5},
+		{name: "given an exact multiple, returns zero", source: "6 % 3", want: 0.0},
+		{name: "given a zero left operand, returns zero", source: "0 % 5", want: 0.0},
+		{name: "given a larger right operand, returns the left operand", source: "2 % 5", want: 2.0},
+		{name: "given a chain, takes the remainder from left to right", source: "20 % 7 % 4", want: 2.0},
+		{name: "given % after +, takes the remainder first", source: "1 + 5 % 3", want: 3.0},
+		{name: "given % before *, groups from the left", source: "5 % 3 * 2", want: 4.0},
+	})
+}
+
+func TestEvaluateBinaryRemainderByZero(t *testing.T) {
+	const divisionByZero = "1:3 Runtime error at '%': Division by zero."
+	assertRuntimeErrors(t, []errorCase{
+		{name: "given a zero right operand, reports division by zero at the operator", source: "1 % 0", want: divisionByZero},
+		{name: "given zero remainder zero, reports division by zero", source: "0 % 0", want: divisionByZero},
+		{name: "given a decimal zero right operand, reports division by zero", source: "1 % 0.0", want: divisionByZero},
+		{name: "given a right operand that computes to zero, reports division by zero", source: "1 % (2 - 2)", want: divisionByZero},
+		{name: "given a negative zero right operand, reports division by zero", source: "1 % -0", want: divisionByZero},
+	})
+}
+
+func TestEvaluateBinaryRemainderTypeErrors(t *testing.T) {
+	assertRuntimeErrors(t, []errorCase{
+		{name: "given a string on the left, reports the operator position", source: `"a" % 1`, want: "1:5 Runtime error at '%': " + notNumbers},
+		{name: "given a string on the right, reports a type error instead of division by zero", source: `1 % "a"`, want: "1:3 Runtime error at '%': " + notNumbers},
+		{name: "given a string on the left and a zero on the right, checks the types first", source: `"a" % 0`, want: "1:5 Runtime error at '%': " + notNumbers},
+		{name: "given nil on the left, reports the operator position", source: "nil % 2", want: "1:5 Runtime error at '%': " + notNumbers},
+	})
+}
+
 func TestEvaluatePanicsOnUnknownBinaryOperator(t *testing.T) {
 	defer func() {
 		if recover() == nil {

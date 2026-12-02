@@ -231,15 +231,31 @@ func arithmetic(operator token.Token, left, right any, apply func(leftNumber, ri
 	return finiteNumber(operator, apply(leftNumber, rightNumber))
 }
 
-func divide(operator token.Token, left, right any) (any, error) {
+func divisionOperands(operator token.Token, left, right any) (float64, float64, error) {
 	leftNumber, rightNumber, err := numberOperands(operator, left, right)
+	if err != nil {
+		return 0, 0, err
+	}
+	if rightNumber == 0 {
+		return 0, 0, &RuntimeError{Token: operator, Message: "Division by zero."}
+	}
+	return leftNumber, rightNumber, nil
+}
+
+func divide(operator token.Token, left, right any) (any, error) {
+	dividend, divisor, err := divisionOperands(operator, left, right)
 	if err != nil {
 		return nil, err
 	}
-	if rightNumber == 0 {
-		return nil, &RuntimeError{Token: operator, Message: "Division by zero."}
+	return finiteNumber(operator, dividend/divisor)
+}
+
+func remainder(operator token.Token, left, right any) (any, error) {
+	dividend, divisor, err := divisionOperands(operator, left, right)
+	if err != nil {
+		return nil, err
 	}
-	return finiteNumber(operator, leftNumber/rightNumber)
+	return math.Mod(dividend, divisor), nil
 }
 
 func add(operator token.Token, left, right any) (any, error) {
@@ -285,6 +301,8 @@ func (i *Interpreter) evaluateBinary(node *ast.Binary) (any, error) {
 		})
 	case token.Slash:
 		return divide(node.Operator, left, right)
+	case token.Percent:
+		return remainder(node.Operator, left, right)
 	case token.Plus:
 		return add(node.Operator, left, right)
 	case token.Greater:

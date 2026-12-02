@@ -18,6 +18,7 @@ const (
 	Semicolon  Type = "SEMICOLON"
 	Slash      Type = "SLASH"
 	Star       Type = "STAR"
+	Percent    Type = "PERCENT"
 
 	Bang         Type = "BANG"
 	BangEqual    Type = "BANG_EQUAL"

@@ -1,0 +1,13 @@
+print 7 % 3;
+print -7 % 3;
+print 7 % -3;
+print 7.5 % 2;
+print 1 + 5 % 3;
+var i = 0;
+while (i < 7) {
+  if (i % 3 == 0) print i;
+  i = i + 1;
+}
+print "before";
+print 1 % 0;
+print "after";

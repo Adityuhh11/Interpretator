@@ -18,7 +18,7 @@ to the ADR or commit that explains the decision. Line links point at `main`.
 |---|---|
 | [`analyze`](../cmd/interpretator/main.go#L57) | Three steps at one level of abstraction: scan, parse, resolve, with one shared error exit (commit `65e78a7`). |
 | [`or` … `factor`](../parser/parser.go#L416) | Each precedence level is one line that only says which operators, which operand rule and which node. |
-| [`leftAssociative`](../parser/parser.go#L450), [`arithmetic`](../eval/eval.go#L226), [`compare`](../eval/eval.go#L259) | What varies is passed in as a function, so one loop or one type check serves every operator (Parameterize Function, commits `97855d5`, `af72de7`, `7d6e1d5`). |
+| [`leftAssociative`](../parser/parser.go#L450), [`arithmetic`](../eval/eval.go#L226), [`compare`](../eval/eval.go#L275) | What varies is passed in as a function, so one loop or one type check serves every operator (Parameterize Function, commits `97855d5`, `af72de7`, `7d6e1d5`). |
 | [`Class.findMethod`](../eval/class.go#L15) | Returns `(method, found)`: "not found" is an ordinary answer, not an error. |
 | `funlen` and `gocyclo` in [`.golangci.yml`](../.golangci.yml) | Function length is checked by a tool in CI, not only by eye. |
 

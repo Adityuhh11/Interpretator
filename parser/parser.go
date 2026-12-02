@@ -434,7 +434,7 @@ func (p *Parser) term() (ast.Expr, error) {
 }
 
 func (p *Parser) factor() (ast.Expr, error) {
-	return p.leftAssociative(binary, p.unary, token.Slash, token.Star)
+	return p.leftAssociative(binary, p.unary, token.Slash, token.Star, token.Percent)
 }
 
 type nodeBuilder func(left ast.Expr, operator token.Token, right ast.Expr) ast.Expr

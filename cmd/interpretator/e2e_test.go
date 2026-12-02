@@ -142,6 +142,11 @@ func TestEndToEnd(t *testing.T) {
 			wantStderr: "1:10 Error at 'print': Expect ')' after if condition.\n2:15 Error at 'var': Expect expression.\n",
 		},
 		{
+			name:       "remainder",
+			wantCode:   exitRuntimeError,
+			wantStderr: "12:9 Runtime error at '%': Division by zero.\n",
+		},
+		{
 			name:       "runtime_error",
 			wantCode:   exitRuntimeError,
 			wantStderr: "2:7 Runtime error at '-': Operand must be a number.\n",

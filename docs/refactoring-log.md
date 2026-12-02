@@ -44,6 +44,7 @@ The workflow is the same in every row:
 | 2026-11-30 | Comments that point nowhere: 39 references to planning ids not in the repository | Rename the references to the committed ADRs | `0392f79` → `46fca6f` | comments only; the full suite |
 | 2026-11-30 | Comments (as deodorant): 1,459 comment lines, most restating the code or the book | Remove Comments; keep 13 one-liners for Go traps, hidden coupling and limits | `627e178` → `5f0b7dc` | the full suite, coverage unchanged |
 | 2026-11-30 | Duplicated Code: the newline bookkeeping in `scanToken` and `scanString`, first logged as a known smell on 2026-10-27 | Extract Function: `startNewLine`, called after the `\n` is consumed in both places | `37bae96` → `3e38b93` | `TestScanLinesAndColumnsAcrossNewlines` (pinned first in `37bae96`), `TestScanWhitespace`, `TestScanStrings`; mutation-checked (14 subtests fail) |
+| 2026-12-02 | Duplicated Code: `divide` and `remainder` both checked the operands and the zero divisor | Extract Function: `divisionOperands` | `3c15fad` → `6ef92c2` | `TestEvaluateBinaryDivide*`, `TestEvaluateBinaryRemainder*`; flipping the zero check fails 41 subtests |
 
 After the `funlen` refactorings the limit was made permanent: `funlen` and `gocyclo`
 run in CI on every pull request (`83407cf`, `d42be3c`), so a Long Function is caught
