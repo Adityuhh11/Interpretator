@@ -397,6 +397,11 @@ func FuzzInterpret(f *testing.F) {
 		"print [1, 2].filter(fun (x) { return x > 1; });", "print [1, 2].reduce(fun (a, b) { return a + b; }, 0);",
 		"[1].map(1);", "[1].map(fun (a, b) {});", "fun f(x) { return [x].map(f); } f(1);", "print [1] == [1];",
 		"print [[1]] < [2];", "[1].foo;", "print [clock, value(1), fun () {}];",
+		"print tensor([[1, 2], [3, 4]]) @ tensor([[1], [2]]);", "tensor([[1], [2, 3]]);", "print column([1, 2]) + tensor([[1, 2]]);",
+		"var w = tensor([[1, 2]]); sum(w * w).backward(); print w.grad; w = (w - w.grad).detach(); print w;",
+		"print tensor([[1]]) + value(1);", "print 1 @ 2;", "print -tensor([[1]]);", "print relu(tanh(randn(2, 2, 3)));",
+		"print linspace(0, 1, 3); print column(linspace(0, 1, 3)).toList();", "randn(1000, 1001, 1);", "tensor([[1]]).backward(1);",
+		"print tensor([[1, 2]]).get(0, 5);", "var t = tensor([[1]]); t.rows = 2;", "print [tensor([[1]])] == [tensor([[1]])];",
 	}
 	for _, seed := range seeds {
 		f.Add(seed)
