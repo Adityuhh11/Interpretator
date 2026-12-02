@@ -35,7 +35,11 @@ type ShapeError struct {
 }
 
 func (e *ShapeError) Error() string {
-	return "shapes " + e.Left.String() + " and " + e.Right.String() + " do not match"
+	problem := "do not match"
+	if e.Operation == "matmul" {
+		problem = "cannot be multiplied"
+	}
+	return "shapes " + e.Left.String() + " and " + e.Right.String() + " " + problem
 }
 
 // Tensor is a two-dimensional array of numbers that remembers how it was made, so
@@ -159,4 +163,30 @@ func (t *Tensor) elementwise(operation string, other *Tensor, apply func(x, y fl
 		return nil, ErrOverflow
 	}
 	return newLeaf(plan.shape.Rows, plan.shape.Cols, data), nil
+}
+
+// MatMul returns the matrix product: an m x k tensor times a k x n tensor is m x n. The
+// columns of t must equal the rows of other (a *ShapeError), and the result must fit in
+// MaxTensorElements (ErrTooLarge), which is checked before it is allocated.
+func (t *Tensor) MatMul(other *Tensor) (*Tensor, error) {
+	if t.cols != other.rows {
+		return nil, &ShapeError{Operation: "matmul", Left: t.shape(), Right: other.shape()}
+	}
+	if err := checkShape(t.rows, other.cols); err != nil {
+		return nil, err
+	}
+	data := make([]float64, t.rows*other.cols)
+	// Row, inner, column order: the inner loop walks both operands through memory in order.
+	for row := 0; row < t.rows; row++ {
+		for inner := 0; inner < t.cols; inner++ {
+			factor := t.data[row*t.cols+inner]
+			for column := 0; column < other.cols; column++ {
+				data[row*other.cols+column] += factor * other.data[inner*other.cols+column]
+			}
+		}
+	}
+	if slices.ContainsFunc(data, notFinite) {
+		return nil, ErrOverflow
+	}
+	return newLeaf(t.rows, other.cols, data), nil
 }
