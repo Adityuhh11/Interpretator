@@ -289,6 +289,16 @@ func TestScanNumbers(t *testing.T) {
 			},
 		},
 		{
+			name:   "given a dot after digits and a letter after the dot, the dot is its own token",
+			source: "12.a",
+			want: []token.Token{
+				tokWithLiteral(token.Number, "12", 12.0, 1, 1),
+				tok(token.Dot, ".", 1, 3),
+				tok(token.Identifier, "a", 1, 4),
+				tok(token.EOF, "", 1, 5),
+			},
+		},
+		{
 			name:   "given a decimal, the dot belongs to the number",
 			source: "12.5",
 			want: []token.Token{
@@ -392,6 +402,22 @@ func TestScanIdentifiers(t *testing.T) {
 			want: []token.Token{
 				tok(token.Identifier, "orchid", 1, 1),
 				tok(token.EOF, "", 1, 7),
+			},
+		},
+		{
+			name:   "given the first uppercase letter, it starts a name",
+			source: "A",
+			want: []token.Token{
+				tok(token.Identifier, "A", 1, 1),
+				tok(token.EOF, "", 1, 2),
+			},
+		},
+		{
+			name:   "given the last uppercase letter, it starts a name",
+			source: "Z",
+			want: []token.Token{
+				tok(token.Identifier, "Z", 1, 1),
+				tok(token.EOF, "", 1, 2),
 			},
 		},
 		{
