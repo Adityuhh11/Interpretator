@@ -428,3 +428,58 @@ func TestTanhAndReLUApplyToEveryElement(t *testing.T) {
 		})
 	}
 }
+
+func TestSumAndMeanReduceToA1x1Tensor(t *testing.T) {
+	tests := []struct {
+		name   string
+		apply  func(*autograd.Tensor) (*autograd.Tensor, error)
+		tensor *autograd.Tensor
+		want   float64
+	}{
+		{name: "given a matrix, then Sum adds every number", apply: (*autograd.Tensor).Sum, tensor: tensorOf(t, 2, 2, 1, 2, 3, 4), want: 10},
+		{name: "given a column, then Sum adds it", apply: (*autograd.Tensor).Sum, tensor: tensorOf(t, 3, 1, 1, -2, 3), want: 2},
+		{name: "given a 1x1, then Sum is that number", apply: (*autograd.Tensor).Sum, tensor: tensorOf(t, 1, 1, 7), want: 7},
+		{name: "given a matrix, then Mean divides the sum by the number of elements", apply: (*autograd.Tensor).Mean, tensor: tensorOf(t, 2, 2, 1, 2, 3, 4), want: 2.5},
+		{name: "given a row, then Mean is the average", apply: (*autograd.Tensor).Mean, tensor: tensorOf(t, 1, 4, 2, 4, 6, 8), want: 5},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := tt.apply(tt.tensor)
+
+			if err != nil {
+				t.Fatalf("error: %v", err)
+			}
+			if result.Rows() != 1 || result.Cols() != 1 {
+				t.Errorf("shape = %dx%d, want 1x1", result.Rows(), result.Cols())
+			}
+			if got := result.Data(); !slices.Equal(got, []float64{tt.want}) {
+				t.Errorf("Data() = %v, want [%v]", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSumAndMeanReportOverflow(t *testing.T) {
+	huge := tensorOf(t, 1, 2, math.MaxFloat64, math.MaxFloat64)
+	tests := []struct {
+		name  string
+		apply func(*autograd.Tensor) (*autograd.Tensor, error)
+	}{
+		{name: "given numbers whose sum leaves the float range, then Sum overflows", apply: (*autograd.Tensor).Sum},
+		{name: "given numbers whose sum leaves the float range, then Mean overflows too because it adds first", apply: (*autograd.Tensor).Mean},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := tt.apply(huge)
+
+			if !errors.Is(err, autograd.ErrOverflow) {
+				t.Errorf("error = %v, want ErrOverflow", err)
+			}
+			if result != nil {
+				t.Errorf("result = %v, want nil with the error", result)
+			}
+		})
+	}
+}
