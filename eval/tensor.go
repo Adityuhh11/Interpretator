@@ -96,6 +96,12 @@ func tensorProperty(tensor *autograd.Tensor, name token.Token) (any, error) {
 		return NewNativeFunction(2, func(arguments []any) (any, error) { return tensorElement(tensor, arguments[0], arguments[1]) }), nil
 	case "toList":
 		return NewNativeFunction(0, func([]any) (any, error) { return tensorRows(tensor), nil }), nil
+	case "grad":
+		return tensor.GradTensor(), nil
+	case "detach":
+		return NewNativeFunction(0, func([]any) (any, error) { return tensor.Detach(), nil }), nil
+	case "backward":
+		return NewNativeFunction(0, func([]any) (any, error) { return nil, backward(tensor) }), nil
 	default:
 		return nil, undefinedProperty(name)
 	}
@@ -246,4 +252,15 @@ func newTensorReduction(name string, reduce func(*autograd.Tensor) (*autograd.Te
 		}
 		return reduced, nil
 	})
+}
+
+func backward(tensor *autograd.Tensor) error {
+	err := tensor.Backward()
+	if shapeError, isShapeError := errors.AsType[*autograd.ShapeError](err); isShapeError {
+		return &nativeFailure{message: fmt.Sprintf("backward() needs a 1x1 tensor, not %s.", shapeError.Left)}
+	}
+	if err != nil {
+		return &nativeFailure{message: tensorMessage(err)}
+	}
+	return nil
 }
