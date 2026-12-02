@@ -89,3 +89,58 @@ A lambda has no declared parameter or result types; a call with the wrong number
 arguments is a run-time error at the closing parenthesis ("Expected 1 arguments but got
 0."). There is no type inference: Lox never infers a type, because it never has one to
 check before running.
+
+## Immutable lists
+
+### Immutability and value semantics against reference semantics
+A list never changes after it is made: there is no `xs[i] = v` (the parser rejects it
+with "Lists are immutable.") and `append` and `concat` copy (`eval/list.go`). Two names
+for one list therefore cannot disagree, which removes aliasing bugs, and a function that
+receives a list cannot damage it. Instances are the opposite: `a.x = 1` is visible
+through every name for `a`. ADR-042; `TestInterpretListsAreImmutableValues`,
+`TestInterpretAppend`.
+
+### Structural against identity equality
+`==` on lists compares element by element (`valuesEqual`), because without mutation
+there is no identity worth asking about. Functions, instances and differentiable values
+inside a list are still compared by identity. The recursion ends because a list cannot
+contain itself. ADR-042; `TestInterpretListEquality`.
+
+### Heterogeneous lists in a dynamic language, against generics
+A list holds `any`: `[1, "a", nil, [2, 3]]` is fine, and a wrong element type shows up
+only when an operation meets it ("Operands must be numbers."). In Go this would be
+`[]any` or a generic `List[T]`; in a statically typed language the element type of
+`map`'s result would be checked before the program runs. There is no type inference
+here: nothing is inferred because nothing is declared. `TestInterpretListLiterals`.
+
+### Higher-order functions: map, filter, reduce
+`xs.map(fn)`, `xs.filter(fn)` and `xs.reduce(fn, start)` take any callable and give back
+a new list or value (`mapMethod`, `filterMethod`, `reduceMethod`). `reduce` is the fold
+the other two can be written with (`TestInterpretListPipelines` checks that `map` equals
+a `reduce` that appends). A callback of the wrong arity gets the same error a direct call
+would get (`callableFor`). `testdata/lists.src`.
+
+### Pure functions and referential transparency
+Every list operation is a pure function of its arguments: `[1, 2].map(f)` gives the same
+list every time if `f` is pure, and it can be replaced by its value. A callback with
+side effects (`print` inside `map`) makes the call impure, which the tests show on
+purpose (`given a function with side effects, calls it once per element ...`).
+
+### Language implementation: what a collection needs from each stage
+Scanner: two tokens (`[`, `]`). Parser: a literal in `primary`, a subscript as a postfix
+in `call` at the level of calls and properties, and one extra case in `assignment` that
+turns `xs[0] = 1` into a positioned error instead of an evaluator case. Resolver: the
+elements and the subscript are walked like any expression. Evaluator: a value type, two
+expression cases, one property table and two natives. ADR-042; `TestParseListLiteral`,
+`TestParseIndex`, `TestParseIndexAssignmentIsRejected`, `TestResolveListDepth`.
+
+### Errors as values, with a position
+An index outside the list is "Index 3 is out of range for a list of length 3." at the
+`[`, a runtime error value with line and column, not a Go panic (`evaluateIndex`).
+`range(n)` refuses `n` above 1,000,000 so that a program cannot make the interpreter
+run out of memory; `FuzzInterpret` has list programs among its seeds.
+
+### Design by contract
+Each native states its precondition and reports a violation at the call: `len` needs a
+list, `range` a whole number in 0..1,000,000, `concat` a list, a callback the right
+number of parameters. `TestInterpretRange`, `TestInterpretMap`.
