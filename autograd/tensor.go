@@ -261,7 +261,7 @@ func (t *Tensor) reduce(divisor float64) (*Tensor, error) {
 // calling it again gives the same answer. It returns ErrOverflow if any gradient is not
 // finite.
 func (t *Tensor) Backward() error {
-	order := t.dependencies()
+	order := topologicalOrder(t, func(node *Tensor) []*Tensor { return node.parents })
 	for _, node := range order {
 		clear(node.grad)
 	}
@@ -277,32 +277,4 @@ func (t *Tensor) Backward() error {
 		}
 	}
 	return nil
-}
-
-// dependencies returns t and everything it is made of, each once, with every tensor after
-// the tensors it is made of (a topological order). It is iterative because a loop in a
-// Lox program can build a chain deeper than the Go stack allows.
-func (t *Tensor) dependencies() []*Tensor {
-	type visit struct {
-		node *Tensor
-		next int
-	}
-	var order []*Tensor
-	seen := map[*Tensor]bool{t: true}
-	stack := []visit{{node: t}}
-	for len(stack) > 0 {
-		top := &stack[len(stack)-1]
-		if top.next == len(top.node.parents) {
-			order = append(order, top.node)
-			stack = stack[:len(stack)-1]
-			continue
-		}
-		parent := top.node.parents[top.next]
-		top.next++
-		if !seen[parent] {
-			seen[parent] = true
-			stack = append(stack, visit{node: parent})
-		}
-	}
-	return order
 }
