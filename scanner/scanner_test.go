@@ -69,6 +69,8 @@ func TestScanSingleCharacterTokens(t *testing.T) {
 		{"given '+', returns PLUS", "+", []token.Token{tok(token.Plus, "+", 1, 1), tok(token.EOF, "", 1, 2)}, ""},
 		{"given ';', returns SEMICOLON", ";", []token.Token{tok(token.Semicolon, ";", 1, 1), tok(token.EOF, "", 1, 2)}, ""},
 		{"given '*', returns STAR", "*", []token.Token{tok(token.Star, "*", 1, 1), tok(token.EOF, "", 1, 2)}, ""},
+		{"given '[', returns LEFT_BRACKET", "[", []token.Token{tok(token.LeftBracket, "[", 1, 1), tok(token.EOF, "", 1, 2)}, ""},
+		{"given ']', returns RIGHT_BRACKET", "]", []token.Token{tok(token.RightBracket, "]", 1, 1), tok(token.EOF, "", 1, 2)}, ""},
 		{"given '%', returns PERCENT", "%", []token.Token{tok(token.Percent, "%", 1, 1), tok(token.EOF, "", 1, 2)}, ""},
 		{
 			name:   "given several characters, columns advance one per token",
