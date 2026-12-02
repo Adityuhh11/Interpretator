@@ -403,3 +403,28 @@ func TestMatMulReportsOverflow(t *testing.T) {
 		t.Errorf("result = %v, want nil with the error", result)
 	}
 }
+
+func TestTanhAndReLUApplyToEveryElement(t *testing.T) {
+	input := tensorOf(t, 2, 3, -2, -0.5, 0, 0.5, 2, 1000)
+	tests := []struct {
+		name  string
+		apply func(*autograd.Tensor) *autograd.Tensor
+		want  []float64
+	}{
+		{name: "given a matrix, then Tanh applies the hyperbolic tangent to each number", apply: (*autograd.Tensor).Tanh, want: []float64{math.Tanh(-2), math.Tanh(-0.5), 0, math.Tanh(0.5), math.Tanh(2), 1}},
+		{name: "given a matrix, then ReLU keeps positive numbers and turns the rest into 0", apply: (*autograd.Tensor).ReLU, want: []float64{0, 0, 0, 0.5, 2, 1000}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := tt.apply(input)
+
+			if result.Rows() != 2 || result.Cols() != 3 {
+				t.Errorf("shape = %dx%d, want 2x3", result.Rows(), result.Cols())
+			}
+			if got := result.Data(); !slices.Equal(got, tt.want) {
+				t.Errorf("Data() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
