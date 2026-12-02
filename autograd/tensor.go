@@ -2,6 +2,7 @@ package autograd
 
 import (
 	"errors"
+	"math"
 	"slices"
 	"strconv"
 )
@@ -189,4 +190,22 @@ func (t *Tensor) MatMul(other *Tensor) (*Tensor, error) {
 		return nil, ErrOverflow
 	}
 	return newLeaf(t.rows, other.cols, data), nil
+}
+
+// Tanh returns the hyperbolic tangent of every number. It cannot overflow, so it has no error.
+func (t *Tensor) Tanh() *Tensor {
+	return t.mapElements(math.Tanh)
+}
+
+// ReLU returns each number if it is positive and 0 otherwise.
+func (t *Tensor) ReLU() *Tensor {
+	return t.mapElements(func(x float64) float64 { return max(x, 0) })
+}
+
+func (t *Tensor) mapElements(apply func(float64) float64) *Tensor {
+	data := make([]float64, len(t.data))
+	for index, number := range t.data {
+		data[index] = apply(number)
+	}
+	return newLeaf(t.rows, t.cols, data)
 }
