@@ -708,3 +708,26 @@ func TestPrintLambda(t *testing.T) {
 		})
 	}
 }
+
+func TestPrintListsAndIndexing(t *testing.T) {
+	xs := &ast.Variable{Name: identifier("xs")}
+	tests := []struct {
+		name string
+		expr ast.Expr
+		want string
+	}{
+		{name: "given an empty list, prints the word list alone", expr: &ast.ListLiteral{}, want: "(list)"},
+		{name: "given elements, prints them in order", expr: &ast.ListLiteral{Elements: []ast.Expr{number(1), number(2)}}, want: "(list 1 2)"},
+		{name: "given a list inside a list, nests it", expr: &ast.ListLiteral{Elements: []ast.Expr{&ast.ListLiteral{Elements: []ast.Expr{number(1)}}}}, want: "(list (list 1))"},
+		{name: "given an index, prints the object then the subscript", expr: &ast.Index{Object: xs, Index: number(0)}, want: "(index xs 0)"},
+		{name: "given an index of an index, nests the first", expr: &ast.Index{Object: &ast.Index{Object: xs, Index: number(0)}, Index: number(1)}, want: "(index (index xs 0) 1)"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ast.Print(tt.expr); got != tt.want {
+				t.Errorf("Print = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
