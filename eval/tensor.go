@@ -137,3 +137,99 @@ func stringifyTensor(tensor *autograd.Tensor) string {
 	}
 	return heading + " " + tensorRows(tensor).String()
 }
+
+var (
+	errMixedWithValue    = errors.New("tensors and values cannot be mixed")
+	errNotTensorOrNumber = errors.New("operands must be tensors or numbers")
+	errNotTensors        = errors.New("operands must be tensors")
+)
+
+// tensorBinary handles + - * when one operand is a tensor, and @ always. handled is false
+// for anything else, so the ordinary rules and their error messages apply.
+func tensorBinary(operator token.Token, left, right any) (result any, handled bool, err error) {
+	operation := tensorOperation(operator.Type)
+	_, leftIsTensor := left.(*autograd.Tensor)
+	_, rightIsTensor := right.(*autograd.Tensor)
+	if operation == nil || (operator.Type != token.At && !leftIsTensor && !rightIsTensor) {
+		return nil, false, nil
+	}
+	tensor, err := operation(left, right)
+	if err != nil {
+		return nil, true, &RuntimeError{Token: operator, Message: tensorOperationMessage(err)}
+	}
+	return tensor, true, nil
+}
+
+func tensorOperation(operator token.Type) func(left, right any) (*autograd.Tensor, error) {
+	switch operator {
+	case token.Plus:
+		return elementwiseOperation((*autograd.Tensor).Add)
+	case token.Minus:
+		return elementwiseOperation((*autograd.Tensor).Sub)
+	case token.Star:
+		return elementwiseOperation((*autograd.Tensor).Mul)
+	case token.At:
+		return matrixProduct
+	default:
+		return nil
+	}
+}
+
+func elementwiseOperation(apply func(left, right *autograd.Tensor) (*autograd.Tensor, error)) func(left, right any) (*autograd.Tensor, error) {
+	return func(left, right any) (*autograd.Tensor, error) {
+		_, leftIsValue := left.(*autograd.Value)
+		_, rightIsValue := right.(*autograd.Value)
+		if leftIsValue || rightIsValue {
+			return nil, errMixedWithValue
+		}
+		leftTensor, err := tensorOperand(left)
+		if err != nil {
+			return nil, err
+		}
+		rightTensor, err := tensorOperand(right)
+		if err != nil {
+			return nil, err
+		}
+		return apply(leftTensor, rightTensor)
+	}
+}
+
+// tensorOperand turns a plain number into a 1x1 constant, next to a tensor.
+func tensorOperand(operand any) (*autograd.Tensor, error) {
+	switch typed := operand.(type) {
+	case *autograd.Tensor:
+		return typed, nil
+	case float64:
+		return autograd.NewTensor(1, 1, []float64{typed})
+	default:
+		return nil, errNotTensorOrNumber
+	}
+}
+
+func matrixProduct(left, right any) (*autograd.Tensor, error) {
+	leftTensor, leftIsTensor := left.(*autograd.Tensor)
+	rightTensor, rightIsTensor := right.(*autograd.Tensor)
+	if !leftIsTensor || !rightIsTensor {
+		return nil, errNotTensors
+	}
+	return leftTensor.MatMul(rightTensor)
+}
+
+func tensorOperationMessage(err error) string {
+	if shapeError, isShapeError := errors.AsType[*autograd.ShapeError](err); isShapeError {
+		if shapeError.Operation == "matmul" {
+			return fmt.Sprintf("Shapes %s and %s can't be multiplied.", shapeError.Left, shapeError.Right)
+		}
+		return fmt.Sprintf("Shapes %s and %s do not match.", shapeError.Left, shapeError.Right)
+	}
+	switch {
+	case errors.Is(err, errMixedWithValue):
+		return "Tensors and values can't be mixed."
+	case errors.Is(err, errNotTensorOrNumber):
+		return "Operands must be tensors or numbers."
+	case errors.Is(err, errNotTensors):
+		return "Operands must be tensors."
+	default:
+		return tensorMessage(err)
+	}
+}
