@@ -310,3 +310,96 @@ func TestElementwiseOperationsReportOverflow(t *testing.T) {
 		})
 	}
 }
+
+func TestMatMulMultipliesMatrices(t *testing.T) {
+	tests := []struct {
+		name      string
+		left      *autograd.Tensor
+		right     *autograd.Tensor
+		wantShape autograd.Shape
+		want      []float64
+	}{
+		{name: "given 2x3 and 3x2, then the result is 2x2", left: tensorOf(t, 2, 3, 1, 2, 3, 4, 5, 6), right: tensorOf(t, 3, 2, 7, 8, 9, 10, 11, 12), wantShape: autograd.Shape{Rows: 2, Cols: 2}, want: []float64{58, 64, 139, 154}},
+		{name: "given a row and a column, then the result is a 1x1 dot product", left: tensorOf(t, 1, 3, 1, 2, 3), right: tensorOf(t, 3, 1, 4, 5, 6), wantShape: autograd.Shape{Rows: 1, Cols: 1}, want: []float64{32}},
+		{name: "given a column and a row, then the result is their 3x3 outer product", left: tensorOf(t, 3, 1, 1, 2, 3), right: tensorOf(t, 1, 3, 4, 5, 6), wantShape: autograd.Shape{Rows: 3, Cols: 3}, want: []float64{4, 5, 6, 8, 10, 12, 12, 15, 18}},
+		{name: "given the identity on the right, then the left comes back", left: tensorOf(t, 2, 2, 1, 2, 3, 4), right: tensorOf(t, 2, 2, 1, 0, 0, 1), wantShape: autograd.Shape{Rows: 2, Cols: 2}, want: []float64{1, 2, 3, 4}},
+		{name: "given 3x1 and 1x1, then the 1x1 scales the column because the inner dimension is 1", left: tensorOf(t, 3, 1, 1, 2, 3), right: tensorOf(t, 1, 1, 2), wantShape: autograd.Shape{Rows: 3, Cols: 1}, want: []float64{2, 4, 6}},
+		{name: "given a 4x1 batch and a 1x2 weight row, then every row of the batch meets the weights", left: tensorOf(t, 4, 1, 1, 2, 3, 4), right: tensorOf(t, 1, 2, 10, -1), wantShape: autograd.Shape{Rows: 4, Cols: 2}, want: []float64{10, -1, 20, -2, 30, -3, 40, -4}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := tt.left.MatMul(tt.right)
+
+			if err != nil {
+				t.Fatalf("MatMul() error: %v", err)
+			}
+			if got := (autograd.Shape{Rows: result.Rows(), Cols: result.Cols()}); got != tt.wantShape {
+				t.Errorf("shape = %v, want %v", got, tt.wantShape)
+			}
+			if got := result.Data(); !slices.Equal(got, tt.want) {
+				t.Errorf("Data() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMatMulRejectsWhatCannotBeMultiplied(t *testing.T) {
+	tests := []struct {
+		name        string
+		left        *autograd.Tensor
+		right       *autograd.Tensor
+		wantMessage string
+	}{
+		{name: "given 2x3 and 2x3, then the inner dimensions differ", left: tensorOf(t, 2, 3, 1, 2, 3, 4, 5, 6), right: tensorOf(t, 2, 3, 1, 2, 3, 4, 5, 6), wantMessage: "shapes 2x3 and 2x3 cannot be multiplied"},
+		{name: "given a column and a column, then the inner dimensions differ", left: tensorOf(t, 3, 1, 1, 2, 3), right: tensorOf(t, 3, 1, 1, 2, 3), wantMessage: "shapes 3x1 and 3x1 cannot be multiplied"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := tt.left.MatMul(tt.right)
+
+			var shapeError *autograd.ShapeError
+			if !errors.As(err, &shapeError) {
+				t.Fatalf("error = %v, want a *ShapeError", err)
+			}
+			if shapeError.Operation != "matmul" {
+				t.Errorf("Operation = %q, want matmul", shapeError.Operation)
+			}
+			if shapeError.Error() != tt.wantMessage {
+				t.Errorf("Error() = %q, want %q", shapeError.Error(), tt.wantMessage)
+			}
+			if result != nil {
+				t.Errorf("result = %v, want nil with the error", result)
+			}
+		})
+	}
+}
+
+func TestMatMulChecksTheSizeOfTheResultBeforeAllocatingIt(t *testing.T) {
+	column := tensorOf(t, 1000, 1, make([]float64, 1000)...)
+	row := tensorOf(t, 1, 1001, make([]float64, 1001)...)
+
+	result, err := column.MatMul(row)
+
+	if !errors.Is(err, autograd.ErrTooLarge) {
+		t.Errorf("MatMul() error = %v, want ErrTooLarge for a 1000x1001 result", err)
+	}
+	if result != nil {
+		t.Errorf("result = %v, want nil with the error", result)
+	}
+}
+
+func TestMatMulReportsOverflow(t *testing.T) {
+	left := tensorOf(t, 1, 2, 1e200, 1e200)
+	right := tensorOf(t, 2, 1, 1e200, 1e200)
+
+	result, err := left.MatMul(right)
+
+	if !errors.Is(err, autograd.ErrOverflow) {
+		t.Errorf("MatMul() error = %v, want ErrOverflow", err)
+	}
+	if result != nil {
+		t.Errorf("result = %v, want nil with the error", result)
+	}
+}
