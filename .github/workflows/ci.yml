@@ -28,3 +28,5 @@ jobs:
         run: go test -run='^$' -fuzz='^FuzzInterpret$' -fuzztime=20s ./eval
       - name: Fuzz autograd
         run: go test -run='^$' -fuzz='^FuzzBackward$' -fuzztime=20s ./autograd
+      - name: Fuzz tensor autograd
+        run: go test -run='^$' -fuzz='^FuzzTensorBackward$' -fuzztime=20s ./autograd

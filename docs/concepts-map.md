@@ -145,7 +145,7 @@ Each native states its precondition and reports a violation at the call: `len` n
 list, `range` a whole number in 0..1,000,000, `concat` a list, a callback the right
 number of parameters. `TestInterpretRange`, `TestInterpretMap`.
 
-## Tensors (decided in ADR-043; the code arrives in the next pull requests)
+## Tensors (decided in ADR-043; `autograd.Tensor` exists in Go, the Lox surface arrives in the next pull request)
 
 ### Define-by-run graphs
 A tensor result remembers the operation that made it, and `backward()` walks that
@@ -183,3 +183,18 @@ The update is an expression over the old parameters, not a change to them. Gradi
 cannot accumulate across steps because each step builds new leaves, and `backward()`
 resets gradients before it walks. Lists are immutable values (ADR-042); tensors compare by
 identity because their gradient is written by `backward()`. ADR-043.
+
+### Where the tensor concepts live in the Go code (`autograd/tensor.go`)
+| Concept | Code | Test that shows it |
+|---|---|---|
+| Closures in graph nodes | `Tensor.propagate`, set by `elementwise`, `MatMul`, `mapElements`, `reduce` | `TestBackwardThroughMatMulMatchesFiniteDifferences` |
+| Broadcasting by strides | `broadcast`, `stride.at` | `TestBackwardThroughBroadcastingMatchesFiniteDifferences` |
+| Iteration instead of recursion | `topologicalOrder` (shared with scalar `Value`) | `TestTensorBackwardHandlesALongChain` |
+| Design by contract | `ShapeError`, `Backward`'s 1x1 check | `TestBackwardNeedsA1x1Result` |
+| Memory: cut the graph | `Detach` | `TestDetachCutsTheGradient` |
+| Determinism and seeds | `Randn` (PCG plus hand-written Box-Muller) | `TestRandnPinsItsFirstNumbersForASeed` |
+| Testing against an oracle | `checkGradients` with central finite differences on `sum(result * W)` | every `...MatchesFiniteDifferences` test |
+| Property-based testing | `FuzzTensorBackward` | its seed corpus plus 20 s in CI |
+
+Generic code: `topologicalOrder[Node comparable]` is the one place where Go generics are
+used, because the scalar and tensor graphs need the same walk over different node types.

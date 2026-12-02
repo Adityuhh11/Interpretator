@@ -102,7 +102,7 @@ func ReLU(a *Value) *Value {
 // Gradients are reset first, so calling it again gives the same answer. It returns
 // ErrOverflow if any gradient is not finite.
 func (v *Value) Backward() error {
-	order := v.dependencies()
+	order := topologicalOrder(v, func(node *Value) []*Value { return node.parents })
 	for _, node := range order {
 		node.grad = 0
 	}
@@ -116,32 +116,4 @@ func (v *Value) Backward() error {
 		return ErrOverflow
 	}
 	return nil
-}
-
-// dependencies returns v and everything it is made of, each once, with every value
-// after the values it is made of (a topological order). It is iterative because a
-// loop in a Lox program can build a chain deeper than the Go stack allows.
-func (v *Value) dependencies() []*Value {
-	type visit struct {
-		node *Value
-		next int
-	}
-	var order []*Value
-	seen := map[*Value]bool{v: true}
-	stack := []visit{{node: v}}
-	for len(stack) > 0 {
-		top := &stack[len(stack)-1]
-		if top.next == len(top.node.parents) {
-			order = append(order, top.node)
-			stack = stack[:len(stack)-1]
-			continue
-		}
-		parent := top.node.parents[top.next]
-		top.next++
-		if !seen[parent] {
-			seen[parent] = true
-			stack = append(stack, visit{node: parent})
-		}
-	}
-	return order
 }
