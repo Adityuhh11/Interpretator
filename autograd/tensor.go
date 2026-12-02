@@ -214,7 +214,23 @@ func (t *Tensor) MatMul(other *Tensor) (*Tensor, error) {
 	if slices.ContainsFunc(data, notFinite) {
 		return nil, ErrOverflow
 	}
-	return newLeaf(t.rows, other.cols, data), nil
+	result := newLeaf(t.rows, other.cols, data)
+	result.parents = []*Tensor{t, other}
+	// The local derivative of a product is too large to store as numbers (ADR-043), so the
+	// closure works it out from the finished operands: t.grad += result.grad @ other^T and
+	// other.grad += t^T @ result.grad, without building the transposes.
+	result.propagate = func() {
+		for row := 0; row < t.rows; row++ {
+			for column := 0; column < other.cols; column++ {
+				gradient := result.grad[row*other.cols+column]
+				for inner := 0; inner < t.cols; inner++ {
+					t.grad[row*t.cols+inner] += gradient * other.data[inner*other.cols+column]
+					other.grad[inner*other.cols+column] += gradient * t.data[row*t.cols+inner]
+				}
+			}
+		}
+	}
+	return result, nil
 }
 
 // Tanh returns the hyperbolic tangent of every number. It cannot overflow, so it has no error.
