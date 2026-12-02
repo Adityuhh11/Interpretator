@@ -114,6 +114,8 @@ func (r *resolver) resolveExpression(expression ast.Expr) {
 		r.resolveLocal(node, node.Name)
 	case *ast.Grouping:
 		r.resolveExpression(node.Expression)
+	case *ast.Lambda:
+		r.resolveFunction(node.Function, plainFunction)
 	case *ast.Unary:
 		r.resolveExpression(node.Right)
 	case *ast.Binary:
