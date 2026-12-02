@@ -473,3 +473,27 @@ func TestResolveLambdaErrors(t *testing.T) {
 		{name: "given an initializer that returns a lambda, reports the value", source: "class A { init() { return fun () { return 1; }; } }", wantError: "1:20 Error at 'return': Can't return a value from an initializer."},
 	})
 }
+
+func TestResolveListDepth(t *testing.T) {
+	assertDepths(t, []depthCase{
+		{
+			name:   "given variables inside a list literal and a subscript, resolves each use",
+			source: "{ var a = 1; { var xs = [a, a]; print xs[a]; } }",
+			want:   map[string]int{"1:26": 1, "1:29": 1, "1:39": 0, "1:42": 1},
+		},
+		{name: "given a list of lists, resolves the variables of the inner list", source: "{ var a = 1; { print [[a]]; } }", want: map[string]int{"1:25": 1}},
+		{name: "given a lambda inside a list, resolves its variables as in any lambda", source: "{ var a = 1; print [fun () { return a; }]; }", want: map[string]int{"1:37": 1}},
+		{name: "given globals in a list and a subscript, records no depth", source: "var a = 1; var xs = [a]; print xs[a];", want: map[string]int{}},
+	})
+}
+
+func TestResolveListErrors(t *testing.T) {
+	const message = "Can't read local variable in its own initializer."
+	assertErrors(t, []errorCase{
+		{name: "given a local read in a list in its own initializer, reports it", source: "{ var a = [a]; }", wantError: "1:12 Error at 'a': " + message},
+		{name: "given a local read in a subscript in its own initializer, reports it", source: "{ var a = [1][a]; }", wantError: "1:15 Error at 'a': " + message},
+		{name: "given a local read in the indexed object in its own initializer, reports it", source: "{ var a = a[0]; }", wantError: "1:11 Error at 'a': " + message},
+		{name: "given a list that does not read its own variable, is not an error", source: "{ var a = [1]; var b = [a, a[0]]; }", wantError: ""},
+		{name: "given a return in a lambda in a list at top level, is not an error", source: "var xs = [fun () { return 1; }];", wantError: ""},
+	})
+}
